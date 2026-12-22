@@ -2,6 +2,8 @@
 
 本项目从原运行编排工程提炼 C++17 资源树与通信基础组件，围绕 `/home/mars/CLionProjects/unmanned-cluster-simulator` 七节点 CRMS 容器集群与战场物理仿真环境改造为星型主从架构的非侵入式自动化测试系统。
 
+> 详细模块接口契约、五阶段后续开发任务书与实机防踩坑经验见 [docs/DEVELOPMENT_SPEC.md](docs/DEVELOPMENT_SPEC.md)。
+
 ## 1. 目录结构
 
 ```text

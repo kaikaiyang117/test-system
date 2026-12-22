@@ -8,7 +8,7 @@
 
 ## 接到任务时
 
-先阅读 [README.md](README.md)、`configs/cluster_nodes.json` 以及任务涉及模块的头文件和源码，核对已有实现后再确定改动方案。
+先阅读 [README.md](README.md)、[详细开发技术说明书](docs/DEVELOPMENT_SPEC.md)、`configs/cluster_nodes.json` 以及任务涉及模块的头文件和源码，核对已有实现后再确定改动方案。
 
 | 请求类型 | 行为要求 |
 | --- | --- |

@@ -1,0 +1,391 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="896" viewBox="0 0 1440 896">
+  <defs>
+    <style>
+      .tier-title {
+        font-family: "SimHei", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+        font-weight: 700;
+        fill: #1A1A1A;
+      }
+      .sec-title {
+        font-family: "SimHei", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+        font-weight: 700;
+        fill: #1A1A1A;
+      }
+      .mod-title {
+        font-family: "SimHei", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+        font-weight: 700;
+        fill: #1F1F1F;
+      }
+      .label {
+        font-family: "SimSun", "Noto Serif CJK SC", "Songti SC", serif;
+        font-weight: 400;
+        fill: #1F1F1F;
+      }
+      .sub-label {
+        font-family: "SimSun", "Noto Serif CJK SC", "Songti SC", serif;
+        font-weight: 400;
+        fill: #454545;
+      }
+      .head-note {
+        font-family: "SimSun", "Noto Serif CJK SC", "Times New Roman", serif;
+        font-weight: 400;
+        fill: #333333;
+      }
+    </style>
+
+    <!-- Visio-style solid dark arrowhead -->
+    <marker id="arr-solid" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0.6 1.5 L 9.2 5 L 0.6 8.5 z" fill="#333333"/>
+    </marker>
+
+    <!-- Visio-style white-filled hollow arrowhead -->
+    <marker id="arr-hollow" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6.2" markerHeight="6.2" orient="auto-start-reverse">
+      <path d="M 0.8 1.4 L 9.0 5 L 0.8 8.6 z" fill="#FFFFFF" stroke="#454545" stroke-width="1.25"/>
+    </marker>
+  </defs>
+
+  <!-- Pure White Canvas -->
+  <rect x="0" y="0" width="1440" height="896" fill="#FFFFFF"/>
+
+  <!-- ===================================================================== -->
+  <!-- LEFT TIER RAIL (x=18..124, w=106)                                     -->
+  <!-- ===================================================================== -->
+  <rect x="18" y="20" width="106" height="84" rx="2" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="71" y="67" text-anchor="middle" font-size="14" class="tier-title">桌面客户端</text>
+
+  <rect x="18" y="148" width="106" height="236" rx="2" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="71" y="271" text-anchor="middle" font-size="14" class="tier-title">中心控制端</text>
+
+  <rect x="18" y="406" width="106" height="38" rx="2" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="71" y="430" text-anchor="middle" font-size="14" class="tier-title">节点通信网</text>
+
+  <rect x="18" y="466" width="106" height="260" rx="2" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="71" y="601" text-anchor="middle" font-size="14" class="tier-title">节点执行端</text>
+
+  <rect x="18" y="766" width="106" height="84" rx="2" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="71" y="813" text-anchor="middle" font-size="14" class="tier-title">被测软件层</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- TIER 1: 测试控制客户端 (x=138..1420, y=20..104, w=1282, h=84)         -->
+  <!-- ===================================================================== -->
+  <rect x="138" y="20" width="1282" height="84" rx="2" fill="#FFFFFF" stroke="#333333" stroke-width="1.2"/>
+  <rect x="138" y="20" width="1282" height="27" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="154" y="38" font-size="13.5" class="sec-title">测试控制客户端 · Electron 与 Vue 3</text>
+  <text x="1404" y="38" text-anchor="end" font-size="12.5" class="head-note">仅连接中心控制节点 · HTTP 接口调用与 WebSocket 状态推送</text>
+
+  <!-- 5 UI Modules -->
+  <rect x="152" y="55" width="242" height="40" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="273" y="73" text-anchor="middle" font-size="13" class="mod-title">流程图与测试脚本编辑器</text>
+  <text x="273" y="89" text-anchor="middle" font-size="11.5" class="sub-label">图形连线与脚本代码双向转换</text>
+
+  <rect x="408" y="55" width="236" height="40" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="526" y="73" text-anchor="middle" font-size="13" class="mod-title">节点拓扑与在线监控</text>
+  <text x="526" y="89" text-anchor="middle" font-size="11.5" class="sub-label">展示集群节点连接与在线状态</text>
+
+  <rect x="658" y="55" width="236" height="40" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="776" y="73" text-anchor="middle" font-size="13" class="mod-title">执行进度与单步调试</text>
+  <text x="776" y="89" text-anchor="middle" font-size="11.5" class="sub-label">流程图高亮当前步骤 · 断点暂停</text>
+
+  <rect x="908" y="55" width="236" height="40" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="1026" y="73" text-anchor="middle" font-size="13" class="mod-title">节点资源树与手动操作</text>
+  <text x="1026" y="89" text-anchor="middle" font-size="11.5" class="sub-label">点选资源路径 · 经中心转发操作命令</text>
+
+  <rect x="1158" y="55" width="248" height="40" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="1282" y="73" text-anchor="middle" font-size="13" class="mod-title">测试报告与数据曲线查看</text>
+  <text x="1282" y="89" text-anchor="middle" font-size="11.5" class="sub-label">查看测试结果 · 回放多节点采样数据</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- CORRIDOR 1 <-> 2 (y=104..148)                                         -->
+  <!-- ===================================================================== -->
+  <line x1="246" y1="104" x2="246" y2="145" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <text x="256" y="130" font-size="12" class="label">HTTP 10088 提交测试脚本与启停命令</text>
+
+  <line x1="564" y1="148" x2="564" y2="107" stroke="#454545" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arr-hollow)"/>
+  <text x="574" y="130" font-size="12" class="label">WebSocket 10089 推送执行进度与状态变更</text>
+
+  <line x1="904" y1="104" x2="904" y2="145" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <text x="914" y="130" font-size="12" class="label">HTTP 10088 单步控制与手动操作转发</text>
+
+  <line x1="1184" y1="148" x2="1184" y2="107" stroke="#454545" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arr-hollow)"/>
+  <text x="1194" y="130" font-size="12" class="label">HTTP 10088 查询测试报告与历史数据</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- TIER 2: 中心控制节点 (x=138..1420, y=148..384, h=236)                 -->
+  <!-- ===================================================================== -->
+  <rect x="138" y="148" width="1282" height="236" rx="2" fill="#FFFFFF" stroke="#333333" stroke-width="1.2"/>
+  <rect x="138" y="148" width="1282" height="27" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="154" y="166" font-size="13.5" class="sec-title">中心控制节点</text>
+  <text x="1404" y="166" text-anchor="end" font-size="12.5" class="head-note">主控节点 × 1 · 监听 HTTP 10088、WebSocket 10089 与节点管理端口 TCP 10087</text>
+
+  <!-- Left: Script & SQLite Storage (x=152..432, y=185..372, h=187) -->
+  <rect x="152" y="185" width="280" height="187" rx="2" fill="#FAFAFA" stroke="#555555" stroke-width="1.05" stroke-dasharray="5,3"/>
+  <rect x="152" y="185" width="280" height="25" fill="#EFEFEF" stroke="#555555" stroke-width="1.0"/>
+  <text x="292" y="202" text-anchor="middle" font-size="13" class="mod-title">测试脚本与记录存储</text>
+
+  <rect x="166" y="220" width="252" height="54" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.1"/>
+  <text x="292" y="242" text-anchor="middle" font-size="12.5" class="mod-title">测试脚本与节点配置文件</text>
+  <text x="292" y="262" text-anchor="middle" font-size="11.5" class="sub-label">保存测试流程脚本、布局与节点 IP</text>
+
+  <rect x="166" y="308" width="252" height="52" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.1"/>
+  <text x="292" y="329" text-anchor="middle" font-size="12.5" class="mod-title">SQLite 测试记录数据库</text>
+  <text x="292" y="348" text-anchor="middle" font-size="11.5" class="sub-label">保存采样数据、执行日志与测试报告</text>
+
+  <!-- Connector Storage <-> Center Modules -->
+  <line x1="432" y1="247" x2="505" y2="247" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <text x="468" y="239" text-anchor="middle" font-size="11.5" class="sub-label">读取脚本</text>
+
+  <line x1="508" y1="334" x2="435" y2="334" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+  <text x="468" y="326" text-anchor="middle" font-size="11.5" class="sub-label">写入记录</text>
+
+  <!-- Right: Center Control Modules (x=508..1406, y=185..372, w=898, h=187) -->
+  <rect x="508" y="185" width="898" height="187" rx="2" fill="#FAFAFA" stroke="#454545" stroke-width="1.05"/>
+  <rect x="508" y="185" width="898" height="25" fill="#EFEFEF" stroke="#454545" stroke-width="1.0"/>
+  <text x="957" y="202" text-anchor="middle" font-size="13" class="mod-title">脚本解析、多节点任务调度与结果判定</text>
+
+  <!-- Top Row inside Center: 4 modules (y=220..274, h=54) -->
+  <rect x="522" y="220" width="202" height="54" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="623" y="242" text-anchor="middle" font-size="12.5" class="mod-title">测试脚本解析与检查</text>
+  <text x="623" y="262" text-anchor="middle" font-size="11.5" class="sub-label">ANTLR4 语法解析 · 检查节点配置</text>
+
+  <line x1="724" y1="247" x2="747" y2="247" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+
+  <rect x="750" y="220" width="202" height="54" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="851" y="242" text-anchor="middle" font-size="12.5" class="mod-title">测试阶段顺序控制</text>
+  <text x="851" y="262" text-anchor="middle" font-size="11.5" class="sub-label">环境准备 · 测试执行 · 环境清理</text>
+
+  <line x1="952" y1="247" x2="975" y2="247" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+
+  <rect x="978" y="220" width="208" height="54" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="1082" y="242" text-anchor="middle" font-size="12.5" class="mod-title">多节点任务分发与取消</text>
+  <text x="1082" y="262" text-anchor="middle" font-size="11.5" class="sub-label">按节点并发下发 · 条件分支切换</text>
+
+  <!-- Reversed arrow: Step Control gates Task Dispatch! -->
+  <line x1="1214" y1="247" x2="1189" y2="247" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+
+  <rect x="1214" y="220" width="178" height="54" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="1303" y="242" text-anchor="middle" font-size="12.5" class="mod-title">断点与单步控制</text>
+  <text x="1303" y="262" text-anchor="middle" font-size="11.5" class="sub-label">拦截阶段与步骤 · 单步放行</text>
+
+  <!-- Internal Vertical Closed-Loop Connectors (y=274..308, h=34) -->
+  <line x1="776" y1="308" x2="776" y2="277" stroke="#454545" stroke-width="1.15" stroke-dasharray="4,2.5" marker-end="url(#arr-hollow)"/>
+  <text x="784" y="295" font-size="11" class="sub-label">阶段判定反馈</text>
+
+  <line x1="1144" y1="308" x2="1144" y2="277" stroke="#454545" stroke-width="1.15" stroke-dasharray="4,2.5" marker-end="url(#arr-hollow)"/>
+  <text x="1152" y="295" font-size="11" class="sub-label">实时状态</text>
+
+  <line x1="1303" y1="308" x2="1303" y2="277" stroke="#333333" stroke-width="1.15" marker-end="url(#arr-solid)"/>
+  <text x="1311" y="295" font-size="11" class="sub-label">单步指令</text>
+
+  <!-- Bottom Row inside Center: 3 connected modules (y=308..360, h=52) -->
+  <rect x="522" y="308" width="280" height="52" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="662" y="329" text-anchor="middle" font-size="12.5" class="mod-title">断言检查与测试结果判定</text>
+  <text x="662" y="348" text-anchor="middle" font-size="11.5" class="sub-label">数值比对 · 响应超时与持续稳定检查</text>
+
+  <line x1="826" y1="334" x2="805" y2="334" stroke="#454545" stroke-width="1.15" stroke-dasharray="4,2.5" marker-end="url(#arr-hollow)"/>
+
+  <rect x="826" y="308" width="268" height="52" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="960" y="329" text-anchor="middle" font-size="12.5" class="mod-title">多节点采样数据汇总</text>
+  <text x="960" y="348" text-anchor="middle" font-size="11.5" class="sub-label">按批次汇总采样数据与步骤执行结果</text>
+
+  <line x1="1118" y1="334" x2="1097" y2="334" stroke="#454545" stroke-width="1.15" stroke-dasharray="4,2.5" marker-end="url(#arr-hollow)"/>
+
+  <rect x="1118" y="308" width="274" height="52" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="1255" y="329" text-anchor="middle" font-size="12.5" class="mod-title">全局资源树与对外接口</text>
+  <text x="1255" y="348" text-anchor="middle" font-size="11.5" class="sub-label">汇总各节点状态 · 提供 HTTP 与 WS 服务</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- MIDDLE BUS: 星型主从节点通信通道 TCP 10087 (y=406..444)                -->
+  <!-- ===================================================================== -->
+  <!-- Downward control channel (Center -> Bus -> Nodes) -->
+  <line x1="600" y1="384" x2="600" y2="403" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <line x1="600" y1="444" x2="600" y2="463" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+
+  <!-- Upward sampling/result channel (Nodes -> Bus -> Sampling Aggregator) -->
+  <line x1="960" y1="466" x2="960" y2="447" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+  <line x1="960" y1="406" x2="960" y2="387" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+
+  <!-- Upward resource/heartbeat channel (Nodes -> Bus -> Global Resource Tree) -->
+  <line x1="1255" y1="466" x2="1255" y2="447" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+  <line x1="1255" y1="406" x2="1255" y2="387" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+
+  <rect x="138" y="406" width="1282" height="38" rx="2" fill="#F2F2F2" stroke="#333333" stroke-width="1.2" stroke-dasharray="5,3"/>
+  <text x="156" y="430" font-size="13.5" class="sec-title">主从节点管理通道 · TCP 10087</text>
+
+  <rect x="404" y="414" width="180" height="22" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="0.95"/>
+  <text x="494" y="429" text-anchor="middle" font-size="12" class="label">下发节点测试步骤</text>
+
+  <rect x="596" y="414" width="198" height="22" rx="2" fill="#FFFFFF" stroke="#555555" stroke-width="0.9"/>
+  <text x="695" y="429" text-anchor="middle" font-size="12" class="label">转发手动命令与取消任务</text>
+
+  <rect x="806" y="414" width="192" height="22" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="0.95"/>
+  <text x="902" y="429" text-anchor="middle" font-size="12" class="label">回传周期采样数据</text>
+
+  <rect x="1010" y="414" width="186" height="22" rx="2" fill="#FFFFFF" stroke="#555555" stroke-width="0.9"/>
+  <text x="1103" y="429" text-anchor="middle" font-size="12" class="label">上报步骤执行结果</text>
+
+  <rect x="1208" y="414" width="196" height="22" rx="2" fill="#FFFFFF" stroke="#555555" stroke-width="0.9"/>
+  <text x="1306" y="429" text-anchor="middle" font-size="12" class="label">5s 心跳与节点资源目录上报</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- TIER 3: 节点测试执行服务 (x=138..1420, y=466..726, h=260)             -->
+  <!-- ===================================================================== -->
+  <rect x="138" y="466" width="1282" height="260" rx="2" fill="#FFFFFF" stroke="#333333" stroke-width="1.2"/>
+  <rect x="138" y="466" width="1282" height="27" fill="#E8E8E8" stroke="#333333" stroke-width="1.2"/>
+  <text x="154" y="484" font-size="13.5" class="sec-title">节点测试执行服务</text>
+  <text x="1404" y="484" text-anchor="end" font-size="12.5" class="head-note">常驻各受控节点 · 仅通过 TCP 10087 与中心控制节点通信</text>
+
+  <!-- Left: Local Execution & Resource Tree (x=152..742, y=503..714, w=590, h=211) -->
+  <rect x="152" y="503" width="590" height="211" rx="2" fill="#FAFAFA" stroke="#454545" stroke-width="1.05"/>
+  <rect x="152" y="503" width="590" height="25" fill="#EFEFEF" stroke="#454545" stroke-width="1.0"/>
+  <text x="447" y="520" text-anchor="middle" font-size="13" class="mod-title">本地步骤执行与资源管理</text>
+
+  <!-- Upper Row (y=538..600, h=62) -->
+  <rect x="166" y="538" width="268" height="62" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="300" y="562" text-anchor="middle" font-size="13" class="mod-title">本地测试步骤执行</text>
+  <text x="300" y="584" text-anchor="middle" font-size="11.5" class="sub-label">按步骤图执行操作 · 判断条件分支跳转</text>
+
+  <line x1="434" y1="569" x2="457" y2="569" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+
+  <rect x="460" y="538" width="268" height="62" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="594" y="562" text-anchor="middle" font-size="13" class="mod-title">本地定时与故障超时恢复</text>
+  <text x="594" y="584" text-anchor="middle" font-size="11.5" class="sub-label">定时触发动作 · 断网故障到期自动清除</text>
+
+  <!-- Internal Connectors inside Local Node Service (y=600..632, h=32) -->
+  <line x1="252" y1="600" x2="252" y2="629" stroke="#333333" stroke-width="1.15" marker-end="url(#arr-solid)"/>
+  <text x="260" y="619" font-size="11" class="sub-label">读写与调用</text>
+
+  <line x1="642" y1="600" x2="642" y2="629" stroke="#454545" stroke-width="1.15" stroke-dasharray="4,2.5" marker-end="url(#arr-hollow)"/>
+  <text x="650" y="619" font-size="11" class="sub-label">记录耗时</text>
+
+  <!-- Lower Row (y=632..698, h=66) -->
+  <rect x="166" y="632" width="172" height="66" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="252" y="657" text-anchor="middle" font-size="12.5" class="mod-title">本地内存资源树</text>
+  <text x="252" y="679" text-anchor="middle" font-size="11.5" class="sub-label">管理属性、数据表与命令</text>
+
+  <line x1="338" y1="665" x2="358" y2="665" stroke="#454545" stroke-width="1.15" stroke-dasharray="4,2.5" marker-end="url(#arr-hollow)"/>
+
+  <rect x="361" y="632" width="174" height="66" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="448" y="657" text-anchor="middle" font-size="12.5" class="mod-title">周期数据采样</text>
+  <text x="448" y="679" text-anchor="middle" font-size="11.5" class="sub-label">按周期采集并记录本地时间</text>
+
+  <rect x="556" y="632" width="172" height="66" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="642" y="657" text-anchor="middle" font-size="12.5" class="mod-title">命令耗时记录</text>
+  <text x="642" y="679" text-anchor="middle" font-size="11.5" class="sub-label">记录操作起止时间与结果</text>
+
+  <!-- Connector Local Kernel <-> Drivers -->
+  <line x1="742" y1="569" x2="815" y2="569" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <text x="780" y="561" text-anchor="middle" font-size="11.5" class="sub-label">调用操作命令</text>
+
+  <line x1="818" y1="665" x2="745" y2="665" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+  <text x="780" y="657" text-anchor="middle" font-size="11.5" class="sub-label">注册节点</text>
+  <text x="780" y="681" text-anchor="middle" font-size="11.5" class="sub-label">更新状态数据</text>
+
+  <!-- Right: Test Operation & Collection Modules (x=818..1406, y=503..714, w=588, h=211) -->
+  <rect x="818" y="503" width="588" height="211" rx="2" fill="#FAFAFA" stroke="#454545" stroke-width="1.05"/>
+  <rect x="818" y="503" width="588" height="25" fill="#EFEFEF" stroke="#454545" stroke-width="1.0"/>
+  <text x="1112" y="520" text-anchor="middle" font-size="13" class="mod-title">本地测试操作与状态采集模块 · 统一注册到资源树</text>
+
+  <!-- 2x2 Driver Cards -->
+  <rect x="832" y="538" width="272" height="62" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="968" y="562" text-anchor="middle" font-size="12.5" class="mod-title">进程启停与主机监控</text>
+  <text x="968" y="584" text-anchor="middle" font-size="11.5" class="sub-label">启动停止进程 · 采集 CPU 与内存占用</text>
+
+  <rect x="1120" y="538" width="272" height="62" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="1256" y="562" text-anchor="middle" font-size="12.5" class="mod-title">HTTP 与端口状态采集</text>
+  <text x="1256" y="584" text-anchor="middle" font-size="11.5" class="sub-label">解析 HTTP 状态接口 · 检测 TCP 端口</text>
+
+  <rect x="832" y="632" width="272" height="66" rx="2" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="968" y="657" text-anchor="middle" font-size="12.5" class="mod-title">进程与网络故障注入</text>
+  <text x="968" y="679" text-anchor="middle" font-size="11.5" class="sub-label">终止或暂停进程 · 网卡延迟丢包与断连</text>
+
+  <rect x="1120" y="632" width="272" height="66" rx="2" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="1256" y="657" text-anchor="middle" font-size="12.5" class="mod-title">自定义接口扩展动态库</text>
+  <text x="1256" y="679" text-anchor="middle" font-size="11.5" class="sub-label">离线数据包回放 · 专用软件协议调用</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- CORRIDOR 3 <-> 4 (y=726..766)                                         -->
+  <!-- ===================================================================== -->
+  <line x1="316" y1="726" x2="316" y2="763" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <line x1="376" y1="766" x2="376" y2="729" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+  <text x="308" y="750" text-anchor="end" font-size="11.5" class="sub-label">启停进程 · 网卡故障控制</text>
+  <text x="386" y="750" font-size="11.5" class="sub-label">HTTP 9080 · 主机指标采集</text>
+
+  <line x1="749" y1="726" x2="749" y2="763" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <line x1="809" y1="766" x2="809" y2="729" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+  <text x="741" y="750" text-anchor="end" font-size="11.5" class="sub-label">启停进程 · 输入测试参数</text>
+  <text x="819" y="750" font-size="11.5" class="sub-label">HTTP 9081 仿真状态采集</text>
+
+  <line x1="1182" y1="726" x2="1182" y2="763" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <line x1="1242" y1="766" x2="1242" y2="729" stroke="#454545" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-hollow)"/>
+  <text x="1174" y="750" text-anchor="end" font-size="11.5" class="sub-label">启停进程 · 输入异常条件</text>
+  <text x="1252" y="750" font-size="11.5" class="sub-label">HTTP 9082 显控状态采集</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- TIER 4: 被测软件与仿真环境 (x=138..1420, y=766..850)                  -->
+  <!-- ===================================================================== -->
+  <!-- Card 1 (x=138..554, w=416) -->
+  <rect x="138" y="766" width="416" height="84" rx="2" fill="#FFFFFF" stroke="#333333" stroke-width="1.2"/>
+  <rect x="138" y="766" width="416" height="26" fill="#EFEFEF" stroke="#333333" stroke-width="1.1"/>
+  <text x="152" y="784" font-size="13" class="mod-title">被测计算节点 · 树莓派或容器节点 × N</text>
+
+  <rect x="150" y="803" width="88" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="194" y="824" text-anchor="middle" font-size="12" class="label">CRMS 软件</text>
+
+  <rect x="246" y="803" width="88" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="290" y="824" text-anchor="middle" font-size="12" class="label">Redis 服务</text>
+
+  <rect x="342" y="803" width="102" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="393" y="824" text-anchor="middle" font-size="12" class="label">业务功能程序</text>
+
+  <rect x="452" y="803" width="90" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="497" y="824" text-anchor="middle" font-size="12" class="label">Linux 网络接口</text>
+
+  <!-- Card 2 (x=571..987, w=416) -->
+  <rect x="571" y="766" width="416" height="84" rx="2" fill="#FFFFFF" stroke="#333333" stroke-width="1.2"/>
+  <rect x="571" y="766" width="416" height="26" fill="#EFEFEF" stroke="#333333" stroke-width="1.1"/>
+  <text x="585" y="784" font-size="13" class="mod-title">仿真环境节点 × 1</text>
+
+  <rect x="587" y="803" width="194" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="684" y="824" text-anchor="middle" font-size="12" class="label">战场或物理环境仿真程序</text>
+
+  <rect x="795" y="803" width="176" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="883" y="824" text-anchor="middle" font-size="12" class="label">离线回放数据包</text>
+
+  <!-- Card 3 (x=1004..1420, w=416) -->
+  <rect x="1004" y="766" width="416" height="84" rx="2" fill="#FFFFFF" stroke="#333333" stroke-width="1.2"/>
+  <rect x="1004" y="766" width="416" height="26" fill="#EFEFEF" stroke="#333333" stroke-width="1.1"/>
+  <text x="1018" y="784" font-size="13" class="mod-title">显控终端节点 × 1</text>
+
+  <rect x="1020" y="803" width="166" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="1103" y="824" text-anchor="middle" font-size="12" class="label">CRMS 软件</text>
+
+  <rect x="1200" y="803" width="204" height="34" rx="2" fill="#F6F6F6" stroke="#555555" stroke-width="0.95"/>
+  <text x="1302" y="824" text-anchor="middle" font-size="12" class="label">显控与监控桌面程序</text>
+
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM LEGEND (Visio Grayscale Style, y=866..888)                     -->
+  <!-- ===================================================================== -->
+  <rect x="166" y="868" width="24" height="14" rx="1.5" fill="#E4E4E4" stroke="#262626" stroke-width="1.15"/>
+  <text x="198" y="880" font-size="12" class="label">新增与改造的测试模块</text>
+
+  <rect x="366" y="868" width="24" height="14" rx="1.5" fill="#FFFFFF" stroke="#454545" stroke-width="1.05"/>
+  <text x="398" y="880" font-size="12" class="label">保留的原有基础模块</text>
+
+  <rect x="556" y="868" width="24" height="14" rx="1.5" fill="#F2F2F2" stroke="#555555" stroke-width="1.05" stroke-dasharray="4,2.5"/>
+  <text x="588" y="880" font-size="12" class="label">存储库与通信通道</text>
+
+  <line x1="736" y1="875" x2="774" y2="875" stroke="#333333" stroke-width="1.2" marker-end="url(#arr-solid)"/>
+  <text x="782" y="880" font-size="12" class="label">控制命令与任务下发</text>
+
+  <line x1="942" y1="875" x2="980" y2="875" stroke="#454545" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arr-hollow)"/>
+  <text x="988" y="880" font-size="12" class="label">状态采集、数据回传与结果推送</text>
+</svg>
