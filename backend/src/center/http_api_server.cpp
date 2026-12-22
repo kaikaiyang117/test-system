@@ -17,7 +17,8 @@ void sendJson(httplib::Response& res, const nlohmann::json& body, int status = 2
     res.set_header("Access-Control-Allow-Origin", "*");
     res.set_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     res.set_header("Access-Control-Allow-Headers", "Content-Type");
-    res.set_content(body.dump(), "application/json; charset=utf-8");
+    res.set_content(body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace),
+                    "application/json; charset=utf-8");
 }
 
 std::string sanitizeFilename(const std::string& name) {
@@ -210,7 +211,7 @@ void HttpApiServer::registerRoutes() {
         }
         {
             std::ofstream ofs(fs::path(testcase_dir_) / (id + ".flow.json"));
-            ofs << compiled.flow_graph.dump(2);
+            ofs << compiled.flow_graph.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
         }
         sendJson(res, {{"ok", true}, {"id", id}, {"compile", compiled.toJson()}});
     });

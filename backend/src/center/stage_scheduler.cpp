@@ -1,4 +1,5 @@
 #include "center/stage_scheduler.hpp"
+#include <future>
 #include <unordered_map>
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
@@ -49,6 +50,7 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
             {"verdict", "RUNNING"},
             {"start_epoch_ms", nowEpochMs()},
             {"step_statuses", nlohmann::json::object()},
+            {"branch_decisions", nlohmann::json::object()},
             {"stage_statuses", {
                 {"环境准备", "pending"},
                 {"测试执行", "pending"},
@@ -91,6 +93,188 @@ void StageScheduler::updateStepState(const std::string& step_id,
         push = active_state_;
     }
     ws_server_.broadcastEvent("run_progress", push);
+}
+
+bool StageScheduler::executeItemsRecursive(const std::string& run_id,
+                                           const std::string& stage_name,
+                                           const nlohmann::json& items,
+                                           bool is_teardown,
+                                           int& total_steps,
+                                           int& passed_steps,
+                                           int& total_assertions,
+                                           int& passed_assertions,
+                                           std::string& first_failure_msg) {
+    bool block_ok = true;
+    if (!items.is_array()) return true;
+
+    for (const auto& item : items) {
+        if (!is_teardown && cancel_flag_.load()) {
+            block_ok = false;
+            if (first_failure_msg.empty()) first_failure_msg = "用户主动取消测试执行";
+            break;
+        }
+
+        const std::string sid = item.value("step_id", "S");
+        const std::string sname = item.value("name", sid);
+        const std::string itype = item.value("type", "step");
+
+        if (!is_teardown) {
+            if (!step_ctrl_.gateBeforeStep(run_id, stage_name, sid, sname)) {
+                block_ok = false;
+                if (first_failure_msg.empty()) first_failure_msg = "断点等待期间任务被取消";
+                break;
+            }
+        }
+
+        if (itype == "if_branch") {
+            updateStepState(sid, "running", "正在刷新跨节点快照并求值分支条件");
+            const int64_t t0 = nowEpochMs();
+            const int64_t s0 = nowSteadyUs();
+
+            // Refresh snapshots of all referenced nodes before evaluating condition
+            std::string cond_detail;
+            bool cond_met = assertion_eval_.evaluateConditionNow(item, cond_detail, true);
+            const std::string branch_key = cond_met ? "then" : "else";
+            const std::string edge_label = cond_met ? "满足" : "不满足";
+            const double eval_ms = static_cast<double>(nowSteadyUs() - s0) / 1000.0;
+
+            {
+                std::lock_guard<std::mutex> lk(state_mtx_);
+                active_state_["branch_decisions"][sid] = {
+                    {"condition_met", cond_met},
+                    {"branch", branch_key},
+                    {"edge_label", edge_label},
+                    {"detail", cond_detail}
+                };
+            }
+
+            std::string decision_msg = std::string(cond_met ? "[条件满足 -> 真分支] " : "[条件不满足 -> 假分支] ") + cond_detail;
+            store_.insertStepLog({
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"step_id", sid},
+                {"name", sname},
+                {"node_name", item.value("node_name", "中心控制端")},
+                {"action", "if_branch"},
+                {"path", item.value("path", "")},
+                {"ok", true},
+                {"message", decision_msg},
+                {"start_epoch_ms", t0},
+                {"end_epoch_ms", nowEpochMs()},
+                {"duration_ms", eval_ms}
+            });
+
+            updateStepState(sid, "passed", decision_msg);
+            ws_server_.broadcastEvent("branch_selected", {
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"step_id", sid},
+                {"condition_met", cond_met},
+                {"branch", branch_key},
+                {"edge_label", edge_label},
+                {"detail", cond_detail}
+            });
+
+            const auto& chosen_items = cond_met
+                ? item.value("then_items", nlohmann::json::array())
+                : item.value("else_items", nlohmann::json::array());
+
+            bool sub_ok = executeItemsRecursive(
+                run_id, stage_name, chosen_items, is_teardown,
+                total_steps, passed_steps, total_assertions, passed_assertions, first_failure_msg);
+
+            updateStepState("JOIN_" + sid, sub_ok ? "passed" : "failed",
+                            "分支汇合 (" + edge_label + ")");
+
+            if (!sub_ok) {
+                block_ok = false;
+                if (stage_name == "环境准备") break;
+            }
+            continue;
+        }
+
+        if (itype == "parallel" && item.contains("branches") && item["branches"].is_array()) {
+            const auto& branches = item["branches"];
+            for (const auto& br : branches) {
+                updateStepState(br.value("step_id", sid), "running");
+            }
+
+            std::vector<std::future<void>> workers;
+            std::mutex par_mtx;
+            for (const auto& br : branches) {
+                workers.push_back(std::async(std::launch::async, [&, br]() {
+                    const std::string bid = br.value("step_id", sid);
+                    if (br.value("type", "step") == "assertion") {
+                        auto ares = assertion_eval_.evaluate(run_id, stage_name, br, cancel_flag_);
+                        store_.insertAssertionResult(ares);
+                        ws_server_.broadcastEvent("assertion_result", ares);
+                        bool ok = ares.value("passed", false);
+                        updateStepState(bid, ok ? "passed" : "failed", ares.value("detail", ""));
+                        std::lock_guard<std::mutex> lk(par_mtx);
+                        ++total_assertions;
+                        if (ok) ++passed_assertions;
+                        else {
+                            block_ok = false;
+                            if (first_failure_msg.empty()) first_failure_msg = ares.value("detail", "断言未通过");
+                        }
+                    } else {
+                        auto sres = dispatcher_.dispatchNodeStep(
+                            run_id, stage_name, br.value("node_name", ""), br);
+                        store_.insertStepLog(sres);
+                        bool ok = sres.value("ok", false);
+                        updateStepState(bid, ok ? "passed" : "failed", sres.value("message", ""));
+                        std::lock_guard<std::mutex> lk(par_mtx);
+                        ++total_steps;
+                        if (ok) ++passed_steps;
+                        else {
+                            block_ok = false;
+                            if (first_failure_msg.empty()) first_failure_msg = sres.value("message", "并发步骤失败");
+                        }
+                    }
+                }));
+            }
+            for (auto& w : workers) w.get();
+            if (!block_ok && stage_name == "环境准备") break;
+            continue;
+        }
+
+        if (itype == "assertion") {
+            updateStepState(sid, "running");
+            ++total_assertions;
+            auto ares = assertion_eval_.evaluate(run_id, stage_name, item, cancel_flag_);
+            store_.insertAssertionResult(ares);
+            ws_server_.broadcastEvent("assertion_result", ares);
+            bool ok = ares.value("passed", false);
+            if (ok) {
+                ++passed_assertions;
+                updateStepState(sid, "passed", ares.value("detail", ""));
+            } else {
+                block_ok = false;
+                if (first_failure_msg.empty()) first_failure_msg = ares.value("detail", "断言失败");
+                updateStepState(sid, "failed", ares.value("detail", ""));
+                if (stage_name == "环境准备") break;
+            }
+            continue;
+        }
+
+        // Standard single-node step
+        updateStepState(sid, "running");
+        ++total_steps;
+        auto sres = dispatcher_.dispatchNodeStep(run_id, stage_name, item.value("node_name", ""), item);
+        store_.insertStepLog(sres);
+        bool ok = sres.value("ok", false);
+        if (ok) {
+            ++passed_steps;
+            updateStepState(sid, "passed", sres.value("message", ""));
+        } else {
+            block_ok = false;
+            if (first_failure_msg.empty()) first_failure_msg = sres.value("message", "步骤执行失败");
+            updateStepState(sid, "failed", sres.value("message", ""));
+            if (stage_name == "环境准备") break;
+        }
+    }
+
+    return block_ok;
 }
 
 bool StageScheduler::runStageItems(const std::string& run_id,
@@ -144,109 +328,10 @@ bool StageScheduler::runStageItems(const std::string& run_id,
         }
     }
 
-    bool stage_ok = true;
     const bool is_teardown = (stage_name == "环境清理");
-
-    for (const auto& item : items) {
-        if (!is_teardown && cancel_flag_.load()) {
-            stage_ok = false;
-            if (first_failure_msg.empty()) first_failure_msg = "用户主动取消测试执行";
-            break;
-        }
-
-        const std::string sid = item.value("step_id", "S");
-        const std::string sname = item.value("name", sid);
-        const std::string itype = item.value("type", "step");
-
-        if (!is_teardown) {
-            if (!step_ctrl_.gateBeforeStep(run_id, stage_name, sid, sname)) {
-                stage_ok = false;
-                if (first_failure_msg.empty()) first_failure_msg = "断点等待期间任务被取消";
-                break;
-            }
-        }
-
-        if (itype == "parallel" && item.contains("branches") && item["branches"].is_array()) {
-            const auto& branches = item["branches"];
-            for (const auto& br : branches) {
-                updateStepState(br.value("step_id", sid), "running");
-            }
-
-            // Split branches into node steps vs center assertions (executed concurrently)
-            std::vector<std::future<void>> workers;
-            std::mutex par_mtx;
-            for (const auto& br : branches) {
-                workers.push_back(std::async(std::launch::async, [&]() {
-                    const std::string bid = br.value("step_id", sid);
-                    if (br.value("type", "step") == "assertion") {
-                        auto ares = assertion_eval_.evaluate(run_id, stage_name, br, cancel_flag_);
-                        store_.insertAssertionResult(ares);
-                        ws_server_.broadcastEvent("assertion_result", ares);
-                        bool ok = ares.value("passed", false);
-                        updateStepState(bid, ok ? "passed" : "failed", ares.value("detail", ""));
-                        std::lock_guard<std::mutex> lk(par_mtx);
-                        ++total_assertions;
-                        if (ok) ++passed_assertions;
-                        else {
-                            stage_ok = false;
-                            if (first_failure_msg.empty()) first_failure_msg = ares.value("detail", "断言未通过");
-                        }
-                    } else {
-                        auto sres = dispatcher_.dispatchNodeStep(
-                            run_id, stage_name, br.value("node_name", ""), br);
-                        store_.insertStepLog(sres);
-                        bool ok = sres.value("ok", false);
-                        updateStepState(bid, ok ? "passed" : "failed", sres.value("message", ""));
-                        std::lock_guard<std::mutex> lk(par_mtx);
-                        ++total_steps;
-                        if (ok) ++passed_steps;
-                        else {
-                            stage_ok = false;
-                            if (first_failure_msg.empty()) first_failure_msg = sres.value("message", "并发步骤失败");
-                        }
-                    }
-                }));
-            }
-            for (auto& w : workers) w.get();
-            if (!stage_ok && stage_name == "环境准备") break;
-            continue;
-        }
-
-        if (itype == "assertion") {
-            updateStepState(sid, "running");
-            ++total_assertions;
-            auto ares = assertion_eval_.evaluate(run_id, stage_name, item, cancel_flag_);
-            store_.insertAssertionResult(ares);
-            ws_server_.broadcastEvent("assertion_result", ares);
-            bool ok = ares.value("passed", false);
-            if (ok) {
-                ++passed_assertions;
-                updateStepState(sid, "passed", ares.value("detail", ""));
-            } else {
-                stage_ok = false;
-                if (first_failure_msg.empty()) first_failure_msg = ares.value("detail", "断言失败");
-                updateStepState(sid, "failed", ares.value("detail", ""));
-                if (stage_name == "环境准备") break;
-            }
-            continue;
-        }
-
-        // Standard single-node step
-        updateStepState(sid, "running");
-        ++total_steps;
-        auto sres = dispatcher_.dispatchNodeStep(run_id, stage_name, item.value("node_name", ""), item);
-        store_.insertStepLog(sres);
-        bool ok = sres.value("ok", false);
-        if (ok) {
-            ++passed_steps;
-            updateStepState(sid, "passed", sres.value("message", ""));
-        } else {
-            stage_ok = false;
-            if (first_failure_msg.empty()) first_failure_msg = sres.value("message", "步骤执行失败");
-            updateStepState(sid, "failed", sres.value("message", ""));
-            if (stage_name == "环境准备") break;
-        }
-    }
+    bool stage_ok = executeItemsRecursive(
+        run_id, stage_name, items, is_teardown,
+        total_steps, passed_steps, total_assertions, passed_assertions, first_failure_msg);
 
     {
         std::lock_guard<std::mutex> lk(state_mtx_);

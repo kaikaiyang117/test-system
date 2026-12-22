@@ -40,6 +40,19 @@ if(ANTLR4_INCLUDE_DIR AND ANTLR4_LIBRARY)
         ${ANTLR4_INCLUDE_DIR}/antlr4-runtime
     )
     target_link_libraries(drmscli_antlr PUBLIC ${ANTLR4_LIBRARY})
+
+    add_library(testflow_dsl_antlr STATIC
+        grammar/generated_dsl/TestFlowDSLLexer.cpp
+        grammar/generated_dsl/TestFlowDSLParser.cpp
+        grammar/generated_dsl/TestFlowDSLVisitor.cpp
+        grammar/generated_dsl/TestFlowDSLBaseVisitor.cpp
+    )
+    target_include_directories(testflow_dsl_antlr PUBLIC
+        grammar/generated_dsl
+        ${ANTLR4_INCLUDE_DIR}
+        ${ANTLR4_INCLUDE_DIR}/antlr4-runtime
+    )
+    target_link_libraries(testflow_dsl_antlr PUBLIC ${ANTLR4_LIBRARY})
 else()
     message(WARNING "ANTLR4 C++ runtime not found; building with NO_ANTLR4")
     add_compile_definitions(NO_ANTLR4)
@@ -70,6 +83,7 @@ add_executable(test_center
     src/center/assertion_evaluator.cpp
     src/center/stage_scheduler.cpp
     src/center/http_api_server.cpp
+    src/compiler/semantic_checker.cpp
     src/compiler/script_compiler.cpp
 )
 target_link_libraries(test_center PRIVATE
@@ -79,7 +93,7 @@ target_link_libraries(test_center PRIVATE
     dl
 )
 if(TARGET drmscli_antlr)
-    target_link_libraries(test_center PRIVATE drmscli_antlr)
+    target_link_libraries(test_center PRIVATE drmscli_antlr testflow_dsl_antlr)
 endif()
 
 # ---- Node Test Execution Service (test_node) ----

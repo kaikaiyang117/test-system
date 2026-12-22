@@ -47,6 +47,16 @@ private:
                        int& passed_assertions,
                        std::string& first_failure_msg);
 
+    bool executeItemsRecursive(const std::string& run_id,
+                               const std::string& stage_name,
+                               const nlohmann::json& items,
+                               bool is_teardown,
+                               int& total_steps,
+                               int& passed_steps,
+                               int& total_assertions,
+                               int& passed_assertions,
+                               std::string& first_failure_msg);
+
     void updateStepState(const std::string& step_id, const std::string& status, const std::string& detail = "");
 
     TaskDispatcher& dispatcher_;

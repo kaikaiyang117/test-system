@@ -58,25 +58,66 @@ std::string AssertionEvaluator::extractOwnerNodeFromPath(const std::string& path
     return "";
 }
 
-bool AssertionEvaluator::checkOnce(const nlohmann::json& spec,
-                                   std::string& actual_str,
-                                   std::string& expected_str,
-                                   std::string& reason) {
-    const std::string path = spec.value("path", "");
-    const std::string op = spec.value("op", "==");
-    const nlohmann::json expected = spec.contains("expected") ? spec["expected"] : nlohmann::json(true);
+void AssertionEvaluator::collectReferencedNodes(const nlohmann::json& spec_or_tree,
+                                                std::set<std::string>& nodes_out) {
+    if (!spec_or_tree.is_object()) return;
+    if (spec_or_tree.contains("condition_tree") && spec_or_tree["condition_tree"].is_object() &&
+        !spec_or_tree["condition_tree"].empty()) {
+        collectReferencedNodes(spec_or_tree["condition_tree"], nodes_out);
+        return;
+    }
+    const std::string kind = spec_or_tree.value("kind", "compare");
+    if (kind == "logic") {
+        if (spec_or_tree.contains("left")) collectReferencedNodes(spec_or_tree["left"], nodes_out);
+        if (spec_or_tree.contains("right")) collectReferencedNodes(spec_or_tree["right"], nodes_out);
+        return;
+    }
+    std::string n1 = extractOwnerNodeFromPath(spec_or_tree.value("path", ""));
+    if (!n1.empty()) nodes_out.insert(n1);
+    if (spec_or_tree.contains("expected") && spec_or_tree["expected"].is_object() &&
+        spec_or_tree["expected"].contains("ref_path")) {
+        std::string n2 = extractOwnerNodeFromPath(spec_or_tree["expected"].value("ref_path", ""));
+        if (!n2.empty()) nodes_out.insert(n2);
+    }
+}
 
-    // Refresh owner node(s) before reading so value is live
-    std::set<std::string> nodes_to_refresh;
-    std::string n1 = extractOwnerNodeFromPath(path);
-    if (!n1.empty()) nodes_to_refresh.insert(n1);
-    if (expected.is_object() && expected.contains("ref_path")) {
-        std::string n2 = extractOwnerNodeFromPath(expected.value("ref_path", ""));
-        if (!n2.empty()) nodes_to_refresh.insert(n2);
+bool AssertionEvaluator::evalConditionNode(const nlohmann::json& cnode,
+                                           std::string& actual_str,
+                                           std::string& expected_str,
+                                           std::string& reason) {
+    const std::string kind = cnode.value("kind", "compare");
+    if (kind == "logic") {
+        const std::string lop = cnode.value("logic_op", "&&");
+        std::string la, le, lr;
+        bool lok = evalConditionNode(cnode.value("left", nlohmann::json::object()), la, le, lr);
+        if (lop == "&&" && !lok) {
+            actual_str = la;
+            expected_str = le;
+            reason = lr;
+            return false;
+        }
+        if (lop == "||" && lok) {
+            actual_str = la;
+            expected_str = le;
+            reason = lr;
+            return true;
+        }
+        std::string ra, re, rr;
+        bool rok = evalConditionNode(cnode.value("right", nlohmann::json::object()), ra, re, rr);
+        actual_str = la + " " + lop + " " + ra;
+        expected_str = le + " " + lop + " " + re;
+        if (lop == "&&") {
+            reason = (lok && rok) ? ("复合条件满足: (" + lr + ") && (" + rr + ")") : rr;
+            return lok && rok;
+        }
+        reason = (lok || rok) ? ("复合条件满足: " + (lok ? lr : rr))
+                              : ("复合或条件均未满足: (" + lr + ") || (" + rr + ")");
+        return lok || rok;
     }
-    for (const auto& nn : nodes_to_refresh) {
-        dispatcher_.refreshNodeSnapshot(nn);
-    }
+
+    const std::string path = cnode.value("path", "");
+    const std::string op = cnode.value("op", "==");
+    const nlohmann::json expected = cnode.contains("expected") ? cnode["expected"] : nlohmann::json(true);
 
     auto actual_opt = global_tree_.readGlobalValue(path);
     if (!actual_opt.has_value()) {
@@ -88,7 +129,6 @@ bool AssertionEvaluator::checkOnce(const nlohmann::json& spec,
 
     actual_str = jsonToDisplayStr(*actual_opt);
 
-    // Cross-node reference comparison (e.g. CRMS fused coord vs Simulator Truth coord!)
     if (op == "abs_diff_le" || (expected.is_object() && expected.contains("ref_path"))) {
         std::string ref_path = expected.value("ref_path", "");
         double tol = expected.value("tolerance", 25.0);
@@ -131,9 +171,36 @@ bool AssertionEvaluator::checkOnce(const nlohmann::json& spec,
         else if (op == "<=") ok = (a_num <= e_num);
     }
 
-    reason = ok ? ("断言满足 (" + actual_str + " " + op + " " + expected_str + ")")
-                : ("断言未满足 (实测=" + actual_str + ", 期望 " + op + " " + expected_str + ")");
+    reason = ok ? ("条件满足 (" + actual_str + " " + op + " " + expected_str + ")")
+                : ("条件未满足 (实测=" + actual_str + ", 期望 " + op + " " + expected_str + ")");
     return ok;
+}
+
+bool AssertionEvaluator::checkOnce(const nlohmann::json& spec,
+                                   std::string& actual_str,
+                                   std::string& expected_str,
+                                   std::string& reason,
+                                   bool refresh_snapshots) {
+    if (refresh_snapshots) {
+        std::set<std::string> nodes_to_refresh;
+        collectReferencedNodes(spec, nodes_to_refresh);
+        for (const auto& nn : nodes_to_refresh) {
+            dispatcher_.refreshNodeSnapshot(nn);
+        }
+    }
+
+    if (spec.contains("condition_tree") && spec["condition_tree"].is_object() &&
+        !spec["condition_tree"].empty()) {
+        return evalConditionNode(spec["condition_tree"], actual_str, expected_str, reason);
+    }
+    return evalConditionNode(spec, actual_str, expected_str, reason);
+}
+
+bool AssertionEvaluator::evaluateConditionNow(const nlohmann::json& cond_spec,
+                                              std::string& detail_out,
+                                              bool refresh_snapshots) {
+    std::string actual_str, expected_str;
+    return checkOnce(cond_spec, actual_str, expected_str, detail_out, refresh_snapshots);
 }
 
 nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
@@ -147,8 +214,10 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
     const std::string op = spec.value("op", "==");
     const int64_t poll_ms = std::max<int64_t>(150, spec.value("poll_ms", 350));
 
-    std::string expr = path + " " + op + " " +
-                       (spec.contains("expected") ? spec["expected"].dump() : "true");
+    std::string expr = spec.value("condition_text", "");
+    if (expr.empty()) {
+        expr = path + " " + op + " " + (spec.contains("expected") ? spec["expected"].dump() : "true");
+    }
     if (mode == "within") {
         expr += " [限时 " + std::to_string(spec.value("within_ms", 5000)) + "ms]";
     } else if (mode == "hold") {
