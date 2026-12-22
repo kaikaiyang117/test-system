@@ -10,6 +10,14 @@ TaskDispatcher::TaskDispatcher(CenterTcpServer& tcp_server,
                                WsPushServer& ws_server)
     : tcp_server_(tcp_server), global_tree_(global_tree), ws_server_(ws_server) {}
 
+uint64_t TaskDispatcher::bumpPlanRevision() {
+    return plan_revision_.fetch_add(1, std::memory_order_acq_rel) + 1;
+}
+
+uint64_t TaskDispatcher::currentPlanRevision() const {
+    return plan_revision_.load(std::memory_order_acquire);
+}
+
 nlohmann::json TaskDispatcher::forwardManualCommand(const std::string& node_name,
                                                     const std::string& path,
                                                     const nlohmann::json& args,
@@ -90,9 +98,26 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
     int effective_timeout = std::max(timeout_ms, static_cast<int>(step.value("duration_ms", 0)) + 10000);
     effective_timeout = std::max(effective_timeout, static_cast<int>(step.value("timeout_ms", 0)) + 10000);
 
+    nlohmann::json clean_step = step;
+    uint64_t rev = currentPlanRevision();
+    if (clean_step.contains("plan_revision") &&
+        (clean_step["plan_revision"].is_number_integer() || clean_step["plan_revision"].is_number_unsigned())) {
+        int64_t r = clean_step["plan_revision"].get<int64_t>();
+        rev = r > 0 ? static_cast<uint64_t>(r) : 0;
+    }
+    if (clean_step.contains("args") && clean_step["args"].is_object() &&
+        clean_step["args"].contains("_plan_revision_override")) {
+        const auto& ov = clean_step["args"]["_plan_revision_override"];
+        if (ov.is_number_integer() || ov.is_number_unsigned()) {
+            int64_t r = ov.get<int64_t>();
+            rev = r > 0 ? static_cast<uint64_t>(r) : 0;
+        }
+        clean_step["args"].erase("_plan_revision_override");
+    }
+
     auto resp = tcp_server_.sendRequestAndWait(
         node_name, proto::MSG_EXEC_STEPS,
-        {{"run_id", run_id}, {"stage", stage}, {"step", step}},
+        {{"run_id", run_id}, {"stage", stage}, {"plan_revision", rev}, {"step", clean_step}},
         effective_timeout);
 
     if (!resp.has_value()) {
@@ -158,9 +183,13 @@ void TaskDispatcher::stopAllNodesSampling() {
 }
 
 void TaskDispatcher::cancelAllRunningTasks(bool recover_faults) {
+    const uint64_t rev = bumpPlanRevision();
     for (const auto& node : global_tree_.listConfiguredNodeNames()) {
         if (global_tree_.isNodeOnline(node)) {
-            tcp_server_.sendAsync(node, proto::MSG_CANCEL_TASK, {{"recover_faults", recover_faults}});
+            tcp_server_.sendAsync(node, proto::MSG_CANCEL_TASK, {
+                {"recover_faults", recover_faults},
+                {"plan_revision", rev}
+            });
         }
     }
 }
@@ -176,7 +205,7 @@ void TaskDispatcher::refreshNodeSnapshot(const std::string& node_name) {
     };
     auto resp = tcp_server_.sendRequestAndWait(
         node_name, proto::MSG_EXEC_STEPS,
-        {{"run_id", ""}, {"stage", "sync"}, {"step", sync_step}}, 3000);
+        {{"run_id", ""}, {"stage", "sync"}, {"plan_revision", 0}, {"step", sync_step}}, 3000);
     if (resp && resp->contains("updated_subtree") && (*resp)["updated_subtree"].is_object()) {
         global_tree_.onNodeHeartbeat(node_name, {{"tree", (*resp)["updated_subtree"]}});
     }

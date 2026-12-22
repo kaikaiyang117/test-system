@@ -11,6 +11,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "common/command_timer.hpp"
+#include "common/path_lock_manager.hpp"
 
 namespace thesis {
 
@@ -84,6 +85,7 @@ struct ResourceNode {
     std::string description;
     std::string exec_status = "Idle";
     CommandHandler handler;
+    std::vector<std::string> lock_prefixes;
 
     // Object children (ordered)
     std::vector<Ptr> children;
@@ -119,6 +121,12 @@ public:
                          CommandHandler handler,
                          const std::string& description = "");
 
+    void registerCommand(const std::string& path,
+                         const std::vector<CommandParamDef>& params,
+                         CommandHandler handler,
+                         const std::string& description,
+                         const std::vector<std::string>& lock_prefixes);
+
     CommandResult invokeCommand(const std::string& path, const nlohmann::json& args = nlohmann::json::object());
 
     void refreshDynamicAttributes();
@@ -136,6 +144,9 @@ public:
     CommandHistoryBuffer& history() { return history_; }
     const CommandHistoryBuffer& history() const { return history_; }
 
+    PathLockManager& lockManager() { return lock_mgr_; }
+    const PathLockManager& lockManager() const { return lock_mgr_; }
+
     static std::optional<nlohmann::json> queryFrontendTreeJson(const nlohmann::json& tree_json,
                                                                const std::string& query);
 
@@ -148,6 +159,7 @@ private:
     ResourceNode::Ptr root_;
     std::unordered_map<std::string, ResourceNode::Ptr> index_;
     CommandHistoryBuffer history_;
+    PathLockManager lock_mgr_;
 };
 
 }  // namespace thesis

@@ -180,6 +180,7 @@ bool ResourceTree::setAttributeValue(const std::string& path, const nlohmann::js
 
 std::optional<nlohmann::json> ResourceTree::getAttributeValue(const std::string& path, bool invoke_getter) {
     std::string norm = normalizePath(path);
+    auto rlock = lock_mgr_.acquireRead(norm);
     AttributeGetter getter_copy;
     {
         std::shared_lock<std::shared_mutex> lk(mtx_);
@@ -257,6 +258,7 @@ bool ResourceTree::appendDataTableRow(const std::string& path, const nlohmann::j
 
 std::vector<nlohmann::json> ResourceTree::getDataTableRows(const std::string& path) const {
     std::string norm = normalizePath(path);
+    auto rlock = lock_mgr_.acquireRead(norm);
     std::shared_lock<std::shared_mutex> lk(mtx_);
     auto it = index_.find(norm);
     if (it == index_.end() || it->second->kind != ResourceKind::DataTable) return {};
@@ -267,6 +269,14 @@ void ResourceTree::registerCommand(const std::string& path,
                                    const std::vector<CommandParamDef>& params,
                                    CommandHandler handler,
                                    const std::string& description) {
+    registerCommand(path, params, std::move(handler), description, std::vector<std::string>{});
+}
+
+void ResourceTree::registerCommand(const std::string& path,
+                                   const std::vector<CommandParamDef>& params,
+                                   CommandHandler handler,
+                                   const std::string& description,
+                                   const std::vector<std::string>& lock_prefixes) {
     auto parts = splitPath(path);
     if (parts.empty()) return;
     std::string leaf_name = parts.back();
@@ -277,6 +287,19 @@ void ResourceTree::registerCommand(const std::string& path,
     }
     auto parent = ensureObject(parent_path);
     std::string full_path = parent_path + "/" + leaf_name;
+
+    std::vector<std::string> effective_locks;
+    for (const auto& lp : lock_prefixes) {
+        if (!lp.empty()) {
+            std::string np = normalizePath(lp);
+            if (std::find(effective_locks.begin(), effective_locks.end(), np) == effective_locks.end()) {
+                effective_locks.push_back(std::move(np));
+            }
+        }
+    }
+    if (effective_locks.empty()) {
+        effective_locks.push_back(parent_path);
+    }
 
     std::unique_lock<std::shared_mutex> lk(mtx_);
     auto it = index_.find(full_path);
@@ -295,6 +318,7 @@ void ResourceTree::registerCommand(const std::string& path,
     node->handler = std::move(handler);
     node->description = description;
     node->exec_status = "Idle";
+    node->lock_prefixes = std::move(effective_locks);
 }
 
 CommandResult ResourceTree::invokeCommand(const std::string& path, const nlohmann::json& args) {
@@ -314,47 +338,108 @@ CommandResult ResourceTree::invokeCommand(const std::string& path, const nlohman
     CommandHandler handler_copy;
     std::string cmd_name;
     std::string owner;
+    std::vector<std::string> target_lock_prefixes;
+    bool is_writable_attr = false;
+
     {
-        std::unique_lock<std::shared_mutex> lk(mtx_);
+        std::shared_lock<std::shared_mutex> lk(mtx_);
         owner = owner_node_;
         auto it = index_.find(norm);
         if (it == index_.end()) {
-            // Allow writable Attribute update via invokeCommand if not read-only
             CommandResult miss;
             miss.ok = false;
             miss.message = "未找到命令或属性路径: " + norm;
             return miss;
         }
         if (it->second->kind == ResourceKind::Attribute) {
-            int64_t t0 = nowEpochMs();
-            int64_t s0 = nowSteadyUs();
             if (it->second->read_only) {
                 CommandResult ro;
                 ro.ok = false;
                 ro.message = "只读属性不可写入: " + norm;
                 return ro;
             }
-            nlohmann::json new_val = args.contains("value") ? args["value"] : args;
-            it->second->value = new_val;
-            it->second->updated_epoch_ms = nowEpochMs();
-            CommandResult ok_res;
-            ok_res.ok = true;
-            ok_res.message = "属性更新成功";
-            ok_res.data = {{"value", new_val}};
-            ok_res.start_epoch_ms = t0;
-            ok_res.end_epoch_ms = nowEpochMs();
-            ok_res.duration_ms = static_cast<double>(nowSteadyUs() - s0) / 1000.0;
-            return ok_res;
-        }
-        if (it->second->kind != ResourceKind::Command || !it->second->handler) {
+            is_writable_attr = true;
+            cmd_name = it->second->name;
+            target_lock_prefixes = {norm};
+        } else if (it->second->kind == ResourceKind::Command && it->second->handler) {
+            handler_copy = it->second->handler;
+            cmd_name = it->second->name;
+            target_lock_prefixes = it->second->lock_prefixes;
+            if (target_lock_prefixes.empty()) {
+                target_lock_prefixes.push_back(PathLockManager::parentPath(norm));
+            }
+        } else {
             CommandResult bad;
             bad.ok = false;
             bad.message = "目标资源不是可执行命令: " + norm;
             return bad;
         }
-        it->second->exec_status = "Running";
-        handler_copy = it->second->handler;
-        cmd_name = it->second->name;
+    }
+
+    auto lock_attempt = lock_mgr_.tryAcquireWrite(target_lock_prefixes, norm);
+    if (!lock_attempt.acquired) {
+        const int64_t now_ms = nowEpochMs();
+        CommandResult conflict;
+        conflict.ok = false;
+        conflict.message = "路径并发写锁占用冲突: 目标子树 [" + lock_attempt.conflict_path +
+                           "] 正被命令 [" + lock_attempt.active_holder + "] 操作中";
+        conflict.data = {
+            {"lock_conflict", true},
+            {"conflict_path", lock_attempt.conflict_path},
+            {"active_holder", lock_attempt.active_holder}
+        };
+        conflict.start_epoch_ms = now_ms;
+        conflict.end_epoch_ms = now_ms;
+        conflict.duration_ms = 0.0;
+
+        CommandTraceRecord trace;
+        trace.trace_id = generateUniqueId("cmd");
+        trace.node_name = owner;
+        trace.resource_path = norm;
+        trace.command_name = cmd_name;
+        trace.params = args;
+        trace.output = conflict.data;
+        trace.start_epoch_ms = now_ms;
+        trace.end_epoch_ms = now_ms;
+        trace.duration_ms = 0.0;
+        trace.ok = false;
+        trace.message = conflict.message;
+        history_.record(std::move(trace));
+        return conflict;
+    }
+
+    if (is_writable_attr) {
+        const int64_t t0 = nowEpochMs();
+        const int64_t s0 = nowSteadyUs();
+        nlohmann::json new_val = args.contains("value") ? args["value"] : args;
+        {
+            std::unique_lock<std::shared_mutex> lk(mtx_);
+            auto it = index_.find(norm);
+            if (it == index_.end() || it->second->kind != ResourceKind::Attribute || it->second->read_only) {
+                CommandResult err;
+                err.ok = false;
+                err.message = "属性不存在或已变为只读: " + norm;
+                return err;
+            }
+            it->second->value = new_val;
+            it->second->updated_epoch_ms = nowEpochMs();
+        }
+        CommandResult ok_res;
+        ok_res.ok = true;
+        ok_res.message = "属性更新成功";
+        ok_res.data = {{"value", new_val}};
+        ok_res.start_epoch_ms = t0;
+        ok_res.end_epoch_ms = nowEpochMs();
+        ok_res.duration_ms = static_cast<double>(nowSteadyUs() - s0) / 1000.0;
+        return ok_res;
+    }
+
+    {
+        std::unique_lock<std::shared_mutex> lk(mtx_);
+        auto it = index_.find(norm);
+        if (it != index_.end()) {
+            it->second->exec_status = "Running";
+        }
     }
 
     const int64_t start_epoch = nowEpochMs();
@@ -422,6 +507,7 @@ void ResourceTree::refreshDynamicAttributes() {
 
 std::optional<nlohmann::json> ResourceTree::readValueByQuery(const std::string& query) const {
     ParsedQuery pq = parseQueryExpression(query);
+    auto rlock = lock_mgr_.acquireRead(pq.base_path);
     std::shared_lock<std::shared_mutex> lk(mtx_);
     auto it = index_.find(pq.base_path);
     if (it == index_.end()) return std::nullopt;
@@ -511,12 +597,14 @@ nlohmann::json ResourceTree::serializeNodeToFrontend(const ResourceNode::Ptr& no
         j["paramDefs"] = std::move(plist);
         j["description"] = node->description;
         j["execStatus"] = node->exec_status;
+        j["lockPrefixes"] = node->lock_prefixes;
     }
     return j;
 }
 
 nlohmann::json ResourceTree::toFrontendJson(const std::string& subtree_path) const {
     std::string norm = normalizePath(subtree_path);
+    auto rlock = lock_mgr_.acquireRead(norm);
     std::shared_lock<std::shared_mutex> lk(mtx_);
     auto it = index_.find(norm);
     if (it == index_.end()) return nlohmann::json::object();
