@@ -1,0 +1,476 @@
+{
+  "case_name": "八节点集群基线连通性与故障超时恢复验证",
+  "edges": [
+    {
+      "from": "STAGE_环境准备",
+      "to": "S1"
+    },
+    {
+      "from": "S1",
+      "to": "S2"
+    },
+    {
+      "from": "S2",
+      "to": "STAGE_测试执行"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "P1_1"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "P1_2"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "P1_3"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "P1_4"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "P1_5"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "P1_6"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "P1_7"
+    },
+    {
+      "from": "P1_1",
+      "to": "E1"
+    },
+    {
+      "from": "P1_2",
+      "to": "E1"
+    },
+    {
+      "from": "P1_3",
+      "to": "E1"
+    },
+    {
+      "from": "P1_4",
+      "to": "E1"
+    },
+    {
+      "from": "P1_5",
+      "to": "E1"
+    },
+    {
+      "from": "P1_6",
+      "to": "E1"
+    },
+    {
+      "from": "P1_7",
+      "to": "E1"
+    },
+    {
+      "from": "E1",
+      "to": "E2"
+    },
+    {
+      "from": "E2",
+      "to": "E3"
+    },
+    {
+      "from": "E3",
+      "to": "E4"
+    },
+    {
+      "from": "E4",
+      "to": "E5"
+    },
+    {
+      "from": "E5",
+      "to": "STAGE_环境清理"
+    },
+    {
+      "from": "STAGE_环境清理",
+      "to": "C1"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "STAGE_环境准备",
+      "kind": "stage_header",
+      "label": "阶段：环境准备",
+      "stage": "环境准备",
+      "x": 380.0,
+      "y": 56.0
+    },
+    {
+      "id": "S1",
+      "kind": "step",
+      "label": "调用: 清除全部故障",
+      "node_name": "1号无人艇",
+      "spec": {
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "调用: 清除全部故障",
+        "node_name": "1号无人艇",
+        "path": "/root/1号无人艇/故障注入控制/清除全部故障",
+        "step_id": "S1",
+        "type": "step"
+      },
+      "stage": "环境准备",
+      "x": 380.0,
+      "y": 134.0
+    },
+    {
+      "id": "S2",
+      "kind": "step",
+      "label": "调用: 清除全部故障",
+      "node_name": "2号无人艇",
+      "spec": {
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "调用: 清除全部故障",
+        "node_name": "2号无人艇",
+        "path": "/root/2号无人艇/故障注入控制/清除全部故障",
+        "step_id": "S2",
+        "type": "step"
+      },
+      "stage": "环境准备",
+      "x": 380.0,
+      "y": 218.0
+    },
+    {
+      "id": "STAGE_测试执行",
+      "kind": "stage_header",
+      "label": "阶段：测试执行",
+      "stage": "测试执行",
+      "x": 380.0,
+      "y": 302.0
+    },
+    {
+      "id": "P1_1",
+      "kind": "assertion",
+      "label": "断言 /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "岸基指挥节点",
+      "parent_parallel_id": "P1",
+      "parent_parallel_name": "并发核查七个CRMS业务容器与服务在线",
+      "spec": {
+        "assertion_id": "P1_1",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "岸基指挥节点",
+        "op": "==",
+        "path": "/root/岸基指挥节点/CRMS业务状态/业务服务在线",
+        "step_id": "P1_1",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": -280.0,
+      "y": 380.0
+    },
+    {
+      "id": "P1_2",
+      "kind": "assertion",
+      "label": "断言 /root/固定翼无人机/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "固定翼无人机",
+      "parent_parallel_id": "P1",
+      "parent_parallel_name": "并发核查七个CRMS业务容器与服务在线",
+      "spec": {
+        "assertion_id": "P1_2",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/固定翼无人机/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "固定翼无人机",
+        "op": "==",
+        "path": "/root/固定翼无人机/CRMS业务状态/业务服务在线",
+        "step_id": "P1_2",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": -60.0,
+      "y": 380.0
+    },
+    {
+      "id": "P1_3",
+      "kind": "assertion",
+      "label": "断言 /root/多旋翼无人机/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "多旋翼无人机",
+      "parent_parallel_id": "P1",
+      "parent_parallel_name": "并发核查七个CRMS业务容器与服务在线",
+      "spec": {
+        "assertion_id": "P1_3",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/多旋翼无人机/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "多旋翼无人机",
+        "op": "==",
+        "path": "/root/多旋翼无人机/CRMS业务状态/业务服务在线",
+        "step_id": "P1_3",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 160.0,
+      "y": 380.0
+    },
+    {
+      "id": "P1_4",
+      "kind": "assertion",
+      "label": "断言 /root/1号无人艇/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "1号无人艇",
+      "parent_parallel_id": "P1",
+      "parent_parallel_name": "并发核查七个CRMS业务容器与服务在线",
+      "spec": {
+        "assertion_id": "P1_4",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/1号无人艇/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/CRMS业务状态/业务服务在线",
+        "step_id": "P1_4",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 380.0,
+      "y": 380.0
+    },
+    {
+      "id": "P1_5",
+      "kind": "assertion",
+      "label": "断言 /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "2号无人艇",
+      "parent_parallel_id": "P1",
+      "parent_parallel_name": "并发核查七个CRMS业务容器与服务在线",
+      "spec": {
+        "assertion_id": "P1_5",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "2号无人艇",
+        "op": "==",
+        "path": "/root/2号无人艇/CRMS业务状态/业务服务在线",
+        "step_id": "P1_5",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 600.0,
+      "y": 380.0
+    },
+    {
+      "id": "P1_6",
+      "kind": "assertion",
+      "label": "断言 /root/3号无人艇/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "3号无人艇",
+      "parent_parallel_id": "P1",
+      "parent_parallel_name": "并发核查七个CRMS业务容器与服务在线",
+      "spec": {
+        "assertion_id": "P1_6",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/3号无人艇/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "3号无人艇",
+        "op": "==",
+        "path": "/root/3号无人艇/CRMS业务状态/业务服务在线",
+        "step_id": "P1_6",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 820.0,
+      "y": 380.0
+    },
+    {
+      "id": "P1_7",
+      "kind": "assertion",
+      "label": "断言 /root/中继浮标节点/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "中继浮标节点",
+      "parent_parallel_id": "P1",
+      "parent_parallel_name": "并发核查七个CRMS业务容器与服务在线",
+      "spec": {
+        "assertion_id": "P1_7",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/中继浮标节点/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "中继浮标节点",
+        "op": "==",
+        "path": "/root/中继浮标节点/CRMS业务状态/业务服务在线",
+        "step_id": "P1_7",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 1040.0,
+      "y": 380.0
+    },
+    {
+      "id": "E1",
+      "kind": "step",
+      "label": "DRMS语句: RETRIEVE FROM /root/1号无人艇/业务",
+      "node_name": "1号无人艇",
+      "spec": {
+        "action": "command",
+        "args": {
+          "sql_cmd": "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;"
+        },
+        "drms_statement": "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;",
+        "name": "DRMS语句: RETRIEVE FROM /root/1号无人艇/业务",
+        "node_name": "1号无人艇",
+        "path": "/root/1号无人艇/CRMS业务状态/执行CRMS语句",
+        "step_id": "E1",
+        "type": "step"
+      },
+      "stage": "测试执行",
+      "x": 380.0,
+      "y": 472.0
+    },
+    {
+      "id": "E2",
+      "kind": "fault",
+      "label": "注入故障: 注入网卡延迟与丢包",
+      "node_name": "1号无人艇",
+      "spec": {
+        "action": "command",
+        "args": {
+          "delay_ms": 90,
+          "duration_ms": 2500,
+          "jitter_ms": 15,
+          "loss_pct": 5.0
+        },
+        "category": "fault",
+        "name": "注入故障: 注入网卡延迟与丢包",
+        "node_name": "1号无人艇",
+        "path": "/root/1号无人艇/故障注入控制/注入网卡延迟与丢包",
+        "step_id": "E2",
+        "type": "step"
+      },
+      "stage": "测试执行",
+      "x": 380.0,
+      "y": 556.0
+    },
+    {
+      "id": "E3",
+      "kind": "assertion",
+      "label": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 1",
+      "node_name": "1号无人艇",
+      "spec": {
+        "assertion_id": "E3",
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 1",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/故障注入控制/当前激活故障数",
+        "step_id": "E3",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 380.0,
+      "y": 640.0
+    },
+    {
+      "id": "E4",
+      "kind": "assertion",
+      "label": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0",
+      "node_name": "1号无人艇",
+      "spec": {
+        "assertion_id": "E4",
+        "expected": 0,
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/故障注入控制/当前激活故障数",
+        "step_id": "E4",
+        "type": "assertion",
+        "within_ms": 4500
+      },
+      "stage": "测试执行",
+      "x": 380.0,
+      "y": 724.0
+    },
+    {
+      "id": "E5",
+      "kind": "assertion",
+      "label": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0",
+      "node_name": "1号无人艇",
+      "spec": {
+        "assertion_id": "E5",
+        "expected": 0,
+        "hold_ms": 1000,
+        "mode": "hold",
+        "name": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/故障注入控制/当前激活故障数",
+        "step_id": "E5",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 380.0,
+      "y": 808.0
+    },
+    {
+      "id": "STAGE_环境清理",
+      "kind": "stage_header",
+      "label": "阶段：环境清理",
+      "stage": "环境清理",
+      "x": 380.0,
+      "y": 892.0
+    },
+    {
+      "id": "C1",
+      "kind": "step",
+      "label": "调用: 清除全部故障",
+      "node_name": "1号无人艇",
+      "spec": {
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "调用: 清除全部故障",
+        "node_name": "1号无人艇",
+        "path": "/root/1号无人艇/故障注入控制/清除全部故障",
+        "step_id": "C1",
+        "type": "step"
+      },
+      "stage": "环境清理",
+      "x": 380.0,
+      "y": 970.0
+    }
+  ],
+  "sampling_rules": [
+    {
+      "interval_ms": 400,
+      "nodes": [
+        "岸基指挥节点",
+        "1号无人艇",
+        "2号无人艇"
+      ],
+      "paths": [
+        "/root/岸基指挥节点/主机与进程监控/主机CPU占用率",
+        "/root/1号无人艇/主机与进程监控/主机CPU占用率",
+        "/root/1号无人艇/故障注入控制/当前激活故障数",
+        "/root/2号无人艇/主机与进程监控/主机内存占用率"
+      ],
+      "stage": "环境准备"
+    }
+  ]
+}

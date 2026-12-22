@@ -1,0 +1,200 @@
+#include <dlfcn.h>
+#include <csignal>
+#include <atomic>
+#include <chrono>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <nlohmann/json.hpp>
+
+#include "common/logger.hpp"
+#include "common/resource_tree.hpp"
+#include "common/time_utils.hpp"
+#include "node/drivers/fault_injection_driver.hpp"
+#include "node/drivers/http_port_driver.hpp"
+#include "node/drivers/process_host_driver.hpp"
+#include "node/fault_recovery_timer.hpp"
+#include "node/local_step_executor.hpp"
+#include "node/node_tcp_client.hpp"
+#include "node/periodic_sampler.hpp"
+#include "plugin/extension_plugin.hpp"
+#include "protocol/mgmt_protocol.hpp"
+
+namespace {
+std::atomic<bool> g_shutdown{false};
+
+void onSignal(int) {
+    g_shutdown.store(true);
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::signal(SIGPIPE, SIG_IGN);
+    std::signal(SIGINT, onSignal);
+    std::signal(SIGTERM, onSignal);
+
+    std::string config_path;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if ((arg == "--config" || arg == "-c") && i + 1 < argc) {
+            config_path = argv[++i];
+        }
+    }
+    if (config_path.empty()) {
+        std::cerr << "用法: test_node --config <node_config.json>\n";
+        return 2;
+    }
+
+    std::ifstream ifs(config_path);
+    if (!ifs.is_open()) {
+        std::cerr << "无法打开节点配置文件: " << config_path << "\n";
+        return 2;
+    }
+    nlohmann::json cfg = nlohmann::json::parse(ifs);
+    const std::string node_name = cfg.value("name", "unknown_node");
+
+    LOG_INFO("test_node", "正在启动节点测试执行服务: " + node_name);
+
+    thesis::ResourceTree tree(node_name);
+    tree.ensureObject("/root/" + node_name);
+
+    thesis::FaultRecoveryTimer fault_timer;
+    fault_timer.start();
+
+    thesis::ProcessHostDriver proc_driver(cfg, tree);
+    proc_driver.initialize();
+
+    thesis::HttpPortDriver port_driver(cfg, tree);
+    port_driver.initialize();
+
+    thesis::FaultInjectionDriver fault_driver(cfg, tree, fault_timer);
+    fault_driver.initialize();
+
+    void* plugin_handle = nullptr;
+    std::unique_ptr<thesis::ITestExtensionPlugin> ext_plugin;
+    const std::string plugin_so = cfg.value("plugin_so", "");
+    const std::string plugin_dir = cfg.value("plugin_dir", ".");
+    if (!plugin_so.empty()) {
+        std::string so_path = plugin_dir + "/" + plugin_so;
+        plugin_handle = ::dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!plugin_handle) {
+            LOG_ERROR("test_node:" + node_name,
+                      std::string("加载扩展动态库失败 (") + so_path + "): " + ::dlerror());
+        } else {
+            auto factory = reinterpret_cast<thesis::CreateExtensionPluginFn>(
+                ::dlsym(plugin_handle, "create_test_extension_plugin"));
+            if (factory) {
+                ext_plugin.reset(factory());
+                if (ext_plugin && ext_plugin->initialize(cfg, tree)) {
+                    LOG_INFO("test_node:" + node_name,
+                             "已加载扩展动态库: " + ext_plugin->pluginName() + " (" + plugin_so + ")");
+                }
+            }
+        }
+    }
+
+    std::mutex io_refresh_mtx;
+    std::atomic<int64_t> last_io_refresh_ms{0};
+
+    // Fast in-memory + throttled non-blocking I/O driver refresh so injected SUT faults never stall management plane
+    auto refreshDriversFast = [&](bool allow_io_wait) {
+        fault_driver.refreshFaultStatus();
+        const int64_t now_st = thesis::nowSteadyMs();
+        if (now_st - last_io_refresh_ms.load() < 350) {
+            return;
+        }
+        if (allow_io_wait) {
+            std::lock_guard<std::mutex> lk(io_refresh_mtx);
+            if (thesis::nowSteadyMs() - last_io_refresh_ms.load() >= 350) {
+                port_driver.refreshPorts();
+                if (ext_plugin) ext_plugin->pollRefresh(tree);
+                last_io_refresh_ms.store(thesis::nowSteadyMs());
+            }
+        } else {
+            std::unique_lock<std::mutex> lk(io_refresh_mtx, std::try_to_lock);
+            if (lk.owns_lock()) {
+                port_driver.refreshPorts();
+                if (ext_plugin) ext_plugin->pollRefresh(tree);
+                last_io_refresh_ms.store(thesis::nowSteadyMs());
+            }
+        }
+        fault_driver.refreshFaultStatus();
+    };
+
+    thesis::NodeTcpClient tcp_client(cfg, tree);
+    thesis::PeriodicSampler sampler(node_name, tree, tcp_client);
+    sampler.setPreSampleRefresh([&]() { refreshDriversFast(false); });
+    sampler.start();
+
+    thesis::LocalStepExecutor executor(node_name, tree, fault_timer);
+    executor.setRefreshHook([&]() { refreshDriversFast(false); });
+
+    tcp_client.setPreHeartbeatHook([&]() -> nlohmann::json {
+        refreshDriversFast(false);
+        return proc_driver.collectHostMetrics();
+    });
+
+    tcp_client.setDownlinkHandler([&](const std::string& type,
+                                      const std::string& req_id,
+                                      const nlohmann::json& payload) {
+        if (type == thesis::proto::MSG_FORWARD_MANUAL) {
+            const std::string path = payload.value("path", "");
+            const nlohmann::json args = payload.value("args", nlohmann::json::object());
+            auto res = tree.invokeCommand(path, args);
+            fault_driver.refreshFaultStatus();
+            nlohmann::json out = res.toJson();
+            out["node_name"] = node_name;
+            out["path"] = path;
+            out["updated_subtree"] = tree.toFrontendJson("/root");
+            tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT, out, req_id);
+            return;
+        }
+        if (type == thesis::proto::MSG_EXEC_STEPS) {
+            const std::string stg = payload.value("stage", "");
+            if (stg == "sync") {
+                refreshDriversFast(true);
+            }
+            auto res = executor.executeStepsPayload(payload);
+            fault_driver.refreshFaultStatus();
+            res["updated_subtree"] = tree.toFrontendJson("/root");
+            tcp_client.sendUplink(thesis::proto::MSG_STEP_RESULT, res, req_id);
+            return;
+        }
+        if (type == thesis::proto::MSG_CONFIG_SAMPLING) {
+            sampler.configure(payload);
+            tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT, {{"ok", true}}, req_id);
+            return;
+        }
+        if (type == thesis::proto::MSG_CANCEL_TASK) {
+            bool recover = payload.value("recover_faults", true);
+            executor.cancelActiveExecution(recover);
+            sampler.stopSampling();
+            fault_driver.refreshFaultStatus();
+            tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT,
+                                  {{"ok", true}, {"message", "已取消当前运行任务"}}, req_id);
+            return;
+        }
+    });
+
+    tcp_client.start();
+
+    while (!g_shutdown.load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+
+    LOG_INFO("test_node:" + node_name, "正在停止服务并自动恢复全部未到期故障...");
+    sampler.stop();
+    tcp_client.stop();
+    fault_timer.stop();
+    if (ext_plugin) {
+        ext_plugin->shutdown();
+        ext_plugin.reset();
+    }
+    if (plugin_handle) {
+        ::dlclose(plugin_handle);
+    }
+    return 0;
+}

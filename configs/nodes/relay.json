@@ -1,0 +1,30 @@
+{
+  "name": "中继浮标节点",
+  "slug": "relay",
+  "ip": "172.28.10.27",
+  "host_ip": "127.0.0.1",
+  "username": "mars",
+  "type": "RPI",
+  "role": "跨域通信链路中继节点",
+  "crms_container": "crms-relay",
+  "redis_container": "redis-relay",
+  "cli_port": 61898,
+  "interop_port": 61888,
+  "rest_port": 61121,
+  "sim_port": 61901,
+  "webview_http_port": 61880,
+  "webview_ws_port": 61999,
+  "plugin_so": "libcrms_protocol_ext.so",
+  "expected_services": [
+    "BuoyRelayService"
+  ],
+  "interop_scripts": [
+    "RelayBindAirLink"
+  ],
+  "center_host": "127.0.0.1",
+  "center_tcp_port": 10087,
+  "heartbeat_interval_ms": 5000,
+  "plugin_dir": "/home/mars/thesis-project/backend/build",
+  "crms_bridge_bin": "/home/mars/CLionProjects/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
+  "simulator_repo": "/home/mars/CLionProjects/unmanned-cluster-simulator"
+}

@@ -1,0 +1,116 @@
+:root {
+  --bg-primary: #002D4D;
+  --bg-secondary: #002948;
+  --bg-tertiary: #001528;
+  --bg-panel: #002540;
+  --bg-hover: #003A63;
+  --bg-selected: #004A80;
+  --bg-input: #001E35;
+  --bg-grid-header: #003558;
+  --bg-grid-row: #002540;
+  --bg-grid-row-alt: #002A4D;
+
+  --text-primary: #A0D2FF;
+  --text-secondary: #7AB8E0;
+  --text-dim: #5A8AA8;
+  --text-bright: #D0E8FF;
+
+  --accent: #4DCAD2;
+  --accent-dim: #3899A0;
+  --accent-glow: rgba(77, 202, 210, 0.3);
+
+  --type-resourceobject: #A0D2FF;
+  --type-attribute: #FFA500;
+  --type-datatable: #4DCAD2;
+  --type-command: #00CC66;
+  --type-refnode: #888888;
+
+  --color-rpi: #4A90D9;
+  --color-sim: #E67E22;
+  --color-vis: #27AE60;
+  --color-online: #00CC66;
+  --color-offline: #CC3333;
+  --color-unknown: #FFA500;
+
+  --border: #023656;
+  --border-light: #034A70;
+
+  --font-main: 'Fira Sans', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Fira Code', 'Consolas', 'Courier New', monospace;
+
+  --radius: 4px;
+  --radius-sm: 2px;
+  --radius-lg: 8px;
+
+  --topbar-h: 48px;
+  --statusbar-h: 28px;
+  --left-panel-w: 240px;
+  --right-panel-w: 380px;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #app {
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-main);
+  font-size: 14px;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-secondary);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-light);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-dim);
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.slide-enter-active,
+.slide-leave-active {
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.slide-enter-from {
+  transform: translateX(20px);
+  opacity: 0;
+}
+.slide-leave-to {
+  transform: translateX(20px);
+  opacity: 0;
+}
+
+.text-mono {
+  font-family: var(--font-mono);
+}
+.text-dim {
+  color: var(--text-dim);
+}
+.text-accent {
+  color: var(--accent);
+}

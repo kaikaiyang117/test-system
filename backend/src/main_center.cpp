@@ -1,0 +1,113 @@
+#include <csignal>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <thread>
+#include <nlohmann/json.hpp>
+
+#include "center/assertion_evaluator.hpp"
+#include "center/center_tcp_server.hpp"
+#include "center/global_resource_tree.hpp"
+#include "center/http_api_server.hpp"
+#include "center/sample_aggregator.hpp"
+#include "center/sqlite_store.hpp"
+#include "center/stage_scheduler.hpp"
+#include "center/step_controller.hpp"
+#include "center/task_dispatcher.hpp"
+#include "center/ws_push_server.hpp"
+#include "common/logger.hpp"
+
+namespace {
+std::atomic<bool> g_shutdown{false};
+void onSignal(int) { g_shutdown.store(true); }
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::signal(SIGPIPE, SIG_IGN);
+    std::signal(SIGINT, onSignal);
+    std::signal(SIGTERM, onSignal);
+
+    std::string cfg_path = "/home/mars/thesis-project/configs/center.json";
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if ((arg == "--config" || arg == "-c") && i + 1 < argc) {
+            cfg_path = argv[++i];
+        }
+    }
+
+    std::ifstream ifs(cfg_path);
+    if (!ifs.is_open()) {
+        std::cerr << "无法打开中心配置文件: " << cfg_path << "\n";
+        return 2;
+    }
+    nlohmann::json center_cfg = nlohmann::json::parse(ifs);
+
+    const std::string cluster_cfg_path = center_cfg.value("cluster_config_path", "");
+    std::ifstream cifs(cluster_cfg_path);
+    if (!cifs.is_open()) {
+        std::cerr << "无法打开集群节点清单文件: " << cluster_cfg_path << "\n";
+        return 2;
+    }
+    nlohmann::json cluster_cfg = nlohmann::json::parse(cifs);
+
+    const std::string db_path = center_cfg.value("sqlite_db_path", "/home/mars/thesis-project/runtime/test_records.db");
+    std::filesystem::create_directories(std::filesystem::path(db_path).parent_path());
+
+    thesis::SqliteStore store;
+    if (!store.open(db_path)) {
+        return 1;
+    }
+
+    thesis::GlobalResourceTree global_tree;
+    global_tree.loadClusterConfig(cluster_cfg);
+
+    thesis::WsPushServer ws_server;
+    uint16_t ws_port = static_cast<uint16_t>(center_cfg.value("ws_port", 10089));
+    if (!ws_server.start(ws_port)) {
+        return 1;
+    }
+
+    thesis::SampleAggregator sample_agg(store, ws_server);
+
+    thesis::CenterTcpServer tcp_server(global_tree, ws_server);
+    tcp_server.setSampleBatchCallback([&](const std::string& node_name, const nlohmann::json& payload) {
+        sample_agg.onNodeSampleBatch(node_name, payload);
+    });
+
+    uint16_t tcp_port = static_cast<uint16_t>(center_cfg.value("tcp_mgmt_port", 10087));
+    int64_t hb_timeout = center_cfg.value("heartbeat_timeout_ms", 15000);
+    if (!tcp_server.start(tcp_port, hb_timeout)) {
+        return 1;
+    }
+
+    thesis::TaskDispatcher dispatcher(tcp_server, global_tree, ws_server);
+    thesis::StepController step_ctrl(ws_server);
+    thesis::AssertionEvaluator assertion_eval(global_tree, dispatcher);
+    thesis::StageScheduler scheduler(dispatcher, step_ctrl, assertion_eval, sample_agg, store, ws_server);
+
+    const std::string testcase_dir = center_cfg.value("testcase_dir", "/home/mars/thesis-project/testcases");
+    thesis::HttpApiServer http_server(testcase_dir, global_tree, dispatcher, step_ctrl, scheduler, store);
+    uint16_t http_port = static_cast<uint16_t>(center_cfg.value("http_port", 10088));
+    std::string host = center_cfg.value("center_host", "0.0.0.0");
+    http_server.start(host, http_port);
+
+    LOG_INFO("test_center",
+             "中心控制节点已全部就绪 (HTTP=" + std::to_string(http_port) +
+             ", WS=" + std::to_string(ws_port) +
+             ", TCP=" + std::to_string(tcp_port) + ")");
+
+    while (!g_shutdown.load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+
+    LOG_INFO("test_center", "正在优雅关闭中心控制节点...");
+    scheduler.cancelActiveRun();
+    http_server.stop();
+    tcp_server.stop();
+    ws_server.stop();
+    store.close();
+    return 0;
+}

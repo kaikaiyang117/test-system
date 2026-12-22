@@ -1,0 +1,31 @@
+{
+  "name": "岸基指挥节点",
+  "slug": "shore",
+  "ip": "172.28.10.21",
+  "host_ip": "127.0.0.1",
+  "username": "mars",
+  "type": "VIS",
+  "role": "岸基任务指控与态势显控节点",
+  "crms_container": "crms-shore",
+  "redis_container": "redis-shore",
+  "cli_port": 29898,
+  "interop_port": 29888,
+  "rest_port": 21121,
+  "sim_port": 29901,
+  "webview_http_port": 28080,
+  "webview_ws_port": 29999,
+  "plugin_so": "libcrms_protocol_ext.so",
+  "expected_services": [
+    "ShoreMissionService"
+  ],
+  "interop_scripts": [
+    "ShoreMissionInit",
+    "ShoreSwitchEscortMonitor"
+  ],
+  "center_host": "127.0.0.1",
+  "center_tcp_port": 10087,
+  "heartbeat_interval_ms": 5000,
+  "plugin_dir": "/home/mars/thesis-project/backend/build",
+  "crms_bridge_bin": "/home/mars/CLionProjects/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
+  "simulator_repo": "/home/mars/CLionProjects/unmanned-cluster-simulator"
+}

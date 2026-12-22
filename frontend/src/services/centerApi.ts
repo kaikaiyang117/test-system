@@ -1,0 +1,147 @@
+import type { TreeNode, CallHistoryRecord } from '@/types/tree'
+
+export const DEFAULT_CENTER_HOST = '127.0.0.1'
+export const CENTER_HTTP_PORT = 10088
+export const CENTER_WS_PORT = 10089
+
+export function buildCenterHttpBase(host: string): string {
+  return `http://${host}:${CENTER_HTTP_PORT}`
+}
+
+export function buildCenterWsUrl(host: string): string {
+  return `ws://${host}:${CENTER_WS_PORT}`
+}
+
+async function requestGet(url: string): Promise<any> {
+  if (window.electronAPI?.httpGet) {
+    const res = await window.electronAPI.httpGet(url)
+    if (res.error) throw new Error(res.error)
+    return res.data
+  }
+  const resp = await fetch(url)
+  if (!resp.ok) {
+    const txt = await resp.text()
+    throw new Error(txt || `HTTP ${resp.status}`)
+  }
+  return resp.json()
+}
+
+async function requestPost(url: string, body: any = {}): Promise<any> {
+  if (window.electronAPI?.httpPost) {
+    const res = await window.electronAPI.httpPost(url, body)
+    if (res.error) throw new Error(res.error)
+    return res.data
+  }
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  })
+  const data = await resp.json().catch(() => ({}))
+  if (!resp.ok && data?.error) {
+    throw new Error(data.error)
+  }
+  return data
+}
+
+export async function fetchCenterStatus(host: string) {
+  return requestGet(`${buildCenterHttpBase(host)}/api/status`)
+}
+
+export async function fetchGlobalOrNodeTree(host: string, nodeName?: string, forceRefresh = false): Promise<TreeNode> {
+  const base = `${buildCenterHttpBase(host)}/api/tree`
+  if (!nodeName || nodeName === 'ALL') {
+    return requestGet(base)
+  }
+  const q = new URLSearchParams({ node: nodeName })
+  if (forceRefresh) q.set('refresh', '1')
+  return requestGet(`${base}?${q.toString()}`)
+}
+
+export async function forwardManualCommand(
+  host: string,
+  nodeName: string,
+  path: string,
+  args: Record<string, any>
+) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/manual/command`, {
+    node_name: nodeName,
+    path,
+    args
+  })
+}
+
+export async function fetchCommandHistory(host: string, pathOrNode = '', limit = 80): Promise<CallHistoryRecord[]> {
+  const q = new URLSearchParams({ limit: String(limit) })
+  if (pathOrNode) q.set('path', pathOrNode)
+  const res = await requestGet(`${buildCenterHttpBase(host)}/api/agents/callHistory?${q.toString()}`)
+  return (res.history || []) as CallHistoryRecord[]
+}
+
+export async function fetchTestcaseList(host: string): Promise<{ id: string; filename: string }[]> {
+  const res = await requestGet(`${buildCenterHttpBase(host)}/api/testcases`)
+  return res.testcases || []
+}
+
+export async function fetchTestcaseDetail(host: string, id: string) {
+  return requestGet(`${buildCenterHttpBase(host)}/api/testcases/detail?id=${encodeURIComponent(id)}`)
+}
+
+export async function saveTestcase(host: string, id: string, dslText: string) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/testcases/save`, {
+    id,
+    dsl_text: dslText
+  })
+}
+
+export async function compileDslScript(host: string, dslText: string) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/compiler/parse`, {
+    dsl_text: dslText
+  })
+}
+
+export async function convertFlowGraphToDsl(host: string, flowGraph: any) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/compiler/to-dsl`, {
+    flow_graph: flowGraph
+  })
+}
+
+export async function startTestRun(
+  host: string,
+  dslText: string,
+  singleStep: boolean,
+  breakpoints: string[]
+) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/runs/start`, {
+    dsl_text: dslText,
+    single_step: singleStep,
+    breakpoints
+  })
+}
+
+export async function cancelTestRun(host: string) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/runs/cancel`, {})
+}
+
+export async function sendDebugAction(host: string, action: string, breakpoints?: string[]) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/debug/control`, {
+    action,
+    ...(breakpoints ? { breakpoints } : {})
+  })
+}
+
+export async function fetchRunList(host: string, limit = 50) {
+  const res = await requestGet(`${buildCenterHttpBase(host)}/api/runs?limit=${limit}`)
+  return res.runs || []
+}
+
+export async function fetchRunDetail(host: string, runId: string) {
+  return requestGet(`${buildCenterHttpBase(host)}/api/runs/detail?run_id=${encodeURIComponent(runId)}`)
+}
+
+export async function fetchRunSamples(host: string, runId: string, limit = 6000) {
+  const res = await requestGet(
+    `${buildCenterHttpBase(host)}/api/runs/samples?run_id=${encodeURIComponent(runId)}&limit=${limit}`
+  )
+  return res.samples || []
+}

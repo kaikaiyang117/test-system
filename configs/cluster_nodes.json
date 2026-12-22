@@ -1,0 +1,206 @@
+{
+  "version": "2.0.0",
+  "description": "面向无人群分布式软件簇的测试系统 - 8节点受控集群配置",
+  "center": {
+    "host": "127.0.0.1",
+    "http_port": 10088,
+    "ws_port": 10089,
+    "tcp_mgmt_port": 10087
+  },
+  "nodes": [
+    {
+      "name": "岸基指挥节点",
+      "slug": "shore",
+      "ip": "172.28.10.21",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "VIS",
+      "role": "岸基任务指控与态势显控节点",
+      "crms_container": "crms-shore",
+      "redis_container": "redis-shore",
+      "cli_port": 29898,
+      "interop_port": 29888,
+      "rest_port": 21121,
+      "sim_port": 29901,
+      "webview_http_port": 28080,
+      "webview_ws_port": 29999,
+      "plugin_so": "libcrms_protocol_ext.so",
+      "expected_services": [
+        "ShoreMissionService"
+      ],
+      "interop_scripts": [
+        "ShoreMissionInit",
+        "ShoreSwitchEscortMonitor"
+      ]
+    },
+    {
+      "name": "固定翼无人机",
+      "slug": "fixedwing",
+      "ip": "172.28.10.22",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "RPI",
+      "role": "广域巡逻侦察节点",
+      "crms_container": "crms-fixedwing",
+      "redis_container": "redis-fixedwing",
+      "cli_port": 39898,
+      "interop_port": 39888,
+      "rest_port": 31121,
+      "sim_port": 39901,
+      "webview_http_port": 38080,
+      "webview_ws_port": 39999,
+      "plugin_so": "libcrms_protocol_ext.so",
+      "expected_services": [
+        "FixedWingReconService"
+      ],
+      "interop_scripts": [
+        "FixedWingPatrolBind"
+      ]
+    },
+    {
+      "name": "多旋翼无人机",
+      "slug": "multirotor",
+      "ip": "172.28.10.23",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "RPI",
+      "role": "抵近光电查证节点",
+      "crms_container": "crms-multirotor",
+      "redis_container": "redis-multirotor",
+      "cli_port": 49898,
+      "interop_port": 49888,
+      "rest_port": 41121,
+      "sim_port": 49901,
+      "webview_http_port": 48080,
+      "webview_ws_port": 49999,
+      "plugin_so": "libcrms_protocol_ext.so",
+      "expected_services": [
+        "MultirotorVerifyService"
+      ],
+      "interop_scripts": [
+        "MultirotorReturnDetach",
+        "MultirotorVerifyEngage"
+      ]
+    },
+    {
+      "name": "1号无人艇",
+      "slug": "usv-1",
+      "ip": "172.28.10.24",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "RPI",
+      "role": "护航编队主领航与航迹融合节点",
+      "crms_container": "crms-usv-1",
+      "redis_container": "redis-usv-1",
+      "cli_port": 19898,
+      "interop_port": 19888,
+      "rest_port": 11121,
+      "sim_port": 19901,
+      "webview_http_port": 18080,
+      "webview_ws_port": 19999,
+      "plugin_so": "libcrms_protocol_ext.so",
+      "expected_services": [
+        "TrackFusionService",
+        "UsvManeuverEscortService",
+        "UsvRadarEoTrackService",
+        "UsvSwarmCoordService"
+      ],
+      "interop_scripts": [
+        "UsvBackupTakeoverEngage",
+        "UsvCoordDispatchVerify",
+        "UsvCoordStartEscort",
+        "UsvCoordStartSearch",
+        "UsvCoordSwitchBackup",
+        "UsvFlankEscortEngage"
+      ]
+    },
+    {
+      "name": "2号无人艇",
+      "slug": "usv-2",
+      "ip": "172.28.10.25",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "RPI",
+      "role": "护航编队右翼协同节点",
+      "crms_container": "crms-usv-2",
+      "redis_container": "redis-usv-2",
+      "cli_port": 59898,
+      "interop_port": 59888,
+      "rest_port": 51121,
+      "sim_port": 59901,
+      "webview_http_port": 58080,
+      "webview_ws_port": 59999,
+      "plugin_so": "libcrms_protocol_ext.so",
+      "expected_services": [
+        "UsvManeuverEscortService",
+        "UsvRadarEoTrackService"
+      ],
+      "interop_scripts": [
+        "UsvBackupTakeoverEngage",
+        "UsvFlankEscortEngage"
+      ]
+    },
+    {
+      "name": "3号无人艇",
+      "slug": "usv-3",
+      "ip": "172.28.10.26",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "RPI",
+      "role": "护航编队左翼与备份接管节点",
+      "crms_container": "crms-usv-3",
+      "redis_container": "redis-usv-3",
+      "cli_port": 60898,
+      "interop_port": 60888,
+      "rest_port": 60121,
+      "sim_port": 60901,
+      "webview_http_port": 60880,
+      "webview_ws_port": 60999,
+      "plugin_so": "libcrms_protocol_ext.so",
+      "expected_services": [
+        "UsvManeuverEscortService",
+        "UsvRadarEoTrackService"
+      ],
+      "interop_scripts": [
+        "UsvBackupTakeoverEngage",
+        "UsvFlankEscortEngage"
+      ]
+    },
+    {
+      "name": "中继浮标节点",
+      "slug": "relay",
+      "ip": "172.28.10.27",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "RPI",
+      "role": "跨域通信链路中继节点",
+      "crms_container": "crms-relay",
+      "redis_container": "redis-relay",
+      "cli_port": 61898,
+      "interop_port": 61888,
+      "rest_port": 61121,
+      "sim_port": 61901,
+      "webview_http_port": 61880,
+      "webview_ws_port": 61999,
+      "plugin_so": "libcrms_protocol_ext.so",
+      "expected_services": [
+        "BuoyRelayService"
+      ],
+      "interop_scripts": [
+        "RelayBindAirLink"
+      ]
+    },
+    {
+      "name": "仿真环境节点",
+      "slug": "simulator",
+      "ip": "127.0.0.1",
+      "host_ip": "127.0.0.1",
+      "username": "mars",
+      "type": "SIM",
+      "role": "战场物理环境仿真与客观真值采集节点",
+      "simulator_root": "/home/mars/CLionProjects/unmanned-cluster-simulator",
+      "default_scenario": "/home/mars/CLionProjects/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
+      "plugin_so": "libsim_replay_ext.so"
+    }
+  ]
+}

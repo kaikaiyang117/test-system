@@ -1,0 +1,185 @@
+#include "center/task_dispatcher.hpp"
+#include <future>
+#include "common/time_utils.hpp"
+#include "protocol/mgmt_protocol.hpp"
+
+namespace thesis {
+
+TaskDispatcher::TaskDispatcher(CenterTcpServer& tcp_server,
+                               GlobalResourceTree& global_tree,
+                               WsPushServer& ws_server)
+    : tcp_server_(tcp_server), global_tree_(global_tree), ws_server_(ws_server) {}
+
+nlohmann::json TaskDispatcher::forwardManualCommand(const std::string& node_name,
+                                                    const std::string& path,
+                                                    const nlohmann::json& args,
+                                                    int timeout_ms) {
+    const int64_t t0 = nowEpochMs();
+    if (!global_tree_.isNodeOnline(node_name)) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"path", path},
+            {"message", "目标受控节点当前离线: " + node_name}
+        };
+    }
+
+    auto resp = tcp_server_.sendRequestAndWait(
+        node_name, proto::MSG_FORWARD_MANUAL,
+        {{"path", path}, {"args", args}}, timeout_ms);
+
+    if (!resp.has_value()) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"path", path},
+            {"message", "等待受控节点响应超时: " + node_name}
+        };
+    }
+
+    if (resp->contains("updated_subtree") && (*resp)["updated_subtree"].is_object()) {
+        global_tree_.onNodeHeartbeat(node_name, {{"tree", (*resp)["updated_subtree"]}});
+        resp->erase("updated_subtree");
+    }
+
+    CommandTraceRecord rec;
+    rec.trace_id = generateUniqueId("mcmd");
+    rec.node_name = node_name;
+    rec.resource_path = path;
+    auto slash = path.rfind('/');
+    rec.command_name = (slash != std::string::npos) ? path.substr(slash + 1) : path;
+    rec.params = args;
+    rec.output = resp->value("data", nlohmann::json::object());
+    rec.start_epoch_ms = resp->value("start_epoch_ms", t0);
+    rec.end_epoch_ms = resp->value("end_epoch_ms", nowEpochMs());
+    rec.duration_ms = resp->value("duration_ms", 0.0);
+    rec.ok = resp->value("ok", false);
+    rec.message = resp->value("message", "");
+    global_tree_.recordCommandTrace(rec);
+
+    ws_server_.broadcastEvent("manual_cmd_result", *resp);
+    return *resp;
+}
+
+nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
+                                                const std::string& stage,
+                                                const std::string& node_name,
+                                                const nlohmann::json& step,
+                                                int timeout_ms) {
+    const int64_t t0 = nowEpochMs();
+    const std::string step_id = step.value("step_id", "");
+    const std::string name = step.value("name", step_id);
+
+    if (!global_tree_.isNodeOnline(node_name)) {
+        return {
+            {"step_id", step_id},
+            {"name", name},
+            {"run_id", run_id},
+            {"stage", stage},
+            {"node_name", node_name},
+            {"action", step.value("action", "command")},
+            {"path", step.value("path", "")},
+            {"ok", false},
+            {"message", "受控节点离线，无法下发步骤: " + node_name},
+            {"start_epoch_ms", t0},
+            {"end_epoch_ms", nowEpochMs()},
+            {"duration_ms", 0.0}
+        };
+    }
+
+    int effective_timeout = std::max(timeout_ms, static_cast<int>(step.value("duration_ms", 0)) + 10000);
+    effective_timeout = std::max(effective_timeout, static_cast<int>(step.value("timeout_ms", 0)) + 10000);
+
+    auto resp = tcp_server_.sendRequestAndWait(
+        node_name, proto::MSG_EXEC_STEPS,
+        {{"run_id", run_id}, {"stage", stage}, {"step", step}},
+        effective_timeout);
+
+    if (!resp.has_value()) {
+        return {
+            {"step_id", step_id},
+            {"name", name},
+            {"run_id", run_id},
+            {"stage", stage},
+            {"node_name", node_name},
+            {"action", step.value("action", "command")},
+            {"path", step.value("path", "")},
+            {"ok", false},
+            {"message", "受控节点执行步骤响应超时: " + node_name},
+            {"start_epoch_ms", t0},
+            {"end_epoch_ms", nowEpochMs()},
+            {"duration_ms", static_cast<double>(nowEpochMs() - t0)}
+        };
+    }
+
+    if (resp->contains("updated_subtree") && (*resp)["updated_subtree"].is_object()) {
+        global_tree_.onNodeHeartbeat(node_name, {{"tree", (*resp)["updated_subtree"]}});
+        resp->erase("updated_subtree");
+    }
+
+    (*resp)["action"] = step.value("action", "command");
+    if (!resp->contains("path")) (*resp)["path"] = step.value("path", "");
+    return *resp;
+}
+
+std::vector<nlohmann::json> TaskDispatcher::dispatchConcurrentSteps(
+    const std::string& run_id,
+    const std::string& stage,
+    const std::vector<nlohmann::json>& steps,
+    int timeout_ms) {
+    std::vector<std::future<nlohmann::json>> futures;
+    futures.reserve(steps.size());
+    for (const auto& st : steps) {
+        std::string target_node = st.value("node_name", "");
+        futures.push_back(std::async(std::launch::async, [this, run_id, stage, target_node, st, timeout_ms]() {
+            return dispatchNodeStep(run_id, stage, target_node, st, timeout_ms);
+        }));
+    }
+    std::vector<nlohmann::json> results;
+    results.reserve(steps.size());
+    for (auto& f : futures) {
+        results.push_back(f.get());
+    }
+    return results;
+}
+
+bool TaskDispatcher::configureNodeSampling(const std::string& node_name, const nlohmann::json& sampling_cfg) {
+    if (!global_tree_.isNodeOnline(node_name)) return false;
+    auto resp = tcp_server_.sendRequestAndWait(node_name, proto::MSG_CONFIG_SAMPLING, sampling_cfg, 5000);
+    return resp.has_value() && resp->value("ok", false);
+}
+
+void TaskDispatcher::stopAllNodesSampling() {
+    for (const auto& node : global_tree_.listConfiguredNodeNames()) {
+        if (global_tree_.isNodeOnline(node)) {
+            tcp_server_.sendAsync(node, proto::MSG_CONFIG_SAMPLING, {{"enable", false}});
+        }
+    }
+}
+
+void TaskDispatcher::cancelAllRunningTasks(bool recover_faults) {
+    for (const auto& node : global_tree_.listConfiguredNodeNames()) {
+        if (global_tree_.isNodeOnline(node)) {
+            tcp_server_.sendAsync(node, proto::MSG_CANCEL_TASK, {{"recover_faults", recover_faults}});
+        }
+    }
+}
+
+void TaskDispatcher::refreshNodeSnapshot(const std::string& node_name) {
+    if (!global_tree_.isNodeOnline(node_name)) return;
+    // Execute a 0ms local wait step to trigger immediate driver pollRefresh + subtree sync!
+    nlohmann::json sync_step = {
+        {"step_id", "sync"},
+        {"name", "状态刷新"},
+        {"action", "wait"},
+        {"duration_ms", 0}
+    };
+    auto resp = tcp_server_.sendRequestAndWait(
+        node_name, proto::MSG_EXEC_STEPS,
+        {{"run_id", ""}, {"stage", "sync"}, {"step", sync_step}}, 3000);
+    if (resp && resp->contains("updated_subtree") && (*resp)["updated_subtree"].is_object()) {
+        global_tree_.onNodeHeartbeat(node_name, {{"tree", (*resp)["updated_subtree"]}});
+    }
+}
+
+}  // namespace thesis

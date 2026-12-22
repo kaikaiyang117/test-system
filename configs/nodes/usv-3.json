@@ -1,0 +1,32 @@
+{
+  "name": "3号无人艇",
+  "slug": "usv-3",
+  "ip": "172.28.10.26",
+  "host_ip": "127.0.0.1",
+  "username": "mars",
+  "type": "RPI",
+  "role": "护航编队左翼与备份接管节点",
+  "crms_container": "crms-usv-3",
+  "redis_container": "redis-usv-3",
+  "cli_port": 60898,
+  "interop_port": 60888,
+  "rest_port": 60121,
+  "sim_port": 60901,
+  "webview_http_port": 60880,
+  "webview_ws_port": 60999,
+  "plugin_so": "libcrms_protocol_ext.so",
+  "expected_services": [
+    "UsvManeuverEscortService",
+    "UsvRadarEoTrackService"
+  ],
+  "interop_scripts": [
+    "UsvBackupTakeoverEngage",
+    "UsvFlankEscortEngage"
+  ],
+  "center_host": "127.0.0.1",
+  "center_tcp_port": 10087,
+  "heartbeat_interval_ms": 5000,
+  "plugin_dir": "/home/mars/thesis-project/backend/build",
+  "crms_bridge_bin": "/home/mars/CLionProjects/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
+  "simulator_repo": "/home/mars/CLionProjects/unmanned-cluster-simulator"
+}
