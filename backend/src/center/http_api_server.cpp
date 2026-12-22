@@ -144,7 +144,8 @@ void HttpApiServer::registerRoutes() {
             node_name = AssertionEvaluator::extractOwnerNodeFromPath(path);
         }
         nlohmann::json args = body.value("args", nlohmann::json::object());
-        int timeout_ms = body.value("timeout_ms", 12000);
+        int default_tmo = (path.find("重置七节点实验环境") != std::string::npos) ? 90000 : 12000;
+        int timeout_ms = body.value("timeout_ms", default_tmo);
         auto out = dispatcher_.forwardManualCommand(node_name, path, args, timeout_ms);
         sendJson(res, out);
     });

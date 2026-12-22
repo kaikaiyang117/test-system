@@ -96,6 +96,16 @@ bool SqliteStore::open(const std::string& db_path) {
             numeric_value REAL
         );
         CREATE INDEX IF NOT EXISTS idx_samples_run ON metric_samples(run_id, node_name, metric_path);
+
+        CREATE TABLE IF NOT EXISTS run_metrics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id TEXT NOT NULL,
+            metric_name TEXT NOT NULL,
+            metric_value REAL NOT NULL,
+            unit TEXT NOT NULL,
+            detail TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_run_metrics_run ON run_metrics(run_id);
     )SQL";
 
     if (!execSqlLocked(schema_sql)) return false;
@@ -176,6 +186,9 @@ void SqliteStore::insertStepLog(const nlohmann::json& s) {
         std::string step_name = s.value("name", step_id);
         std::string node_name = s.value("node_name", "");
         std::string action = s.value("action", "command");
+        if (s.value("category", "") == "fault") {
+            action = "fault";
+        }
         std::string path = s.value("path", "");
         int ok = s.value("ok", false) ? 1 : 0;
         std::string msg = s.value("message", "");
@@ -280,6 +293,75 @@ void SqliteStore::insertSampleBatch(const std::vector<nlohmann::json>& samples) 
         sqlite3_finalize(stmt);
     }
     execSqlLocked("COMMIT;");
+}
+
+void SqliteStore::replaceRunMetrics(const std::string& run_id, const std::vector<nlohmann::json>& metrics) {
+    if (run_id.empty()) return;
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (!db_) return;
+
+    execSqlLocked("BEGIN TRANSACTION;");
+    {
+        const char* del_sql = "DELETE FROM run_metrics WHERE run_id=?;";
+        sqlite3_stmt* del_stmt = nullptr;
+        if (sqlite3_prepare_v2(db_, del_sql, -1, &del_stmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(del_stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_step(del_stmt);
+            sqlite3_finalize(del_stmt);
+        }
+    }
+    if (!metrics.empty()) {
+        const char* ins_sql = "INSERT INTO run_metrics "
+                              "(run_id, metric_name, metric_value, unit, detail) "
+                              "VALUES (?, ?, ?, ?, ?);";
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db_, ins_sql, -1, &stmt, nullptr) == SQLITE_OK) {
+            for (const auto& m : metrics) {
+                std::string mname = m.value("metric_name", "");
+                double mval = m.value("metric_value", 0.0);
+                std::string unit = m.value("unit", "");
+                std::string detail = m.value("detail", "");
+
+                sqlite3_reset(stmt);
+                sqlite3_clear_bindings(stmt);
+                sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 2, mname.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_double(stmt, 3, mval);
+                sqlite3_bind_text(stmt, 4, unit.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 5, detail.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_step(stmt);
+            }
+            sqlite3_finalize(stmt);
+        }
+    }
+    execSqlLocked("COMMIT;");
+}
+
+nlohmann::json SqliteStore::queryRunMetrics(const std::string& run_id) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    nlohmann::json arr = nlohmann::json::array();
+    if (!db_ || run_id.empty()) return arr;
+
+    const char* sql = "SELECT metric_name, metric_value, unit, detail "
+                      "FROM run_metrics WHERE run_id=? ORDER BY id ASC;";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            auto colStr = [&](int c) -> std::string {
+                const unsigned char* p = sqlite3_column_text(stmt, c);
+                return p ? reinterpret_cast<const char*>(p) : "";
+            };
+            arr.push_back({
+                {"metric_name", colStr(0)},
+                {"metric_value", sqlite3_column_double(stmt, 1)},
+                {"unit", colStr(2)},
+                {"detail", colStr(3)}
+            });
+        }
+        sqlite3_finalize(stmt);
+    }
+    return arr;
 }
 
 nlohmann::json SqliteStore::listRuns(int limit) {
@@ -430,6 +512,26 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
         }
     }
     out["metric_series"] = std::move(series_catalog);
+
+    nlohmann::json computed_metrics = nlohmann::json::array();
+    {
+        const char* sql = "SELECT metric_name, metric_value, unit, detail "
+                          "FROM run_metrics WHERE run_id=? ORDER BY id ASC;";
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+            sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
+            while (sqlite3_step(stmt) == SQLITE_ROW) {
+                computed_metrics.push_back({
+                    {"metric_name", colStr(stmt, 0)},
+                    {"metric_value", sqlite3_column_double(stmt, 1)},
+                    {"unit", colStr(stmt, 2)},
+                    {"detail", colStr(stmt, 3)}
+                });
+            }
+            sqlite3_finalize(stmt);
+        }
+    }
+    out["computed_metrics"] = std::move(computed_metrics);
     return out;
 }
 

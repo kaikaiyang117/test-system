@@ -1,0 +1,58 @@
+# 测试用例 4：CRMS BasicService 模块级动态卸载、跨节点容错接管与在线热重载恢复验证
+用例 "CRMS基础服务动态卸载容错与在线热重载恢复验证"
+
+参数 FAST_RATE = 12.0
+参数 FAULT_PHASE_RATE = 6.0
+参数 TARGET_NODE = "2号无人艇"
+参数 ESCORT_SVC_NAME = "UsvManeuverEscortService"
+参数 ESCORT_SVC_SPEC = "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"
+
+阶段 环境准备 {
+  步骤 S1 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/重置七节点实验环境 { variant: "V1" }
+  步骤 S2 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/启动仿真进程 { profile: "normal", autostart: true, auto_task: false }
+  步骤 S3 [仿真环境节点] 断言 /root/仿真环境节点/仿真引擎控制/仿真进程状态 == "running" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7 限时 8000ms
+  步骤 S4 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/设置仿真倍速 { rate: ${FAST_RATE} }
+}
+
+阶段 测试执行 {
+  采样 [仿真环境节点, 1号无人艇, 2号无人艇, 岸基指挥节点] 周期 300ms {
+    /root/仿真环境节点/仿真引擎控制/当前仿真时间秒
+    /root/仿真环境节点/客观真值态势/可疑目标船东向真值m
+    /root/仿真环境节点/客观真值态势/可疑目标船北向真值m
+    /root/1号无人艇/CRMS业务状态/融合航迹已建立
+    /root/1号无人艇/CRMS业务状态/融合东向坐标m
+    /root/1号无人艇/CRMS业务状态/融合北向坐标m
+    /root/1号无人艇/CRMS业务状态/南侧故障已检出
+    /root/1号无人艇/CRMS业务状态/替补接替已就位
+    /root/2号无人艇/CRMS业务状态/活跃服务数
+    /root/岸基指挥节点/CRMS业务状态/态势移交就绪
+  }
+
+  步骤 E1 [${TARGET_NODE}] 断言 /root/${TARGET_NODE}/CRMS业务状态/已加载服务列表 == "UsvManeuverEscortService,UsvRadarEoTrackService" && /root/${TARGET_NODE}/CRMS业务状态/活跃服务数 == 2
+  步骤 E2 [仿真环境节点] 等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 20.0 超时 10000ms
+  步骤 E3 [岸基指挥节点] 调用 /root/岸基指挥节点/CRMS业务状态/下发协同任务请求 { task_id: "TASK-TC04-SVC", coordinator_node: "1号无人艇", sim_time_ms: 20000 }
+  步骤 E4 [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 限时 48000ms
+
+  步骤 E5 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/设置仿真倍速 { rate: ${FAULT_PHASE_RATE} }
+  步骤 E6 [${TARGET_NODE}] 调用 /root/${TARGET_NODE}/CRMS业务状态/停止基础服务 { service_name: "${ESCORT_SVC_NAME}" }
+  步骤 E7 [${TARGET_NODE}] 断言 /root/${TARGET_NODE}/CRMS业务状态/已加载服务列表 == "UsvRadarEoTrackService" && /root/${TARGET_NODE}/CRMS业务状态/活跃服务数 == 1 && /root/${TARGET_NODE}/CRMS业务状态/业务服务在线 == 1 限时 5000ms
+
+  步骤 E8 [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧故障原因 == "service_stopped_or_lost" 限时 8000ms
+  步骤 E9 [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 限时 16000ms
+
+  步骤 E10 [${TARGET_NODE}] 调用 /root/${TARGET_NODE}/CRMS业务状态/启动基础服务 { service_spec: "${ESCORT_SVC_SPEC}" }
+
+  如果 IF_RELOADED (/root/${TARGET_NODE}/CRMS业务状态/活跃服务数 == 2) {
+    步骤 T_VERIFY_SVC [${TARGET_NODE}] 断言 /root/${TARGET_NODE}/CRMS业务状态/已加载服务列表 == "UsvManeuverEscortService,UsvRadarEoTrackService" && /root/${TARGET_NODE}/CRMS业务状态/业务服务在线 == 1
+    步骤 T_VERIFY_HANDOVER [岸基指挥节点] 断言 /root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 限时 8000ms
+  } 否则 {
+    步骤 F_RETRY_WAIT [${TARGET_NODE}] 断言 /root/${TARGET_NODE}/CRMS业务状态/已加载服务列表 == "UsvManeuverEscortService,UsvRadarEoTrackService" && /root/${TARGET_NODE}/CRMS业务状态/活跃服务数 == 2 限时 6000ms
+  }
+}
+
+阶段 环境清理 {
+  如果 IF_CLEAN_SVC (/root/${TARGET_NODE}/CRMS业务状态/活跃服务数 < 2) {
+    步骤 C_RELOAD [${TARGET_NODE}] 调用 /root/${TARGET_NODE}/CRMS业务状态/启动基础服务 { service_spec: "${ESCORT_SVC_SPEC}" }
+  }
+  步骤 C_STOP_SIM [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/停止仿真进程 {}
+}

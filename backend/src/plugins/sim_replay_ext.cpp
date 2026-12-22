@@ -1,10 +1,16 @@
 #include "plugin/extension_plugin.hpp"
+#include <arpa/inet.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -14,6 +20,83 @@
 #include "common/time_utils.hpp"
 
 namespace thesis {
+
+namespace {
+
+std::string shellQuoteArg(const std::string& s) {
+    std::string q = "'";
+    for (char c : s) {
+        if (c == '\'') q += "'\\''";
+        else q += c;
+    }
+    q += "'";
+    return q;
+}
+
+std::pair<int, std::string> runShellCapture(const std::string& cmd) {
+    FILE* pipe = ::popen(cmd.c_str(), "r");
+    if (!pipe) return {-1, "popen failed"};
+    std::array<char, 1024> buf{};
+    std::string out;
+    while (::fgets(buf.data(), static_cast<int>(buf.size()), pipe) != nullptr) {
+        out += buf.data();
+    }
+    int status = ::pclose(pipe);
+    int exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : status;
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+    return {exit_code, out};
+}
+
+bool probeLoopbackTcpPort(int port, int timeout_ms = 150) {
+    if (port <= 0 || port > 65535) return false;
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    int flags = ::fcntl(fd, F_GETFL, 0);
+    ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+
+    int rc = ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
+    bool ok = false;
+    if (rc == 0) {
+        ok = true;
+    } else if (errno == EINPROGRESS) {
+        pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLOUT;
+        if (::poll(&pfd, 1, timeout_ms) > 0) {
+            int so_err = 0;
+            socklen_t slen = sizeof(so_err);
+            if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &slen) == 0 && so_err == 0) {
+                ok = true;
+            }
+        }
+    }
+    ::close(fd);
+    return ok;
+}
+
+struct CrmsEndpointSpec {
+    const char* name;
+    const char* app_slug;
+    int cli_port;
+    int sim_port;
+};
+
+constexpr std::array<CrmsEndpointSpec, 7> kCrmsClusterNodes = {{
+    {"岸基指挥节点", "shore",      29898, 29901},
+    {"固定翼无人机", "fixedwing",  39898, 39901},
+    {"多旋翼无人机", "multirotor", 49898, 49901},
+    {"1号无人艇",    "usv_1",      19898, 19901},
+    {"2号无人艇",    "usv_2",      59898, 59901},
+    {"3号无人艇",    "usv_3",      60898, 60901},
+    {"中继浮标节点", "relay",      61898, 61901},
+}};
+
+}  // namespace
 
 class SimReplayExtension final : public ITestExtensionPlugin {
 public:
@@ -114,6 +197,149 @@ private:
         }
     }
 
+    void resetLocalSimAttributes() {
+        latest_sim_time_ms_.store(0);
+        event_count_ = 0;
+        active_run_id_.clear();
+        if (tree_ptr_) {
+            tree_ptr_->setAttributeValue(ctrl_path_ + "/仿真进程状态", "stopped");
+            tree_ptr_->setAttributeValue(ctrl_path_ + "/当前仿真时间秒", 0.0);
+            tree_ptr_->setAttributeValue(ctrl_path_ + "/当前想定阶段", "未启动");
+            tree_ptr_->setAttributeValue(ctrl_path_ + "/已接入CRMS节点数", 0);
+            tree_ptr_->setAttributeValue(ctrl_path_ + "/累计仿真事件数", 0);
+            tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船东向真值m", 0.0);
+            tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船北向真值m", 0.0);
+            tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船航速mps", 0.0);
+            tree_ptr_->setDataTableRows(ctrl_path_ + "/仿真事件记录表", {});
+            tree_ptr_->setDataTableRows(truth_path_ + "/真值态势表", {});
+        }
+    }
+
+    bool waitSevenNodeClusterReady(const std::string& variant, int timeout_ms, std::string& detail_out) {
+        const std::string bridge_bin =
+            sim_root_ + "/connector/control-bridge/build/crms-control-bridge";
+        const std::string fusion_host = (variant == "V2") ? "岸基指挥节点" : "1号无人艇";
+        const int64_t deadline = nowSteadyMs() + std::max(5000, timeout_ms);
+
+        std::string last_pending = "waiting for ports";
+        while (nowSteadyMs() < deadline) {
+            bool all_sim_ports_up = true;
+            for (const auto& ep : kCrmsClusterNodes) {
+                if (!probeLoopbackTcpPort(ep.sim_port, 150) || !probeLoopbackTcpPort(ep.cli_port, 150)) {
+                    all_sim_ports_up = false;
+                    last_pending = std::string(ep.name) + " SimAdapter/CLI 端口未就绪";
+                    break;
+                }
+            }
+            if (!all_sim_ports_up) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                continue;
+            }
+
+            bool all_services_up = true;
+            for (const auto& ep : kCrmsClusterNodes) {
+                const bool is_fusion_host = (fusion_host == ep.name);
+                std::ostringstream cmd;
+                cmd << shellQuoteArg(bridge_bin)
+                    << " --host 127.0.0.1"
+                    << " --port " << ep.cli_port
+                    << " --app-name " << shellQuoteArg(std::string("thesis_obs_") + ep.app_slug)
+                    << " --timeout-ms 2500"
+                    << " --cmd " << shellQuoteArg("RETRIEVE FROM /root/global;")
+                    << " --cmd " << shellQuoteArg(std::string("RETRIEVE FROM /root/") + ep.name + "/业务服务/服务在线;");
+                if (is_fusion_host) {
+                    cmd << " --cmd " << shellQuoteArg(
+                        std::string("RETRIEVE FROM /root/") + ep.name + "/多源航迹融合/融合状态/服务进程号;");
+                }
+                cmd << " 2>/dev/null";
+
+                auto [rc, out] = runShellCapture(cmd.str());
+                if (rc != 0 || out.empty()) {
+                    all_services_up = false;
+                    last_pending = std::string(ep.name) + " CRMS 查询尚未就绪";
+                    break;
+                }
+
+                try {
+                    auto j = nlohmann::json::parse(out);
+                    if (!j.contains("results") || !j["results"].is_array() || j["results"].size() < 2) {
+                        all_services_up = false;
+                        last_pending = std::string(ep.name) + " 返回结构不完整";
+                        break;
+                    }
+
+                    // 1. Check 2nd-loop neighborLiveness (6 peers)
+                    int live_peers = 0;
+                    const auto& r_global = j["results"][0];
+                    if (r_global.value("ok", false) &&
+                        r_global.contains("responses") && !r_global["responses"].empty()) {
+                        const auto& gc = r_global["responses"][0].value("content", nlohmann::json::object());
+                        if (gc.contains("neighborLiveness") && gc["neighborLiveness"].is_object()) {
+                            for (const auto& peer : kCrmsClusterNodes) {
+                                if (std::string(peer.name) == ep.name) continue;
+                                if (gc["neighborLiveness"].value(peer.name, false)) {
+                                    ++live_peers;
+                                }
+                            }
+                        }
+                    }
+                    if (live_peers < 6) {
+                        all_services_up = false;
+                        last_pending = std::string(ep.name) + " 二环邻居同步中 (" + std::to_string(live_peers) + "/6)";
+                        break;
+                    }
+
+                    // 2. Check BasicService online == 1
+                    int64_t svc_online = 0;
+                    const auto& r_svc = j["results"][1];
+                    if (r_svc.value("ok", false) &&
+                        r_svc.contains("responses") && !r_svc["responses"].empty()) {
+                        const auto& sc = r_svc["responses"][0].value("content", nlohmann::json::object());
+                        if (sc.contains("value") && sc["value"].is_number()) {
+                            svc_online = sc["value"].get<int64_t>();
+                        }
+                    }
+                    if (svc_online != 1) {
+                        all_services_up = false;
+                        last_pending = std::string(ep.name) + " 业务服务尚未在线";
+                        break;
+                    }
+
+                    // 3. Check TrackFusionService PID > 0 on active fusion host
+                    if (is_fusion_host && j["results"].size() >= 3) {
+                        int64_t fpid = 0;
+                        const auto& r_fus = j["results"][2];
+                        if (r_fus.value("ok", false) &&
+                            r_fus.contains("responses") && !r_fus["responses"].empty()) {
+                            const auto& fc = r_fus["responses"][0].value("content", nlohmann::json::object());
+                            if (fc.contains("value") && fc["value"].is_number()) {
+                                fpid = fc["value"].get<int64_t>();
+                            }
+                        }
+                        if (fpid <= 0) {
+                            all_services_up = false;
+                            last_pending = fusion_host + " TrackFusionService 尚未就绪";
+                            break;
+                        }
+                    }
+                } catch (...) {
+                    all_services_up = false;
+                    last_pending = std::string(ep.name) + " JSON 解析等待重试";
+                    break;
+                }
+            }
+
+            if (all_services_up) {
+                detail_out = "七节点 CRMS 容器、42 条二环单播邻居边及全部 BasicService 已恢复就绪 (variant=" + variant + ")";
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        }
+
+        detail_out = "等待七节点集群恢复超时: " + last_pending;
+        return false;
+    }
+
     bool startSimDaemon(const std::string& profile, bool autostart, bool auto_task) {
         stopSimDaemon();
 
@@ -208,7 +434,7 @@ private:
         ++seq_;
         const std::string cmd_id = generateUniqueId("simcmd");
         nlohmann::json env = {
-            {"schema_version", "1.0"},
+            {"schema_version", "0.1"},
             {"message_id", cmd_id},
             {"correlation_id", cmd_id},
             {"run_id", active_run_id_.empty() ? "thesis-sim-ipc" : active_run_id_},
@@ -264,7 +490,10 @@ private:
                                      : nlohmann::json::object();
 
             if (mtype == "sim.process_status") {
-                tree_ptr_->setAttributeValue(ctrl_path_ + "/仿真进程状态", safeStr(payload, "status", "running"));
+                std::string pst = safeStr(payload, "status", "running");
+                if (pst != "warning") {
+                    tree_ptr_->setAttributeValue(ctrl_path_ + "/仿真进程状态", pst);
+                }
                 return;
             }
 
@@ -362,6 +591,51 @@ private:
 
     void setupCommands(ResourceTree& tree) {
         tree.registerCommand(
+            ctrl_path_ + "/重置七节点实验环境",
+            {
+                {"variant", "String", "V1", "部署方案变体 (V1: 1号无人艇融合 / V2: 岸基指挥节点融合)"},
+                {"wait_timeout_ms", "Int", 45000, "等待七节点业务服务与二环邻居收敛超时时间 (ms)"}
+            },
+            [this](const nlohmann::json& args) -> CommandResult {
+                std::string variant = args.value("variant", "V1");
+                if (variant != "V1" && variant != "V2") {
+                    return {false, "非法部署方案 variant (仅支持 V1 或 V2): " + variant, {}};
+                }
+                int wait_tmo_ms = args.value("wait_timeout_ms", 45000);
+
+                // 1. Safely stop any running simulation daemon and clear local truth/event state
+                stopSimDaemon();
+                resetLocalSimAttributes();
+
+                // 2. Run external reset_experiment.sh --all --7nodes --variant <V1|V2>
+                const std::string reset_script = sim_root_ + "/deploy/scripts/reset_experiment.sh";
+                std::ostringstream cmd;
+                cmd << "cd " << shellQuoteArg(sim_root_)
+                    << " && bash " << shellQuoteArg(reset_script)
+                    << " --all --7nodes --variant " << shellQuoteArg(variant)
+                    << " 2>&1";
+                LOG_INFO("SimReplayExtension", "开始重置七节点 CRMS 实验环境 (variant=" + variant + ")...");
+                auto [rc, script_out] = runShellCapture(cmd.str());
+                if (rc != 0) {
+                    return {
+                        false,
+                        "执行 reset_experiment.sh 失败 (rc=" + std::to_string(rc) + "): " + script_out,
+                        {{"variant", variant}, {"rc", rc}, {"output", script_out}}
+                    };
+                }
+
+                // 3. Wait until all 7 nodes' SimAdapter ports, BasicServices, and 42 2nd-loop edges are ready
+                std::string ready_detail;
+                bool ready = waitSevenNodeClusterReady(variant, wait_tmo_ms, ready_detail);
+                return {
+                    ready,
+                    ready_detail,
+                    {{"variant", variant}, {"ready", ready}, {"reset_output", script_out}}
+                };
+            },
+            "停止运行中的仿真进程，调用 reset_experiment.sh 将七节点容器与 Redis 状态干净归零并等待服务恢复就绪");
+
+        tree.registerCommand(
             ctrl_path_ + "/启动仿真进程",
             {
                 {"profile", "String", "normal", "想定配置 (normal / tc07_normal_recovery / tc07_timeout_recovery)"},
@@ -414,7 +688,7 @@ private:
 
         tree.registerCommand(
             ctrl_path_ + "/设置仿真倍速",
-            {{"rate", "Double", 2.0, "仿真推进倍速 (如 1.0, 2.0, 4.0)"}},
+            {{"rate", "Double", 2.0, "仿真推进倍速 (如 1.0, 2.0, 4.0, 12.0)"}},
             [this](const nlohmann::json& args) -> CommandResult {
                 double rate = args.value("rate", 2.0);
                 bool ok = sendSimCommand("sim.set_rate", {{"rate", rate}});
@@ -445,7 +719,7 @@ private:
             [this](const nlohmann::json& args) -> CommandResult {
                 std::string rpath = args.value("replay_path", "");
                 if (rpath.empty()) return {false, "replay_path 不能为空", {}};
-                bool ok = sendSimCommand("replay.load", {{"path", rpath}});
+                bool ok = sendSimCommand("replay.load", {{"path", rpath}, {"records_path", rpath}});
                 return {ok, ok ? ("已加载离线回放数据包: " + rpath) : "仿真进程未启动", {{"path", rpath}}};
             },
             "加载离线采集的数据包开展确定性回放验证");

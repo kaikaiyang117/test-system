@@ -1,0 +1,876 @@
+{
+  "case_name": "CRMS基础服务动态卸载容错与在线热重载恢复验证",
+  "edges": [
+    {
+      "from": "STAGE_环境准备",
+      "to": "S1"
+    },
+    {
+      "from": "S1",
+      "to": "S2"
+    },
+    {
+      "from": "S2",
+      "to": "S3"
+    },
+    {
+      "from": "S3",
+      "to": "S4"
+    },
+    {
+      "from": "S4",
+      "to": "STAGE_测试执行"
+    },
+    {
+      "from": "STAGE_测试执行",
+      "to": "E1"
+    },
+    {
+      "from": "E1",
+      "to": "E2"
+    },
+    {
+      "from": "E2",
+      "to": "E3"
+    },
+    {
+      "from": "E3",
+      "to": "E4"
+    },
+    {
+      "from": "E4",
+      "to": "E5"
+    },
+    {
+      "from": "E5",
+      "to": "E6"
+    },
+    {
+      "from": "E6",
+      "to": "E7"
+    },
+    {
+      "from": "E7",
+      "to": "E8"
+    },
+    {
+      "from": "E8",
+      "to": "E9"
+    },
+    {
+      "from": "E9",
+      "to": "E10"
+    },
+    {
+      "from": "E10",
+      "to": "IF_RELOADED"
+    },
+    {
+      "from": "IF_RELOADED",
+      "label": "满足",
+      "to": "T_VERIFY_SVC"
+    },
+    {
+      "from": "T_VERIFY_SVC",
+      "to": "T_VERIFY_HANDOVER"
+    },
+    {
+      "from": "IF_RELOADED",
+      "label": "不满足",
+      "to": "F_RETRY_WAIT"
+    },
+    {
+      "from": "T_VERIFY_HANDOVER",
+      "to": "JOIN_IF_RELOADED"
+    },
+    {
+      "from": "F_RETRY_WAIT",
+      "to": "JOIN_IF_RELOADED"
+    },
+    {
+      "from": "JOIN_IF_RELOADED",
+      "to": "STAGE_环境清理"
+    },
+    {
+      "from": "STAGE_环境清理",
+      "to": "IF_CLEAN_SVC"
+    },
+    {
+      "from": "IF_CLEAN_SVC",
+      "label": "满足",
+      "to": "C_RELOAD"
+    },
+    {
+      "from": "C_RELOAD",
+      "to": "JOIN_IF_CLEAN_SVC"
+    },
+    {
+      "from": "IF_CLEAN_SVC",
+      "label": "不满足",
+      "to": "JOIN_IF_CLEAN_SVC"
+    },
+    {
+      "from": "JOIN_IF_CLEAN_SVC",
+      "to": "C_STOP_SIM"
+    }
+  ],
+  "event_watchers": [],
+  "nodes": [
+    {
+      "id": "STAGE_环境准备",
+      "kind": "stage_header",
+      "label": "阶段：环境准备",
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 56.0
+    },
+    {
+      "id": "S1",
+      "kind": "step",
+      "label": "调用: 重置七节点实验环境",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_col": 3,
+        "_line": 11,
+        "action": "command",
+        "args": {
+          "variant": "V1"
+        },
+        "category": "command",
+        "name": "调用: 重置七节点实验环境",
+        "node_name": "仿真环境节点",
+        "path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+        "step_id": "S1",
+        "type": "step"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 134.0
+    },
+    {
+      "id": "S2",
+      "kind": "step",
+      "label": "调用: 启动仿真进程",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_col": 3,
+        "_line": 12,
+        "action": "command",
+        "args": {
+          "auto_task": false,
+          "autostart": true,
+          "profile": "normal"
+        },
+        "category": "command",
+        "name": "调用: 启动仿真进程",
+        "node_name": "仿真环境节点",
+        "path": "/root/仿真环境节点/仿真引擎控制/启动仿真进程",
+        "step_id": "S2",
+        "type": "step"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 218.0
+    },
+    {
+      "id": "S3",
+      "kind": "assertion",
+      "label": "断言 /root/仿真环境节点/仿真引擎控制/仿真进程状态 == \"running\" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_col": 3,
+        "_line": 13,
+        "assertion_id": "S3",
+        "condition_text": "/root/仿真环境节点/仿真引擎控制/仿真进程状态 == \"running\" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/仿真环境节点/仿真引擎控制/仿真进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 7,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/仿真环境节点/仿真引擎控制/已接入CRMS节点数"
+          }
+        },
+        "expected": "running",
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/仿真环境节点/仿真引擎控制/仿真进程状态 == \"running\" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7",
+        "node_name": "仿真环境节点",
+        "op": "==",
+        "path": "/root/仿真环境节点/仿真引擎控制/仿真进程状态",
+        "step_id": "S3",
+        "type": "assertion",
+        "within_ms": 8000
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 302.0
+    },
+    {
+      "id": "S4",
+      "kind": "step",
+      "label": "调用: 设置仿真倍速",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_col": 3,
+        "_line": 14,
+        "action": "command",
+        "args": {
+          "rate": 12.0
+        },
+        "category": "command",
+        "name": "调用: 设置仿真倍速",
+        "node_name": "仿真环境节点",
+        "path": "/root/仿真环境节点/仿真引擎控制/设置仿真倍速",
+        "step_id": "S4",
+        "type": "step"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 386.0
+    },
+    {
+      "id": "STAGE_测试执行",
+      "kind": "stage_header",
+      "label": "阶段：测试执行",
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 470.0
+    },
+    {
+      "id": "E1",
+      "kind": "assertion",
+      "label": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 31,
+        "assertion_id": "E1",
+        "condition_text": "/root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 2,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/CRMS业务状态/活跃服务数"
+          }
+        },
+        "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+        "node_name": "2号无人艇",
+        "op": "==",
+        "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表",
+        "step_id": "E1",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 548.0
+    },
+    {
+      "id": "E2",
+      "kind": "wait",
+      "label": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 20",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_col": 3,
+        "_line": 32,
+        "action": "wait_until",
+        "expected": 20.0,
+        "name": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 20",
+        "node_name": "仿真环境节点",
+        "op": ">=",
+        "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒",
+        "step_id": "E2",
+        "timeout_ms": 10000,
+        "type": "step"
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 632.0
+    },
+    {
+      "id": "E3",
+      "kind": "step",
+      "label": "调用: 下发协同任务请求",
+      "node_name": "岸基指挥节点",
+      "spec": {
+        "_col": 3,
+        "_line": 33,
+        "action": "command",
+        "args": {
+          "coordinator_node": "1号无人艇",
+          "sim_time_ms": 20000,
+          "task_id": "TASK-TC04-SVC"
+        },
+        "category": "command",
+        "name": "调用: 下发协同任务请求",
+        "node_name": "岸基指挥节点",
+        "path": "/root/岸基指挥节点/CRMS业务状态/下发协同任务请求",
+        "step_id": "E3",
+        "type": "step"
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 716.0
+    },
+    {
+      "id": "E4",
+      "kind": "assertion",
+      "label": "断言 /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1",
+      "node_name": "1号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 34,
+        "assertion_id": "E4",
+        "condition_text": "/root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1",
+        "condition_tree": {
+          "expected": 1,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/1号无人艇/CRMS业务状态/双侧围控就绪"
+        },
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/CRMS业务状态/双侧围控就绪",
+        "step_id": "E4",
+        "type": "assertion",
+        "within_ms": 48000
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 800.0
+    },
+    {
+      "id": "E5",
+      "kind": "step",
+      "label": "调用: 设置仿真倍速",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_col": 3,
+        "_line": 36,
+        "action": "command",
+        "args": {
+          "rate": 6.0
+        },
+        "category": "command",
+        "name": "调用: 设置仿真倍速",
+        "node_name": "仿真环境节点",
+        "path": "/root/仿真环境节点/仿真引擎控制/设置仿真倍速",
+        "step_id": "E5",
+        "type": "step"
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 884.0
+    },
+    {
+      "id": "E6",
+      "kind": "step",
+      "label": "调用: 停止基础服务",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 37,
+        "action": "command",
+        "args": {
+          "service_name": "UsvManeuverEscortService"
+        },
+        "category": "command",
+        "name": "调用: 停止基础服务",
+        "node_name": "2号无人艇",
+        "path": "/root/2号无人艇/CRMS业务状态/停止基础服务",
+        "step_id": "E6",
+        "type": "step"
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 968.0
+    },
+    {
+      "id": "E7",
+      "kind": "assertion",
+      "label": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 1 && /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 38,
+        "assertion_id": "E7",
+        "condition_text": "/root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 1 && /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": "UsvRadarEoTrackService",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/2号无人艇/CRMS业务状态/活跃服务数"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/CRMS业务状态/业务服务在线"
+          }
+        },
+        "expected": "UsvRadarEoTrackService",
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 1 && /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "2号无人艇",
+        "op": "==",
+        "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表",
+        "step_id": "E7",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 1052.0
+    },
+    {
+      "id": "E8",
+      "kind": "assertion",
+      "label": "断言 /root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧故障原因 == \"service_stopped_or_lost\"",
+      "node_name": "1号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 40,
+        "assertion_id": "E8",
+        "condition_text": "/root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧故障原因 == \"service_stopped_or_lost\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/1号无人艇/CRMS业务状态/南侧故障已检出"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "service_stopped_or_lost",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/1号无人艇/CRMS业务状态/南侧故障原因"
+          }
+        },
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧故障原因 == \"service_stopped_or_lost\"",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/CRMS业务状态/南侧故障已检出",
+        "step_id": "E8",
+        "type": "assertion",
+        "within_ms": 8000
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 1136.0
+    },
+    {
+      "id": "E9",
+      "kind": "assertion",
+      "label": "断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1",
+      "node_name": "1号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 41,
+        "assertion_id": "E9",
+        "condition_text": "/root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/1号无人艇/CRMS业务状态/双侧围控就绪"
+          }
+        },
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位",
+        "step_id": "E9",
+        "type": "assertion",
+        "within_ms": 16000
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 1220.0
+    },
+    {
+      "id": "E10",
+      "kind": "step",
+      "label": "调用: 启动基础服务",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 43,
+        "action": "command",
+        "args": {
+          "service_spec": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"
+        },
+        "category": "command",
+        "name": "调用: 启动基础服务",
+        "node_name": "2号无人艇",
+        "path": "/root/2号无人艇/CRMS业务状态/启动基础服务",
+        "step_id": "E10",
+        "type": "step"
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 1304.0
+    },
+    {
+      "id": "IF_RELOADED",
+      "join_id": "JOIN_IF_RELOADED",
+      "kind": "condition",
+      "label": "/root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 45,
+        "condition_text": "/root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+        "condition_tree": {
+          "expected": 2,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/2号无人艇/CRMS业务状态/活跃服务数"
+        },
+        "expected": 2,
+        "name": "如果 (/root/2号无人艇/CRMS业务状态/活跃服务数 == 2)",
+        "node_name": "2号无人艇",
+        "op": "==",
+        "path": "/root/2号无人艇/CRMS业务状态/活跃服务数",
+        "step_id": "IF_RELOADED",
+        "type": "if_branch"
+      },
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 1388.0
+    },
+    {
+      "id": "T_VERIFY_SVC",
+      "kind": "assertion",
+      "label": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+      "node_name": "2号无人艇",
+      "parent_if_branch": "then",
+      "parent_if_id": "IF_RELOADED",
+      "spec": {
+        "_col": 5,
+        "_line": 46,
+        "assertion_id": "T_VERIFY_SVC",
+        "condition_text": "/root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/CRMS业务状态/业务服务在线"
+          }
+        },
+        "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+        "hold_ms": 2000,
+        "mode": "immediate",
+        "name": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/业务服务在线 == 1",
+        "node_name": "2号无人艇",
+        "op": "==",
+        "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表",
+        "step_id": "T_VERIFY_SVC",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "测试执行",
+      "x": 220.0,
+      "y": 1478.0
+    },
+    {
+      "id": "T_VERIFY_HANDOVER",
+      "kind": "assertion",
+      "label": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2",
+      "node_name": "岸基指挥节点",
+      "parent_if_branch": "then",
+      "parent_if_id": "IF_RELOADED",
+      "spec": {
+        "_col": 5,
+        "_line": 47,
+        "assertion_id": "T_VERIFY_HANDOVER",
+        "condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交就绪"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 2,
+            "kind": "compare",
+            "op": ">=",
+            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+          }
+        },
+        "expected": 1,
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2",
+        "node_name": "岸基指挥节点",
+        "op": "==",
+        "path": "/root/岸基指挥节点/CRMS业务状态/态势移交就绪",
+        "step_id": "T_VERIFY_HANDOVER",
+        "type": "assertion",
+        "within_ms": 8000
+      },
+      "stage": "测试执行",
+      "x": 220.0,
+      "y": 1562.0
+    },
+    {
+      "id": "F_RETRY_WAIT",
+      "kind": "assertion",
+      "label": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+      "node_name": "2号无人艇",
+      "parent_if_branch": "else",
+      "parent_if_id": "IF_RELOADED",
+      "spec": {
+        "_col": 5,
+        "_line": 49,
+        "assertion_id": "F_RETRY_WAIT",
+        "condition_text": "/root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 2,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/CRMS业务状态/活跃服务数"
+          }
+        },
+        "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+        "hold_ms": 2000,
+        "mode": "within",
+        "name": "断言 /root/2号无人艇/CRMS业务状态/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /root/2号无人艇/CRMS业务状态/活跃服务数 == 2",
+        "node_name": "2号无人艇",
+        "op": "==",
+        "path": "/root/2号无人艇/CRMS业务状态/已加载服务列表",
+        "step_id": "F_RETRY_WAIT",
+        "type": "assertion",
+        "within_ms": 6000
+      },
+      "stage": "测试执行",
+      "x": 620.0,
+      "y": 1478.0
+    },
+    {
+      "condition_id": "IF_RELOADED",
+      "id": "JOIN_IF_RELOADED",
+      "kind": "join",
+      "label": "汇合 (IF_RELOADED)",
+      "node_name": "",
+      "stage": "测试执行",
+      "x": 420.0,
+      "y": 1646.0
+    },
+    {
+      "id": "STAGE_环境清理",
+      "kind": "stage_header",
+      "label": "阶段：环境清理",
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 1724.0
+    },
+    {
+      "id": "IF_CLEAN_SVC",
+      "join_id": "JOIN_IF_CLEAN_SVC",
+      "kind": "condition",
+      "label": "/root/2号无人艇/CRMS业务状态/活跃服务数 < 2",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_col": 3,
+        "_line": 54,
+        "condition_text": "/root/2号无人艇/CRMS业务状态/活跃服务数 < 2",
+        "condition_tree": {
+          "expected": 2,
+          "kind": "compare",
+          "op": "<",
+          "path": "/root/2号无人艇/CRMS业务状态/活跃服务数"
+        },
+        "expected": 2,
+        "name": "如果 (/root/2号无人艇/CRMS业务状态/活跃服务数 < 2)",
+        "node_name": "2号无人艇",
+        "op": "<",
+        "path": "/root/2号无人艇/CRMS业务状态/活跃服务数",
+        "step_id": "IF_CLEAN_SVC",
+        "type": "if_branch"
+      },
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 1802.0
+    },
+    {
+      "id": "C_RELOAD",
+      "kind": "step",
+      "label": "调用: 启动基础服务",
+      "node_name": "2号无人艇",
+      "parent_if_branch": "then",
+      "parent_if_id": "IF_CLEAN_SVC",
+      "spec": {
+        "_col": 5,
+        "_line": 55,
+        "action": "command",
+        "args": {
+          "service_spec": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"
+        },
+        "category": "command",
+        "name": "调用: 启动基础服务",
+        "node_name": "2号无人艇",
+        "path": "/root/2号无人艇/CRMS业务状态/启动基础服务",
+        "step_id": "C_RELOAD",
+        "type": "step"
+      },
+      "stage": "环境清理",
+      "x": 220.0,
+      "y": 1892.0
+    },
+    {
+      "condition_id": "IF_CLEAN_SVC",
+      "id": "JOIN_IF_CLEAN_SVC",
+      "kind": "join",
+      "label": "汇合 (IF_CLEAN_SVC)",
+      "node_name": "",
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 1976.0
+    },
+    {
+      "id": "C_STOP_SIM",
+      "kind": "step",
+      "label": "调用: 停止仿真进程",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_col": 3,
+        "_line": 57,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "调用: 停止仿真进程",
+        "node_name": "仿真环境节点",
+        "path": "/root/仿真环境节点/仿真引擎控制/停止仿真进程",
+        "step_id": "C_STOP_SIM",
+        "type": "step"
+      },
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 2054.0
+    }
+  ],
+  "parameters": [
+    {
+      "name": "FAST_RATE",
+      "value": 12.0
+    },
+    {
+      "name": "FAULT_PHASE_RATE",
+      "value": 6.0
+    },
+    {
+      "name": "TARGET_NODE",
+      "value": "2号无人艇"
+    },
+    {
+      "name": "ESCORT_SVC_NAME",
+      "value": "UsvManeuverEscortService"
+    },
+    {
+      "name": "ESCORT_SVC_SPEC",
+      "value": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"
+    }
+  ],
+  "sampling_rules": [
+    {
+      "_col": 3,
+      "_line": 18,
+      "interval_ms": 300,
+      "nodes": [
+        "仿真环境节点",
+        "1号无人艇",
+        "2号无人艇",
+        "岸基指挥节点"
+      ],
+      "paths": [
+        "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒",
+        "/root/仿真环境节点/客观真值态势/可疑目标船东向真值m",
+        "/root/仿真环境节点/客观真值态势/可疑目标船北向真值m",
+        "/root/1号无人艇/CRMS业务状态/融合航迹已建立",
+        "/root/1号无人艇/CRMS业务状态/融合东向坐标m",
+        "/root/1号无人艇/CRMS业务状态/融合北向坐标m",
+        "/root/1号无人艇/CRMS业务状态/南侧故障已检出",
+        "/root/1号无人艇/CRMS业务状态/替补接替已就位",
+        "/root/2号无人艇/CRMS业务状态/活跃服务数",
+        "/root/岸基指挥节点/CRMS业务状态/态势移交就绪"
+      ],
+      "stage": "测试执行"
+    }
+  ]
+}

@@ -38,6 +38,8 @@ public:
     void insertStepLog(const nlohmann::json& step_log);
     void insertAssertionResult(const nlohmann::json& assertion_res);
     void insertSampleBatch(const std::vector<nlohmann::json>& samples);
+    void replaceRunMetrics(const std::string& run_id, const std::vector<nlohmann::json>& metrics);
+    nlohmann::json queryRunMetrics(const std::string& run_id);
 
     nlohmann::json listRuns(int limit = 50);
     nlohmann::json getRunDetail(const std::string& run_id);

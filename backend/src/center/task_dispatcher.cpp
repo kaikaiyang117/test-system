@@ -70,6 +70,10 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
     const std::string step_id = step.value("step_id", "");
     const std::string name = step.value("name", step_id);
 
+    const std::string step_path = step.value("path", "");
+    const std::string eff_action =
+        (step.value("category", "") == "fault") ? "fault" : step.value("action", "command");
+
     if (!global_tree_.isNodeOnline(node_name)) {
         return {
             {"step_id", step_id},
@@ -77,8 +81,9 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
             {"run_id", run_id},
             {"stage", stage},
             {"node_name", node_name},
-            {"action", step.value("action", "command")},
-            {"path", step.value("path", "")},
+            {"action", eff_action},
+            {"category", step.value("category", "command")},
+            {"path", step_path},
             {"ok", false},
             {"message", "受控节点离线，无法下发步骤: " + node_name},
             {"start_epoch_ms", t0},
@@ -89,6 +94,9 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
 
     int effective_timeout = std::max(timeout_ms, static_cast<int>(step.value("duration_ms", 0)) + 10000);
     effective_timeout = std::max(effective_timeout, static_cast<int>(step.value("timeout_ms", 0)) + 10000);
+    if (step_path.find("重置七节点实验环境") != std::string::npos) {
+        effective_timeout = std::max(effective_timeout, 90000);
+    }
 
     auto resp = tcp_server_.sendRequestAndWait(
         node_name, proto::MSG_EXEC_STEPS,
@@ -102,8 +110,9 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
             {"run_id", run_id},
             {"stage", stage},
             {"node_name", node_name},
-            {"action", step.value("action", "command")},
-            {"path", step.value("path", "")},
+            {"action", eff_action},
+            {"category", step.value("category", "command")},
+            {"path", step_path},
             {"ok", false},
             {"message", "受控节点执行步骤响应超时: " + node_name},
             {"start_epoch_ms", t0},
@@ -117,8 +126,9 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
         resp->erase("updated_subtree");
     }
 
-    (*resp)["action"] = step.value("action", "command");
-    if (!resp->contains("path")) (*resp)["path"] = step.value("path", "");
+    (*resp)["action"] = eff_action;
+    (*resp)["category"] = step.value("category", "command");
+    if (!resp->contains("path")) (*resp)["path"] = step_path;
     return *resp;
 }
 

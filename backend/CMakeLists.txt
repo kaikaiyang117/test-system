@@ -77,6 +77,7 @@ add_executable(test_center
     src/center/global_resource_tree.cpp
     src/center/center_tcp_server.cpp
     src/center/sqlite_store.cpp
+    src/center/metric_analyzer.cpp
     src/center/sample_aggregator.cpp
     src/center/step_controller.cpp
     src/center/task_dispatcher.cpp

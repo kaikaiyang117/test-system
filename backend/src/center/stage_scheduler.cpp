@@ -1,6 +1,7 @@
 #include "center/stage_scheduler.hpp"
 #include <future>
 #include <unordered_map>
+#include "center/metric_analyzer.hpp"
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
 
@@ -402,6 +403,7 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
     }
 
     sample_agg_.clearActiveRun();
+    const nlohmann::json computed_metrics = MetricAnalyzer::analyzeAndPersist(run_id, store_);
 
     const int64_t end_epoch = nowEpochMs();
     const double duration_ms = static_cast<double>(nowSteadyUs() - start_steady) / 1000.0;
@@ -431,6 +433,7 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
         active_state_["passed_steps"] = passed_steps;
         active_state_["total_assertions"] = total_assertions;
         active_state_["passed_assertions"] = passed_assertions;
+        active_state_["computed_metrics"] = computed_metrics;
     }
 
     LOG_INFO("StageScheduler", "<<< 测试运行结束 [" + run_id + "] 结论=" + verdict + " | " + summary);
