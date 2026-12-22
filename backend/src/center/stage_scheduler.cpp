@@ -75,12 +75,14 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
     }
     running_.store(true);
     step_ctrl_.resetForNewRun(single_step_mode, breakpoints);
+    const uint64_t plan_rev = dispatcher_.bumpPlanRevision();
 
     {
         std::lock_guard<std::mutex> lk(state_mtx_);
         active_state_ = {
             {"run_id", run_id},
             {"case_name", case_name},
+            {"plan_revision", plan_rev},
             {"running", true},
             {"current_stage", "环境准备"},
             {"current_step_id", ""},
@@ -99,7 +101,7 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
     }
 
     worker_ = std::thread(&StageScheduler::executeRunThread, this, run_id, spec, dsl_source);
-    return {{"ok", true}, {"run_id", run_id}, {"case_name", case_name}};
+    return {{"ok", true}, {"run_id", run_id}, {"case_name", case_name}, {"plan_revision", plan_rev}};
 }
 
 bool StageScheduler::cancelActiveRun() {
@@ -113,6 +115,7 @@ bool StageScheduler::cancelActiveRun() {
 nlohmann::json StageScheduler::activeRunSnapshot() const {
     std::lock_guard<std::mutex> lk(state_mtx_);
     nlohmann::json snap = active_state_;
+    snap["plan_revision"] = dispatcher_.currentPlanRevision();
     snap["debug"] = step_ctrl_.statusJson();
     return snap;
 }

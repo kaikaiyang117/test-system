@@ -145,6 +145,7 @@ int main(int argc, char** argv) {
             const nlohmann::json args = payload.value("args", nlohmann::json::object());
             auto res = tree.invokeCommand(path, args);
             fault_driver.refreshFaultStatus();
+            tree.refreshDynamicAttributes();
             nlohmann::json out = res.toJson();
             out["node_name"] = node_name;
             out["path"] = path;
@@ -153,13 +154,22 @@ int main(int argc, char** argv) {
             return;
         }
         if (type == thesis::proto::MSG_EXEC_STEPS) {
+            uint64_t rev = 0;
+            if (payload.contains("plan_revision") &&
+                (payload["plan_revision"].is_number_unsigned() || payload["plan_revision"].is_number_integer())) {
+                int64_t r = payload["plan_revision"].get<int64_t>();
+                rev = r > 0 ? static_cast<uint64_t>(r) : 0;
+            }
             const std::string stg = payload.value("stage", "");
-            if (stg == "sync") {
+            if (stg == "sync" && (rev == 0 || rev >= executor.minAcceptedRevision())) {
                 refreshDriversFast(true);
             }
             auto res = executor.executeStepsPayload(payload);
-            fault_driver.refreshFaultStatus();
-            res["updated_subtree"] = tree.toFrontendJson("/root");
+            if (!res.value("expired", false)) {
+                fault_driver.refreshFaultStatus();
+                tree.refreshDynamicAttributes();
+                res["updated_subtree"] = tree.toFrontendJson("/root");
+            }
             tcp_client.sendUplink(thesis::proto::MSG_STEP_RESULT, res, req_id);
             return;
         }
@@ -170,11 +180,23 @@ int main(int argc, char** argv) {
         }
         if (type == thesis::proto::MSG_CANCEL_TASK) {
             bool recover = payload.value("recover_faults", true);
-            executor.cancelActiveExecution(recover);
+            uint64_t rev = 0;
+            if (payload.contains("plan_revision") &&
+                (payload["plan_revision"].is_number_unsigned() || payload["plan_revision"].is_number_integer())) {
+                int64_t r = payload["plan_revision"].get<int64_t>();
+                rev = r > 0 ? static_cast<uint64_t>(r) : 0;
+            }
+            executor.cancelActiveExecution(recover, rev);
             sampler.stopSampling();
             fault_driver.refreshFaultStatus();
             tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT,
-                                  {{"ok", true}, {"message", "已取消当前运行任务"}}, req_id);
+                                  {
+                                      {"ok", true},
+                                      {"plan_revision", rev},
+                                      {"min_accepted_revision", executor.minAcceptedRevision()},
+                                      {"message", "已取消当前运行任务"}
+                                  },
+                                  req_id);
             return;
         }
     });

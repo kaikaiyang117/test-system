@@ -60,6 +60,7 @@ endif()
 
 # ---- Common Core Library ----
 add_library(thesis_common STATIC
+    src/common/path_lock_manager.cpp
     src/common/resource_tree.cpp
     src/protocol/mgmt_protocol.cpp
 )

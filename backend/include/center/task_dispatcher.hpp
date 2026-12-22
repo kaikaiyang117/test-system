@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -38,10 +40,14 @@ public:
     // Request an immediate fresh subtree snapshot from a node via harmless read or heartbeat sync
     void refreshNodeSnapshot(const std::string& node_name);
 
+    uint64_t bumpPlanRevision();
+    uint64_t currentPlanRevision() const;
+
 private:
     CenterTcpServer& tcp_server_;
     GlobalResourceTree& global_tree_;
     WsPushServer& ws_server_;
+    std::atomic<uint64_t> plan_revision_{1};
 };
 
 }  // namespace thesis

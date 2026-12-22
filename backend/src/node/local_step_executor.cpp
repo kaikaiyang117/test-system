@@ -48,6 +48,17 @@ bool tryToDouble(const nlohmann::json& v, double& out) {
     return false;
 }
 
+uint64_t extractRevision(const nlohmann::json& payload) {
+    if (!payload.contains("plan_revision")) return 0;
+    const auto& v = payload["plan_revision"];
+    if (v.is_number_unsigned()) return v.get<uint64_t>();
+    if (v.is_number_integer()) {
+        int64_t r = v.get<int64_t>();
+        return r > 0 ? static_cast<uint64_t>(r) : 0;
+    }
+    return 0;
+}
+
 }  // namespace
 
 LocalStepExecutor::LocalStepExecutor(const std::string& node_name,
@@ -55,8 +66,51 @@ LocalStepExecutor::LocalStepExecutor(const std::string& node_name,
                                      FaultRecoveryTimer& fault_timer)
     : node_name_(node_name), tree_(tree), fault_timer_(fault_timer) {}
 
-void LocalStepExecutor::cancelActiveExecution(bool recover_faults) {
-    cancel_requested_.store(true);
+uint64_t LocalStepExecutor::advanceMinAcceptedRevision(uint64_t rev) {
+    uint64_t cur = min_accepted_revision_.load(std::memory_order_acquire);
+    while (rev > cur &&
+           !min_accepted_revision_.compare_exchange_weak(
+               cur, rev, std::memory_order_acq_rel, std::memory_order_acquire)) {
+    }
+    return std::max(cur, rev);
+}
+
+bool LocalStepExecutor::checkOrAdvanceRevision(uint64_t rev, uint64_t* out_min_rev) {
+    if (rev == 0) {
+        if (out_min_rev) *out_min_rev = min_accepted_revision_.load(std::memory_order_acquire);
+        return true;
+    }
+    uint64_t cur = min_accepted_revision_.load(std::memory_order_acquire);
+    while (true) {
+        if (rev < cur) {
+            if (out_min_rev) *out_min_rev = cur;
+            return false;
+        }
+        if (rev == cur) {
+            if (out_min_rev) *out_min_rev = cur;
+            return true;
+        }
+        if (min_accepted_revision_.compare_exchange_weak(
+                cur, rev, std::memory_order_acq_rel, std::memory_order_acquire)) {
+            if (out_min_rev) *out_min_rev = rev;
+            return true;
+        }
+    }
+}
+
+bool LocalStepExecutor::isCancelledOrSuperseded(uint64_t plan_revision) const {
+    if (cancel_requested_.load(std::memory_order_acquire)) return true;
+    if (plan_revision > 0 && plan_revision < min_accepted_revision_.load(std::memory_order_acquire)) {
+        return true;
+    }
+    return false;
+}
+
+void LocalStepExecutor::cancelActiveExecution(bool recover_faults, uint64_t cancel_revision) {
+    if (cancel_revision > 0) {
+        advanceMinAcceptedRevision(cancel_revision);
+    }
+    cancel_requested_.store(true, std::memory_order_release);
     if (recover_faults) {
         fault_timer_.recoverAllActiveFaults("收到取消任务指令");
     }
@@ -94,12 +148,49 @@ bool LocalStepExecutor::evaluateSimpleCondition(const ResourceTree& tree,
 }
 
 nlohmann::json LocalStepExecutor::executeStepsPayload(const nlohmann::json& payload) {
-    cancel_requested_.store(false);
     const std::string run_id = payload.value("run_id", "");
     const std::string stage = payload.value("stage", "测试执行");
+    const uint64_t rev = extractRevision(payload);
+
+    uint64_t active_min_rev = 0;
+    if (!checkOrAdvanceRevision(rev, &active_min_rev)) {
+        const int64_t now_ms = nowEpochMs();
+        nlohmann::json expired_res = {
+            {"ok", false},
+            {"expired", true},
+            {"plan_revision", rev},
+            {"min_accepted_revision", active_min_rev},
+            {"message", "过期任务指令已被节点修订序号拦截"},
+            {"run_id", run_id},
+            {"stage", stage},
+            {"node_name", node_name_},
+            {"start_epoch_ms", now_ms},
+            {"end_epoch_ms", now_ms},
+            {"duration_ms", 0.0}
+        };
+        if (payload.contains("step") && payload["step"].is_object()) {
+            const auto& st = payload["step"];
+            expired_res["step_id"] = st.value("step_id", "");
+            expired_res["name"] = st.value("name", st.value("step_id", ""));
+            expired_res["path"] = st.value("path", "");
+        }
+        LOG_WARN("LocalStepExecutor:" + node_name_,
+                 "过期步骤请求已拦截丢弃: plan_revision=" + std::to_string(rev) +
+                 " < min_accepted_revision=" + std::to_string(active_min_rev));
+        return expired_res;
+    }
+
+    if (stage != "sync") {
+        cancel_requested_.store(false, std::memory_order_release);
+    }
 
     if (payload.contains("step") && payload["step"].is_object()) {
-        return executeSingleStep(payload["step"], run_id, stage);
+        auto single_res = executeSingleStep(payload["step"], run_id, stage, rev);
+        if (rev > 0) {
+            single_res["plan_revision"] = rev;
+            single_res["min_accepted_revision"] = minAcceptedRevision();
+        }
+        return single_res;
     }
 
     nlohmann::json step_results = nlohmann::json::array();
@@ -110,12 +201,12 @@ nlohmann::json LocalStepExecutor::executeStepsPayload(const nlohmann::json& payl
 
     if (payload.contains("steps") && payload["steps"].is_array()) {
         for (const auto& st : payload["steps"]) {
-            if (cancel_requested_.load()) {
+            if (isCancelledOrSuperseded(rev)) {
                 all_ok = false;
                 last_msg = "节点步骤被取消";
                 break;
             }
-            auto r = executeSingleStep(st, run_id, stage);
+            auto r = executeSingleStep(st, run_id, stage, rev);
             step_results.push_back(r);
             if (!r.value("ok", false)) {
                 all_ok = false;
@@ -125,7 +216,7 @@ nlohmann::json LocalStepExecutor::executeStepsPayload(const nlohmann::json& payl
         }
     }
 
-    return {
+    nlohmann::json out = {
         {"run_id", run_id},
         {"stage", stage},
         {"node_name", node_name_},
@@ -136,18 +227,24 @@ nlohmann::json LocalStepExecutor::executeStepsPayload(const nlohmann::json& payl
         {"duration_ms", static_cast<double>(nowSteadyUs() - s0) / 1000.0},
         {"step_results", std::move(step_results)}
     };
+    if (rev > 0) {
+        out["plan_revision"] = rev;
+        out["min_accepted_revision"] = minAcceptedRevision();
+    }
+    return out;
 }
 
 nlohmann::json LocalStepExecutor::executeSingleStep(const nlohmann::json& step,
                                                     const std::string& run_id,
-                                                    const std::string& stage) {
+                                                    const std::string& stage,
+                                                    uint64_t plan_revision) {
     const std::string step_id = step.value("step_id", generateUniqueId("step"));
     const std::string action = step.value("action", "command");
     const std::string name = step.value("name", step_id);
     const int64_t t0 = nowEpochMs();
     const int64_t s0 = nowSteadyUs();
 
-    if (cancel_requested_.load()) {
+    if (stage != "sync" && isCancelledOrSuperseded(plan_revision)) {
         return {
             {"step_id", step_id},
             {"name", name},
@@ -165,12 +262,12 @@ nlohmann::json LocalStepExecutor::executeSingleStep(const nlohmann::json& step,
     if (action == "wait") {
         int64_t wait_ms = step.value("duration_ms", 1000);
         int64_t elapsed = 0;
-        while (elapsed < wait_ms && !cancel_requested_.load()) {
+        while (elapsed < wait_ms && !(stage != "sync" && isCancelledOrSuperseded(plan_revision))) {
             int64_t slice = std::min<int64_t>(100, wait_ms - elapsed);
             std::this_thread::sleep_for(std::chrono::milliseconds(slice));
             elapsed += slice;
         }
-        bool ok = !cancel_requested_.load();
+        bool ok = (stage == "sync") || !isCancelledOrSuperseded(plan_revision);
         return {
             {"step_id", step_id},
             {"name", name},
@@ -194,7 +291,7 @@ nlohmann::json LocalStepExecutor::executeSingleStep(const nlohmann::json& step,
         const int64_t deadline = nowSteadyMs() + timeout_ms;
         bool matched = false;
 
-        while (nowSteadyMs() <= deadline && !cancel_requested_.load()) {
+        while (nowSteadyMs() <= deadline && !isCancelledOrSuperseded(plan_revision)) {
             if (refresh_hook_) refresh_hook_();
             tree_.refreshDynamicAttributes();
             if (evaluateSimpleCondition(tree_, path, op, expected)) {
@@ -235,6 +332,7 @@ nlohmann::json LocalStepExecutor::executeSingleStep(const nlohmann::json& step,
         auto branch_res = executeStepsPayload({
             {"run_id", run_id},
             {"stage", stage},
+            {"plan_revision", plan_revision},
             {"steps", sub_steps}
         });
         branch_res["step_id"] = step_id;
