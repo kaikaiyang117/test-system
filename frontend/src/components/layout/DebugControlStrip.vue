@@ -30,14 +30,22 @@
         </span>
       </template>
       <template v-else>
-        <span class="verdict-badge" :class="store.activeRun.verdict">
-          {{ verdictLabel(store.activeRun.verdict) }}
+        <span class="verdict-badge" :class="'tone-' + verdictInfo.codeTone">
+          {{ verdictInfo.codeLabel }}
         </span>
         <span class="step-text">{{ store.activeRun.summary }}</span>
       </template>
     </div>
 
     <div class="debug-actions" v-if="store.activeRun.running">
+      <button
+        class="dbg-btn"
+        v-if="store.activeTab !== 'reports'"
+        @click="openLiveCurve"
+        title="切换到实时运行监控页面查看滚动采样曲线"
+      >
+        实时曲线
+      </button>
       <button
         class="dbg-btn"
         v-if="!isPaused"
@@ -79,6 +87,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
+import { resolveVerdictDisplay } from '@/utils/reportExporter'
 
 const store = useTestPlatformStore()
 const stages = ['环境准备', '测试执行', '环境清理']
@@ -86,17 +95,15 @@ const stages = ['环境准备', '测试执行', '环境清理']
 const hasRunContext = computed(() => Boolean(store.activeRun?.run_id))
 const debugState = computed(() => store.activeRun?.debug)
 const isPaused = computed(() => Boolean(store.activeRun?.running && debugState.value?.is_paused))
+const verdictInfo = computed(() => resolveVerdictDisplay(store.activeRun))
 
 function stageStatus(stg: string): string {
   return store.activeRun.stage_statuses?.[stg] || 'pending'
 }
 
-function verdictLabel(v?: string): string {
-  if (v === 'PASS') return '测试通过'
-  if (v === 'FAIL') return '测试未通过'
-  if (v === 'ENV_ERROR') return '环境异常'
-  if (v === 'CANCELLED') return '已取消'
-  return v || '已完成'
+function openLiveCurve() {
+  store.switchToLiveMonitor()
+  store.activeTab = 'reports'
 }
 
 function viewReport() {
@@ -204,10 +211,13 @@ function viewReport() {
   padding: 1px 8px;
   border-radius: 3px;
   font-weight: 700;
+  flex-shrink: 0;
 }
-.verdict-badge.PASS { background: rgba(0, 204, 102, 0.2); color: var(--color-online); }
-.verdict-badge.FAIL { background: rgba(204, 51, 51, 0.25); color: #FF6B6B; }
-.verdict-badge.ENV_ERROR, .verdict-badge.CANCELLED { background: rgba(255, 165, 0, 0.2); color: #FFA500; }
+.verdict-badge.tone-pass { background: rgba(0, 204, 102, 0.2); color: var(--color-online); }
+.verdict-badge.tone-fail { background: rgba(204, 51, 51, 0.25); color: #FF6B6B; }
+.verdict-badge.tone-late { background: rgba(255, 122, 45, 0.24); color: #FFA94D; }
+.verdict-badge.tone-warn { background: rgba(255, 165, 0, 0.2); color: #FFA500; }
+.verdict-badge.tone-running { background: rgba(77, 202, 210, 0.2); color: #7CE8FF; }
 
 .debug-actions {
   display: flex;

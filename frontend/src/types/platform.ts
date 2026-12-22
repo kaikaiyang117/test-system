@@ -1,3 +1,5 @@
+import type { ResourceNodeType, CommandParamSpec } from '@/types/tree'
+
 export type PlatformType = 'RPI' | 'SIM' | 'VIS'
 export type WorkspaceTab = 'topology' | 'editor' | 'reports'
 
@@ -5,6 +7,8 @@ export interface HostMetrics {
   cpu_percent?: number
   mem_percent?: number
   mem_avail_mb?: number
+  container_cpu_percent?: number
+  container_mem_mb?: number
   crms_container_state?: string
   redis_container_state?: string
 }
@@ -24,18 +28,34 @@ export interface ManagedNodeStatus {
 
 export interface CompilerDiagnostic {
   line: number
+  column?: number
   severity: 'error' | 'warning'
   message: string
 }
 
+export type FlowNodeKind =
+  | 'stage_header'
+  | 'step'
+  | 'assertion'
+  | 'fault'
+  | 'wait'
+  | 'condition'
+  | 'join'
+
+export type StageName = '环境准备' | '测试执行' | '环境清理'
+
 export interface FlowGraphNode {
   id: string
-  kind: 'stage_header' | 'step' | 'assertion' | 'fault' | 'wait'
-  stage: '环境准备' | '测试执行' | '环境清理'
+  kind: FlowNodeKind
+  stage: StageName
   node_name?: string
   label: string
   x: number
   y: number
+  parent_if_id?: string
+  parent_if_branch?: 'then' | 'else'
+  join_id?: string
+  condition_id?: string
   parent_parallel_id?: string
   parent_parallel_name?: string
   spec?: Record<string, any>
@@ -44,13 +64,23 @@ export interface FlowGraphNode {
 export interface FlowGraphEdge {
   from: string
   to: string
+  label?: string
 }
 
 export interface FlowGraphSpec {
   case_name: string
+  parameters?: Array<{ name: string; value: any }>
   sampling_rules: any[]
+  event_watchers?: any[]
   nodes: FlowGraphNode[]
   edges: FlowGraphEdge[]
+}
+
+export interface BranchDecisionRecord {
+  condition_met: boolean
+  branch: 'then' | 'else'
+  edge_label: '满足' | '不满足' | string
+  detail: string
 }
 
 export interface DebugControllerState {
@@ -64,6 +94,18 @@ export interface DebugControllerState {
   breakpoints: string[]
 }
 
+export type VerdictCategory = 'TEST_SYSTEM_EXCEPTION' | 'SUT_VERDICT' | string
+
+export type VerdictCode =
+  | 'ENV_SETUP_FAILED'
+  | 'NODE_OFFLINE'
+  | 'TIMELINE_CONFLICT'
+  | 'USER_CANCELLED'
+  | 'PASS_ON_TIME'
+  | 'FAIL_TIMEOUT_LATE'
+  | 'FAIL_FUNCTIONAL'
+  | string
+
 export interface ActiveRunState {
   run_id?: string
   case_name?: string
@@ -71,6 +113,8 @@ export interface ActiveRunState {
   current_stage?: string
   current_step_id?: string
   verdict?: string
+  verdict_category?: VerdictCategory
+  verdict_code?: VerdictCode
   summary?: string
   start_epoch_ms?: number
   end_epoch_ms?: number
@@ -80,6 +124,7 @@ export interface ActiveRunState {
   total_assertions?: number
   passed_assertions?: number
   step_statuses?: Record<string, { status: string; detail: string; updated_ms: number }>
+  branch_decisions?: Record<string, BranchDecisionRecord>
   stage_statuses?: Record<string, string>
   debug?: DebugControllerState
 }
@@ -87,7 +132,9 @@ export interface ActiveRunState {
 export interface TestRunSummary {
   run_id: string
   case_name: string
-  verdict: 'PASS' | 'FAIL' | 'ENV_ERROR' | 'CANCELLED' | 'RUNNING'
+  verdict: 'PASS' | 'FAIL' | 'ENV_ERROR' | 'CANCELLED' | 'RUNNING' | string
+  verdict_category?: VerdictCategory
+  verdict_code?: VerdictCode
   summary: string
   start_epoch_ms: number
   end_epoch_ms: number
@@ -96,6 +143,13 @@ export interface TestRunSummary {
   passed_steps: number
   total_assertions: number
   passed_assertions: number
+}
+
+export interface ComputedMetricRecord {
+  metric_name: string
+  metric_value: number
+  unit: string
+  detail: string
 }
 
 export interface StepLogRecord {
@@ -140,4 +194,16 @@ export interface MetricSamplePoint {
   elapsed_run_ms: number
   value_text: string
   numeric_value: number | null
+}
+
+export interface ResourcePathSuggestion {
+  path: string
+  resourceType: ResourceNodeType | 'TableQuery'
+  nodeName: string
+  label: string
+  detail: string
+  readOnly?: boolean
+  dataType?: string
+  paramDefs?: CommandParamSpec[]
+  params?: Record<string, string>
 }
