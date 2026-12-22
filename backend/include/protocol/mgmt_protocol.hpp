@@ -17,6 +17,7 @@ constexpr const char* MSG_PONG             = "PONG";
 
 // Center -> Node
 constexpr const char* MSG_REGISTER_ACK     = "REGISTER_ACK";
+constexpr const char* MSG_HEARTBEAT_ACK    = "HEARTBEAT_ACK";
 constexpr const char* MSG_EXEC_STEPS       = "EXEC_STEPS";
 constexpr const char* MSG_FORWARD_MANUAL   = "FORWARD_MANUAL_CMD";
 constexpr const char* MSG_CONFIG_SAMPLING  = "CONFIGURE_SAMPLING";

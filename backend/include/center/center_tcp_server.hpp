@@ -65,8 +65,13 @@ private:
     std::unordered_map<std::string, std::shared_ptr<Session>> sessions_by_node_;
     std::vector<std::thread> client_threads_;
 
+    struct PendingRpc {
+        std::string node_name;
+        std::promise<std::optional<nlohmann::json>> promise;
+    };
+
     std::mutex pending_mtx_;
-    std::unordered_map<std::string, std::promise<nlohmann::json>> pending_requests_;
+    std::unordered_map<std::string, PendingRpc> pending_requests_;
 
     SampleBatchCallback on_sample_batch_;
     StepResultCallback on_step_result_;

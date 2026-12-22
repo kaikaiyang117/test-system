@@ -54,6 +54,13 @@ private:
 
     std::thread conn_thread_;
     std::thread hb_thread_;
+
+    std::mutex sync_mtx_;
+    bool has_last_sync_ = false;
+    int64_t last_t1_ms_ = 0;
+    int64_t last_t2_ms_ = 0;
+    int64_t last_t3_ms_ = 0;
+    int64_t last_t4_ms_ = 0;
 };
 
 }  // namespace thesis

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <optional>
 #include <shared_mutex>
 #include <string>
@@ -23,6 +24,13 @@ struct ManagedNodeEntry {
     std::string remote_endpoint;
     nlohmann::json subtree = nlohmann::json::object();  // Frontend TreeNode JSON for /root/<节点名>
     nlohmann::json host_metrics = nlohmann::json::object();
+
+    // 4-timestamp heartbeat RTT & Node-relative-to-Center clock offset (5-sample sliding mean)
+    double clock_offset_ms = 0.0;
+    double rtt_ms = 0.0;
+    int clock_sync_count = 0;
+    std::deque<double> recent_offsets_ms;
+    std::deque<double> recent_rtts_ms;
 };
 
 class GlobalResourceTree {
@@ -37,6 +45,15 @@ public:
 
     void onNodeHeartbeat(const std::string& node_name,
                          const nlohmann::json& payload);
+
+    void updateNodeClockSync(const std::string& node_name,
+                             int64_t t1_ms,
+                             int64_t t2_ms,
+                             int64_t t3_ms,
+                             int64_t t4_ms);
+
+    double getNodeClockOffsetMs(const std::string& node_name) const;
+    double getNodeRttMs(const std::string& node_name) const;
 
     void onNodeDisconnected(const std::string& node_name);
 

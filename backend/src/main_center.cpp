@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    thesis::SampleAggregator sample_agg(store, ws_server);
+    thesis::SampleAggregator sample_agg(store, ws_server, &global_tree);
 
     thesis::CenterTcpServer tcp_server(global_tree, ws_server);
     tcp_server.setSampleBatchCallback([&](const std::string& node_name, const nlohmann::json& payload) {

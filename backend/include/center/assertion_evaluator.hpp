@@ -37,6 +37,8 @@ public:
 
     static std::string extractOwnerNodeFromPath(const std::string& path);
 
+    const GlobalResourceTree& globalTree() const { return global_tree_; }
+
 private:
     bool checkOnce(const nlohmann::json& spec,
                    std::string& actual_str,

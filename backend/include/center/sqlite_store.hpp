@@ -33,7 +33,9 @@ public:
                    int total_steps,
                    int passed_steps,
                    int total_assertions,
-                   int passed_assertions);
+                   int passed_assertions,
+                   const std::string& verdict_category = "SUT_VERDICT",
+                   const std::string& verdict_code = "PASS_ON_TIME");
 
     void insertStepLog(const nlohmann::json& step_log);
     void insertAssertionResult(const nlohmann::json& assertion_res);
@@ -50,6 +52,9 @@ public:
 
 private:
     bool execSqlLocked(const std::string& sql);
+    void ensureColumnExistsLocked(const std::string& table_name,
+                                  const std::string& column_name,
+                                  const std::string& column_def);
 
     sqlite3* db_ = nullptr;
     mutable std::mutex mtx_;
