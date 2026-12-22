@@ -1,0 +1,963 @@
+<template>
+  <div class="dsl-editor-root" ref="rootEl">
+    <!-- Left Synchronized Line Number & Error Marker Gutter -->
+    <div class="line-gutter" ref="gutterEl">
+      <div class="gutter-inner" :style="{ transform: `translateY(${-scrollTop}px)` }">
+        <div
+          v-for="ln in lineCount"
+          :key="ln"
+          class="gutter-row"
+          :class="gutterRowClass(ln)"
+          @mouseenter="onGutterEnter($event, ln)"
+          @mouseleave="hoveredDiag = null"
+          @click="jumpToLine(ln)"
+        >
+          <span
+            v-if="diagMap.has(ln)"
+            class="diag-dot"
+            :class="lineSeverity(ln)"
+          ></span>
+          <span class="ln-num">{{ ln }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Dual-Layer Code Viewport -->
+    <div class="code-viewport" ref="viewportEl">
+      <!-- Backdrop Layer: Error Line Shading + Syntax Highlighted Pre -->
+      <div class="highlight-backdrop" ref="backdropEl" aria-hidden="true">
+        <div
+          class="error-lines-layer"
+          :style="{ transform: `translateY(${-scrollTop}px)` }"
+        >
+          <div
+            v-for="[ln, dlist] in diagEntries"
+            :key="'err-bg-' + ln"
+            class="error-line-band"
+            :class="dlist.some(d => d.severity === 'error') ? 'is-error' : 'is-warning'"
+            :style="{ top: `${10 + (ln - 1) * LINE_HEIGHT}px` }"
+          ></div>
+        </div>
+        <pre
+          class="highlight-pre"
+          :style="{ transform: `translate(${-scrollLeft}px, ${-scrollTop}px)` }"
+          v-html="highlightedHtml"
+        ></pre>
+      </div>
+
+      <!-- Foreground Interactive Textarea -->
+      <textarea
+        ref="textareaEl"
+        class="code-input"
+        :value="modelValue"
+        :placeholder="placeholder"
+        spellcheck="false"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        @input="onInput"
+        @scroll="syncScroll"
+        @keydown="onKeyDown"
+        @keyup="onCursorActivity"
+        @click="onCursorActivity"
+        @blur="onBlur"
+      ></textarea>
+
+      <!-- Hidden Monospace Width Measurer for CJK + ASCII Caret Positioning -->
+      <span ref="measureEl" class="mono-measurer" aria-hidden="true"></span>
+
+      <!-- Floating /root/... Resource Path Autocomplete Dropdown -->
+      <div
+        v-if="acVisible && acItems.length > 0"
+        class="ac-popup"
+        :style="{ top: `${acPos.top}px`, left: `${acPos.left}px` }"
+      >
+        <div class="ac-header">
+          <span>全局资源树路径补全 ({{ acItems.length }})</span>
+          <span class="ac-key-hint">↑↓ 选择 · Enter/Tab 补全 · Esc 关闭</span>
+        </div>
+        <div class="ac-list" ref="acListEl">
+          <div
+            v-for="(item, idx) in acItems"
+            :key="item.path"
+            class="ac-item"
+            :class="{ active: idx === acIndex }"
+            @mouseenter="acIndex = idx"
+            @mousedown.prevent="applySuggestion(item)"
+          >
+            <span class="ac-badge" :class="item.resourceType">
+              {{ resourceBadgeText(item.resourceType) }}
+            </span>
+            <div class="ac-main">
+              <div class="ac-path">{{ item.path }}</div>
+              <div class="ac-meta">
+                <span class="ac-node">[{{ item.nodeName }}]</span>
+                <span>{{ item.detail }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Floating Hover Diagnostic Tooltip -->
+    <div
+      v-if="hoveredDiag"
+      class="gutter-tooltip"
+      :style="{ top: `${hoveredDiag.top}px`, left: `${hoveredDiag.left}px` }"
+    >
+      <div
+        v-for="(d, idx) in hoveredDiag.items"
+        :key="idx"
+        class="gt-item"
+        :class="d.severity"
+      >
+        <strong>
+          第 {{ d.line }} 行<template v-if="d.column"> 第 {{ d.column }} 列</template>
+          ({{ d.severity === 'error' ? '错误' : '告警' }}):
+        </strong>
+        <span>{{ d.message }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, nextTick, watch } from 'vue'
+import type { CompilerDiagnostic, ResourcePathSuggestion } from '@/types/platform'
+
+const LINE_HEIGHT = 20
+const PAD_TOP = 10
+const PAD_LEFT = 12
+
+const props = withDefaults(
+  defineProps<{
+    modelValue: string
+    diagnostics?: CompilerDiagnostic[]
+    suggestions?: ResourcePathSuggestion[]
+    placeholder?: string
+  }>(),
+  {
+    diagnostics: () => [],
+    suggestions: () => [],
+    placeholder: '# 在此输入 TestFlowDSL 测试脚本，输入 /root/ 自动提示全局资源路径...'
+  }
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [val: string]
+  blur: []
+}>()
+
+const rootEl = ref<HTMLElement | null>(null)
+const gutterEl = ref<HTMLElement | null>(null)
+const viewportEl = ref<HTMLElement | null>(null)
+const backdropEl = ref<HTMLElement | null>(null)
+const textareaEl = ref<HTMLTextAreaElement | null>(null)
+const measureEl = ref<HTMLElement | null>(null)
+const acListEl = ref<HTMLElement | null>(null)
+
+const scrollTop = ref(0)
+const scrollLeft = ref(0)
+
+// Autocomplete state
+const acVisible = ref(false)
+const acQuery = ref('')
+const acTokenStart = ref(0)
+const acTokenEnd = ref(0)
+const acLineContext = ref('')
+const acIndex = ref(0)
+const acPos = ref({ top: 34, left: 16 })
+
+// Hover diagnostic tooltip
+const hoveredDiag = ref<{
+  line: number
+  top: number
+  left: number
+  items: CompilerDiagnostic[]
+} | null>(null)
+
+const lineCount = computed(() => {
+  if (!props.modelValue) return 1
+  let cnt = 1
+  for (let i = 0; i < props.modelValue.length; i++) {
+    if (props.modelValue.charCodeAt(i) === 10) cnt++
+  }
+  return cnt
+})
+
+const diagMap = computed(() => {
+  const m = new Map<number, CompilerDiagnostic[]>()
+  for (const d of props.diagnostics || []) {
+    const ln = Math.max(1, Number(d.line) || 1)
+    const arr = m.get(ln)
+    if (arr) arr.push(d)
+    else m.set(ln, [d])
+  }
+  return m
+})
+
+const diagEntries = computed(() => Array.from(diagMap.value.entries()))
+
+function lineSeverity(ln: number): 'error' | 'warning' {
+  const items = diagMap.value.get(ln)
+  if (!items) return 'warning'
+  return items.some(d => d.severity === 'error') ? 'error' : 'warning'
+}
+
+function gutterRowClass(ln: number) {
+  const items = diagMap.value.get(ln)
+  if (!items) return ''
+  return items.some(d => d.severity === 'error') ? 'has-error' : 'has-warning'
+}
+
+function onGutterEnter(ev: MouseEvent, ln: number) {
+  const items = diagMap.value.get(ln)
+  if (!items || !rootEl.value) {
+    hoveredDiag.value = null
+    return
+  }
+  const rootRect = rootEl.value.getBoundingClientRect()
+  const rowRect = (ev.currentTarget as HTMLElement).getBoundingClientRect()
+  hoveredDiag.value = {
+    line: ln,
+    top: Math.max(4, Math.min(rootRect.height - 48, rowRect.top - rootRect.top)),
+    left: 56,
+    items
+  }
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+function highlightStringInnerParams(strLiteral: string): string {
+  const paramRe = /\$\{[a-zA-Z_][a-zA-Z0-9_]*\}/g
+  let out = ''
+  let last = 0
+  let m: RegExpExecArray | null
+  while ((m = paramRe.exec(strLiteral)) !== null) {
+    if (m.index > last) {
+      out += escapeHtml(strLiteral.slice(last, m.index))
+    }
+    out += `<span class="tok-param">${escapeHtml(m[0])}</span>`
+    last = m.index + m[0].length
+  }
+  if (last < strLiteral.length) {
+    out += escapeHtml(strLiteral.slice(last))
+  }
+  return `<span class="tok-str">${out}</span>`
+}
+
+// Single-pass deterministic tokenizer for TestFlowDSL
+const MASTER_TOKEN_RE = new RegExp(
+  [
+    // 1. Block or single-line comments (#, //, --, /* ... */)
+    '(?<comment>\\/\\*[\\s\\S]*?\\*\\/|(?:#|\\/\\/|--).*$)',
+    // 2. Quoted strings ("..." or '...')
+    '(?<str>"(?:[^"\\\\\\r\\n]|\\\\.)*"|\'(?:[^\'\\\\\\r\\n]|\\\\.)*\')',
+    // 3. Parameter reference (${param} or ${param}ms)
+    '(?<param>\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\}(?:ms)?)',
+    // 4. Resource tree paths (/root/...) including DataTable .#rowCount and [k=v].col suffixes
+    '(?<path>\\/root(?:\\/(?:[^\\s/,{}()\\[\\];"\']|\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\})+)+(?:\\.#rowCount|\\[[^\\]\\r\\n]+\\](?:\\.[^\\s/,{}()\\[\\];"\']+)*)?)',
+    // 5. Structural & control-flow keywords
+    '(?<kwStruct>并发步骤|并发|环境准备|测试执行|环境清理|用例|参数|阶段|采样|周期|如果|否则|当|延迟)',
+    // 6. Fault injection keyword
+    '(?<kwFault>注入故障)',
+    // 7. Assertion & timing constraint keywords
+    '(?<kwAssert>扩展观察|观察|断言|限时|保持|误差<=)',
+    // 8. Step & action keywords
+    '(?<kwAction>等待直到|等待|时间窗口|窗口|DRMS语句|步骤|调用|超时|相对|依赖|包含|\\bcontains\\b)',
+    // 9. Duration literals, booleans, numbers
+    '(?<lit>\\b\\d+ms\\b|\\b(?:true|false|null)\\b|-?\\b\\d+(?:\\.\\d+)?\\b)',
+    // 10. Operators
+    '(?<op>->|&&|\\|\\||==|!=|>=|<=)'
+  ].join('|'),
+  'gm'
+)
+
+const highlightedHtml = computed(() => {
+  const src = props.modelValue || ''
+  if (!src) return ' '
+  MASTER_TOKEN_RE.lastIndex = 0
+  let html = ''
+  let lastIdx = 0
+  let match: RegExpExecArray | null
+
+  while ((match = MASTER_TOKEN_RE.exec(src)) !== null) {
+    if (match.index > lastIdx) {
+      html += escapeHtml(src.slice(lastIdx, match.index))
+    }
+    const g = match.groups || {}
+    const tok = match[0]
+    if (g.comment !== undefined) {
+      html += `<span class="tok-comment">${escapeHtml(tok)}</span>`
+    } else if (g.str !== undefined) {
+      html += highlightStringInnerParams(tok)
+    } else if (g.param !== undefined) {
+      html += `<span class="tok-param">${escapeHtml(tok)}</span>`
+    } else if (g.path !== undefined) {
+      html += `<span class="tok-path">${escapeHtml(tok)}</span>`
+    } else if (g.kwStruct !== undefined) {
+      html += `<span class="tok-kw-struct">${escapeHtml(tok)}</span>`
+    } else if (g.kwFault !== undefined) {
+      html += `<span class="tok-kw-fault">${escapeHtml(tok)}</span>`
+    } else if (g.kwAssert !== undefined) {
+      html += `<span class="tok-kw-assert">${escapeHtml(tok)}</span>`
+    } else if (g.kwAction !== undefined) {
+      html += `<span class="tok-kw-action">${escapeHtml(tok)}</span>`
+    } else if (g.lit !== undefined) {
+      html += `<span class="tok-lit">${escapeHtml(tok)}</span>`
+    } else if (g.op !== undefined) {
+      html += `<span class="tok-op">${escapeHtml(tok)}</span>`
+    } else {
+      html += escapeHtml(tok)
+    }
+    lastIdx = match.index + tok.length
+  }
+
+  if (lastIdx < src.length) {
+    html += escapeHtml(src.slice(lastIdx))
+  }
+  // Ensure trailing newline renders full empty line height in <pre>
+  if (src.endsWith('\n')) {
+    html += ' '
+  }
+  return html
+})
+
+// Rank and filter /root/... suggestions based on typed prefix & current line context
+const acItems = computed<ResourcePathSuggestion[]>(() => {
+  if (!acVisible.value || !acQuery.value.startsWith('/root')) return []
+  const q = acQuery.value.toLowerCase()
+  const tail = q.length > 6 ? q.slice(6) : ''
+  const lineCtx = acLineContext.value
+
+  // Extract bracketed target node on current line if present: e.g. 步骤 S1 [1号无人艇] 调用 /root/
+  const bracketMatch = lineCtx.match(/\[([^\[\]\r\n]+)\]/)
+  const preferredNode = bracketMatch ? bracketMatch[1].replace(/^"|"$/g, '').trim() : ''
+
+  const preferFault = lineCtx.includes('注入故障')
+  const preferCommand = preferFault || lineCtx.includes('调用')
+  const preferReadable =
+    lineCtx.includes('断言') ||
+    lineCtx.includes('等待直到') ||
+    lineCtx.includes('如果') ||
+    lineCtx.includes('当') ||
+    lineCtx.includes('采样') ||
+    lineCtx.includes('误差<=')
+
+  const scored: { item: ResourcePathSuggestion; score: number }[] = []
+
+  for (const item of props.suggestions) {
+    const pLow = item.path.toLowerCase()
+    const isPrefix = pLow.startsWith(q)
+    const isSubstr = !isPrefix && tail.length > 0 && pLow.includes(tail)
+    if (!isPrefix && !isSubstr) continue
+
+    let score = isPrefix ? 100 : 45
+    if (preferredNode && item.nodeName === preferredNode && !lineCtx.includes('误差<=')) {
+      score += 35
+    }
+    if (preferFault) {
+      if (item.resourceType === 'Command' && item.path.includes('故障注入控制')) score += 40
+      else if (item.resourceType === 'Command') score += 15
+    } else if (preferCommand) {
+      if (item.resourceType === 'Command') score += 30
+      else if (item.resourceType === 'Attribute' && item.readOnly === false) score += 15
+    } else if (preferReadable) {
+      if (item.resourceType === 'Attribute' || item.resourceType === 'TableQuery') score += 28
+      else if (item.resourceType === 'DataTable') score += 14
+    }
+
+    scored.push({ item, score })
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score
+    return a.item.path.localeCompare(b.item.path, 'zh-CN')
+  })
+
+  return scored.slice(0, 45).map(s => s.item)
+})
+
+watch(acItems, (list) => {
+  if (acIndex.value >= list.length) {
+    acIndex.value = 0
+  }
+})
+
+function resourceBadgeText(rt: string): string {
+  if (rt === 'Command') return '命令'
+  if (rt === 'Attribute') return '属性'
+  if (rt === 'TableQuery') return '表查询'
+  if (rt.includes('DataTable')) return '数据表'
+  return rt
+}
+
+function measureMonoWidth(text: string): number {
+  if (!measureEl.value) return text.length * 7.6
+  measureEl.value.textContent = text
+  return measureEl.value.getBoundingClientRect().width
+}
+
+function evaluateAutocomplete() {
+  const ta = textareaEl.value
+  if (!ta) {
+    acVisible.value = false
+    return
+  }
+  const pos = ta.selectionStart ?? 0
+  if (pos !== (ta.selectionEnd ?? 0)) {
+    acVisible.value = false
+    return
+  }
+
+  const val = ta.value
+  const lineStart = val.lastIndexOf('\n', pos - 1) + 1
+  const lineBeforeCursor = val.slice(lineStart, pos)
+
+  // Match trailing /root or /root/... token right before caret
+  const m = lineBeforeCursor.match(/(\/root(?:\/[^\s,{}()";']*)?)$/)
+  if (!m) {
+    acVisible.value = false
+    return
+  }
+
+  const prefix = m[1]
+  // Collect token end (if user is editing in middle of existing path segment)
+  let endPos = pos
+  while (endPos < val.length && !/[\s,{}()";'\r\n]/.test(val[endPos])) {
+    endPos++
+  }
+
+  acQuery.value = prefix
+  acTokenStart.value = pos - prefix.length
+  acTokenEnd.value = endPos
+  acLineContext.value = lineBeforeCursor.slice(0, lineBeforeCursor.length - prefix.length)
+
+  // Compute line index and pixel coordinates inside code-viewport
+  let lineIdx = 0
+  for (let i = 0; i < lineStart; i++) {
+    if (val.charCodeAt(i) === 10) lineIdx++
+  }
+
+  const textBeforeToken = lineBeforeCursor.slice(0, lineBeforeCursor.length - prefix.length)
+  const xPx = PAD_LEFT + measureMonoWidth(textBeforeToken) - ta.scrollLeft
+  const rawBottomY = PAD_TOP + (lineIdx + 1) * LINE_HEIGHT - ta.scrollTop + 2
+
+  const vpW = viewportEl.value?.clientWidth || 520
+  const vpH = viewportEl.value?.clientHeight || 360
+  const popupW = 430
+  const popupH = 230
+
+  const clampedLeft = Math.max(8, Math.min(vpW - popupW - 8, xPx))
+  const finalTop =
+    rawBottomY + popupH > vpH && rawBottomY - LINE_HEIGHT - popupH > 4
+      ? Math.max(4, rawBottomY - LINE_HEIGHT - popupH - 4)
+      : Math.max(24, Math.min(vpH - 60, rawBottomY))
+
+  acPos.value = { top: finalTop, left: clampedLeft }
+  if (!acVisible.value) {
+    acIndex.value = 0
+  }
+  acVisible.value = true
+}
+
+function scrollActiveSuggestionIntoView() {
+  nextTick(() => {
+    const listEl = acListEl.value
+    if (!listEl) return
+    const activeEl = listEl.children[acIndex.value] as HTMLElement | undefined
+    activeEl?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function applySuggestion(item: ResourcePathSuggestion) {
+  const ta = textareaEl.value
+  if (!ta) return
+  const val = props.modelValue || ''
+  const before = val.slice(0, acTokenStart.value)
+  const after = val.slice(acTokenEnd.value)
+  const nextVal = before + item.path + after
+  const nextCursor = before.length + item.path.length
+
+  acVisible.value = false
+  emit('update:modelValue', nextVal)
+  nextTick(() => {
+    if (!textareaEl.value) return
+    textareaEl.value.focus()
+    textareaEl.value.setSelectionRange(nextCursor, nextCursor)
+  })
+}
+
+function syncScroll() {
+  const ta = textareaEl.value
+  if (!ta) return
+  scrollTop.value = ta.scrollTop
+  scrollLeft.value = ta.scrollLeft
+}
+
+function onInput(ev: Event) {
+  const target = ev.target as HTMLTextAreaElement
+  emit('update:modelValue', target.value)
+  syncScroll()
+  evaluateAutocomplete()
+}
+
+function onCursorActivity(ev: KeyboardEvent | MouseEvent) {
+  if (ev instanceof KeyboardEvent) {
+    if (['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(ev.key)) {
+      return
+    }
+  }
+  evaluateAutocomplete()
+}
+
+function onKeyDown(ev: KeyboardEvent) {
+  if (acVisible.value && acItems.value.length > 0) {
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      acIndex.value = (acIndex.value + 1) % acItems.value.length
+      scrollActiveSuggestionIntoView()
+      return
+    }
+    if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      acIndex.value = (acIndex.value - 1 + acItems.value.length) % acItems.value.length
+      scrollActiveSuggestionIntoView()
+      return
+    }
+    if (ev.key === 'Enter' || ev.key === 'Tab') {
+      ev.preventDefault()
+      const chosen = acItems.value[acIndex.value]
+      if (chosen) applySuggestion(chosen)
+      return
+    }
+    if (ev.key === 'Escape') {
+      ev.preventDefault()
+      acVisible.value = false
+      return
+    }
+  }
+
+  // Soft 2-space Tab indentation when autocomplete popup is closed
+  if (ev.key === 'Tab' && !ev.shiftKey) {
+    ev.preventDefault()
+    insertTextAtCursor('  ')
+  }
+}
+
+function onBlur() {
+  acVisible.value = false
+  emit('blur')
+}
+
+function focus() {
+  textareaEl.value?.focus()
+}
+
+function jumpToLine(line: number, column = 1) {
+  const ta = textareaEl.value
+  if (!ta) return
+  const val = props.modelValue || ''
+  const targetLine = Math.max(1, line)
+  let curLine = 1
+  let lineStartIdx = 0
+  for (let i = 0; i < val.length && curLine < targetLine; i++) {
+    if (val.charCodeAt(i) === 10) {
+      curLine++
+      lineStartIdx = i + 1
+    }
+  }
+  let lineEndIdx = val.indexOf('\n', lineStartIdx)
+  if (lineEndIdx === -1) lineEndIdx = val.length
+  const colOffset = Math.max(0, Math.min(lineEndIdx - lineStartIdx, (column || 1) - 1))
+  const targetPos = lineStartIdx + colOffset
+
+  ta.focus()
+  ta.setSelectionRange(targetPos, targetPos)
+  const targetScrollY = Math.max(0, (targetLine - 4) * LINE_HEIGHT)
+  ta.scrollTop = targetScrollY
+  syncScroll()
+}
+
+function insertTextAtCursor(snippet: string) {
+  const ta = textareaEl.value
+  const val = props.modelValue || ''
+  if (!ta) {
+    emit('update:modelValue', val + snippet)
+    return
+  }
+  const start = ta.selectionStart ?? val.length
+  const end = ta.selectionEnd ?? start
+  const nextVal = val.slice(0, start) + snippet + val.slice(end)
+  const nextPos = start + snippet.length
+  emit('update:modelValue', nextVal)
+  nextTick(() => {
+    if (!textareaEl.value) return
+    textareaEl.value.focus()
+    textareaEl.value.setSelectionRange(nextPos, nextPos)
+    evaluateAutocomplete()
+  })
+}
+
+defineExpose({
+  focus,
+  jumpToLine,
+  insertTextAtCursor
+})
+</script>
+
+<style scoped>
+.dsl-editor-root {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #001526;
+  overflow: hidden;
+}
+
+.line-gutter {
+  width: 52px;
+  background: #00101E;
+  border-right: 1px solid #033554;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  overflow: hidden;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.gutter-inner {
+  will-change: transform;
+}
+
+.gutter-row {
+  height: 20px;
+  line-height: 20px;
+  padding: 0 7px 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #4A7899;
+  cursor: pointer;
+}
+
+.gutter-row.has-error {
+  background: rgba(255, 68, 68, 0.18);
+  color: #FF8A8A;
+  font-weight: 700;
+}
+
+.gutter-row.has-warning {
+  background: rgba(255, 174, 0, 0.14);
+  color: #FFD27D;
+  font-weight: 700;
+}
+
+.diag-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.diag-dot.error {
+  background: #FF4D4F;
+  box-shadow: 0 0 6px rgba(255, 77, 79, 0.85);
+}
+
+.diag-dot.warning {
+  background: #FAAD14;
+  box-shadow: 0 0 5px rgba(250, 173, 20, 0.7);
+}
+
+.ln-num {
+  text-align: right;
+}
+
+.code-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.highlight-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.error-lines-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  will-change: transform;
+}
+
+.error-line-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 20px;
+}
+
+.error-line-band.is-error {
+  background: rgba(255, 68, 68, 0.14);
+  border-bottom: 1px wavy rgba(255, 95, 95, 0.55);
+}
+
+.error-line-band.is-warning {
+  background: rgba(255, 174, 0, 0.1);
+}
+
+.highlight-pre,
+.code-input {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  tab-size: 2;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  white-space: pre;
+}
+
+.highlight-pre {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 100%;
+  min-height: 100%;
+  color: #D8EEFF;
+  will-change: transform;
+}
+
+.code-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: transparent;
+  caret-color: #4DCAD2;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow: auto;
+}
+
+.code-input::placeholder {
+  color: #467291;
+}
+
+.code-input::selection {
+  background: rgba(77, 202, 210, 0.28);
+  color: transparent;
+}
+
+.mono-measurer {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+}
+
+/* Syntax Highlighting Palette */
+:deep(.tok-comment) {
+  color: #5C88A6;
+  font-style: italic;
+}
+
+:deep(.tok-str) {
+  color: #F0C674;
+}
+
+:deep(.tok-param) {
+  color: #D896FF;
+  font-weight: 600;
+}
+
+:deep(.tok-path) {
+  color: #4DCAD2;
+}
+
+:deep(.tok-kw-struct) {
+  color: #66B8FF;
+  font-weight: 700;
+}
+
+:deep(.tok-kw-fault) {
+  color: #FF9F43;
+  font-weight: 700;
+}
+
+:deep(.tok-kw-assert) {
+  color: #58D68D;
+  font-weight: 700;
+}
+
+:deep(.tok-kw-action) {
+  color: #8BE9FD;
+  font-weight: 600;
+}
+
+:deep(.tok-lit) {
+  color: #FFA94D;
+}
+
+:deep(.tok-op) {
+  color: #FF79C6;
+  font-weight: 600;
+}
+
+/* Autocomplete Dropdown */
+.ac-popup {
+  position: absolute;
+  width: 430px;
+  max-width: calc(100% - 16px);
+  background: #001F38;
+  border: 1px solid #4DCAD2;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ac-header {
+  padding: 5px 10px;
+  background: #002B4D;
+  border-bottom: 1px solid #044670;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #8CC8EE;
+}
+
+.ac-key-hint {
+  color: #5D94B8;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+.ac-list {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.ac-item {
+  padding: 5px 9px;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  border-bottom: 1px solid rgba(3, 74, 112, 0.45);
+  cursor: pointer;
+}
+
+.ac-item.active {
+  background: #004375;
+}
+
+.ac-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 2px;
+  background: #00172A;
+}
+
+.ac-badge.Command {
+  color: #00DF75;
+  border: 1px solid rgba(0, 204, 102, 0.45);
+}
+
+.ac-badge.Attribute {
+  color: #FFB347;
+  border: 1px solid rgba(255, 165, 0, 0.45);
+}
+
+.ac-badge.DataTable,
+.ac-badge.AppendOnlyDataTable,
+.ac-badge.StatusDataTable,
+.ac-badge.TableQuery {
+  color: #4DCAD2;
+  border: 1px solid rgba(77, 202, 210, 0.45);
+}
+
+.ac-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #E8F6FF;
+  word-break: break-all;
+}
+
+.ac-meta {
+  display: flex;
+  gap: 6px;
+  font-size: 10.5px;
+  color: #74A9CC;
+  margin-top: 1px;
+}
+
+.ac-node {
+  color: #4DCAD2;
+}
+
+/* Gutter Diagnostic Tooltip */
+.gutter-tooltip {
+  position: absolute;
+  max-width: 440px;
+  background: #001A30;
+  border: 1px solid #FF6B6B;
+  border-radius: 5px;
+  padding: 6px 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+  z-index: 50;
+  pointer-events: none;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.gt-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gt-item + .gt-item {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.gt-item.error strong { color: #FF7875; }
+.gt-item.warning strong { color: #FFC53D; }
+.gt-item span {
+  color: #E6F4FF;
+  font-family: var(--font-mono);
+}
+</style>

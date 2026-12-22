@@ -8,12 +8,213 @@ import type {
   FlowGraphSpec,
   ActiveRunState,
   TestRunSummary,
+  ComputedMetricRecord,
   StepLogRecord,
   AssertionResultRecord,
   MetricSeriesMeta,
-  MetricSamplePoint
+  MetricSamplePoint,
+  ResourcePathSuggestion
 } from '@/types/platform'
 import * as api from '@/services/centerApi'
+import { resolveVerdictDisplay } from '@/utils/reportExporter'
+
+const FALLBACK_NODE_NAMES = [
+  '岸基指挥节点',
+  '固定翼无人机',
+  '多旋翼无人机',
+  '1号无人艇',
+  '2号无人艇',
+  '3号无人艇',
+  '中继浮标节点',
+  '仿真环境节点'
+]
+
+const TABLE_RESOURCE_TYPES = new Set([
+  'DataTable',
+  'AppendOnlyDataTable',
+  'StatusDataTable'
+])
+
+function extractSuggestionsFromTree(root: TreeNode | null): ResourcePathSuggestion[] {
+  if (!root) return []
+  const list: ResourcePathSuggestion[] = []
+  const seen = new Set<string>()
+
+  const pushUnique = (item: ResourcePathSuggestion) => {
+    if (!item.path || !item.path.startsWith('/root/') || seen.has(item.path)) return
+    seen.add(item.path)
+    list.push(item)
+  }
+
+  const walk = (node: TreeNode, parentPath: string, inheritedOwner: string) => {
+    const rawName = node.resourceName || node.name || ''
+    const curPath = node.path
+      ? node.path
+      : parentPath
+        ? `${parentPath}/${rawName}`
+        : `/${rawName}`
+
+    let owner = node.platform || inheritedOwner
+    if (!owner && curPath.startsWith('/root/')) {
+      const seg = curPath.slice(6).split('/')[0]
+      if (seg) owner = seg
+    }
+
+    const rtype = node.resourceType
+    if (rtype === 'Attribute') {
+      pushUnique({
+        path: curPath,
+        resourceType: 'Attribute',
+        nodeName: owner,
+        label: rawName,
+        detail: `${node.dataType || 'Attribute'}${node.readOnly !== false ? ' · 只读属性' : ' · 可写属性'}`,
+        readOnly: node.readOnly,
+        dataType: node.dataType
+      })
+    } else if (rtype === 'Command') {
+      pushUnique({
+        path: curPath,
+        resourceType: 'Command',
+        nodeName: owner,
+        label: rawName,
+        detail: node.description || '可执行命令',
+        paramDefs: node.paramDefs,
+        params: node.params
+      })
+    } else if (TABLE_RESOURCE_TYPES.has(rtype)) {
+      const rowsNote = node.rowCount !== undefined ? ` (${node.rowCount} 行)` : ''
+      pushUnique({
+        path: curPath,
+        resourceType: rtype,
+        nodeName: owner,
+        label: rawName,
+        detail: `结构化数据表${rowsNote}`
+      })
+      pushUnique({
+        path: `${curPath}.#rowCount`,
+        resourceType: 'TableQuery',
+        nodeName: owner,
+        label: `${rawName}.#rowCount`,
+        detail: '数据表总行数查询'
+      })
+      if (node.columns) {
+        const cols = Object.keys(node.columns).slice(0, 4)
+        for (const col of cols) {
+          pushUnique({
+            path: `${curPath}[0].${col}`,
+            resourceType: 'TableQuery',
+            nodeName: owner,
+            label: `${rawName}[0].${col}`,
+            detail: `首行字段 (${node.columns[col]})`
+          })
+        }
+      }
+    }
+
+    if (Array.isArray(node.children)) {
+      for (const ch of node.children) {
+        walk(ch, curPath === '/' ? '' : curPath, owner)
+      }
+    }
+  }
+
+  walk(root, '', '')
+  return list
+}
+
+function buildOfflineFallbackSuggestions(nodeNames: string[]): ResourcePathSuggestion[] {
+  const names = nodeNames.length > 0 ? nodeNames : FALLBACK_NODE_NAMES
+  const out: ResourcePathSuggestion[] = []
+  for (const n of names) {
+    out.push(
+      {
+        path: `/root/${n}/主机与进程监控/主机CPU占用率`,
+        resourceType: 'Attribute',
+        nodeName: n,
+        label: '主机CPU占用率',
+        detail: 'Double · 只读属性'
+      },
+      {
+        path: `/root/${n}/故障注入控制/当前激活故障数`,
+        resourceType: 'Attribute',
+        nodeName: n,
+        label: '当前激活故障数',
+        detail: 'Int · 只读属性'
+      },
+      {
+        path: `/root/${n}/故障注入控制/注入网卡延迟与丢包`,
+        resourceType: 'Command',
+        nodeName: n,
+        label: '注入网卡延迟与丢包',
+        detail: '容器业务网卡 tc netem 故障注入'
+      },
+      {
+        path: `/root/${n}/故障注入控制/清除全部故障`,
+        resourceType: 'Command',
+        nodeName: n,
+        label: '清除全部故障',
+        detail: '立即清除节点激活故障'
+      }
+    )
+    if (n === '仿真环境节点') {
+      out.push(
+        {
+          path: `/root/${n}/仿真引擎控制/启动仿真进程`,
+          resourceType: 'Command',
+          nodeName: n,
+          label: '启动仿真进程',
+          detail: '启动战场物理环境仿真'
+        },
+        {
+          path: `/root/${n}/仿真引擎控制/停止仿真进程`,
+          resourceType: 'Command',
+          nodeName: n,
+          label: '停止仿真进程',
+          detail: '停止仿真守护进程'
+        },
+        {
+          path: `/root/${n}/客观真值态势/可疑目标船东向真值m`,
+          resourceType: 'Attribute',
+          nodeName: n,
+          label: '可疑目标船东向真值m',
+          detail: 'Double · 客观真值'
+        },
+        {
+          path: `/root/${n}/客观真值态势/可疑目标船北向真值m`,
+          resourceType: 'Attribute',
+          nodeName: n,
+          label: '可疑目标船北向真值m',
+          detail: 'Double · 客观真值'
+        },
+        {
+          path: `/root/${n}/客观真值态势/真值态势表.#rowCount`,
+          resourceType: 'TableQuery',
+          nodeName: n,
+          label: '真值态势表.#rowCount',
+          detail: '数据表总行数查询'
+        }
+      )
+    } else {
+      out.push(
+        {
+          path: `/root/${n}/CRMS业务状态/业务服务在线`,
+          resourceType: 'Attribute',
+          nodeName: n,
+          label: '业务服务在线',
+          detail: 'Int · 只读属性'
+        },
+        {
+          path: `/root/${n}/CRMS业务状态/执行CRMS语句`,
+          resourceType: 'Command',
+          nodeName: n,
+          label: '执行CRMS语句',
+          detail: '通过桥接程序执行原生 DRMSCLI 语句'
+        }
+      )
+    }
+  }
+  return out
+}
 
 export const useTestPlatformStore = defineStore('testPlatform', () => {
   const centerHost = ref(api.DEFAULT_CENTER_HOST)
@@ -27,6 +228,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const nodes = ref<ManagedNodeStatus[]>([])
   const selectedNodeName = ref<string>('1号无人艇')
   const currentTree = ref<TreeNode | null>(null)
+  const globalTree = ref<TreeNode | null>(null)
   const selectedTreePath = ref<string>('')
   const selectedTreeNode = ref<TreeNode | null>(null)
   const treeLoading = ref(false)
@@ -37,7 +239,9 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const dslText = ref<string>('')
   const flowGraph = ref<FlowGraphSpec>({
     case_name: '未命名测试用例',
+    parameters: [],
     sampling_rules: [],
+    event_watchers: [],
     nodes: [],
     edges: []
   })
@@ -47,10 +251,22 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   // Active Run & Single-step Debug State
   const activeRun = ref<ActiveRunState>({})
 
+  // Live Streaming Curve & Run Telemetry (WebSocket 10089)
+  const reportDataSource = ref<'live' | 'history'>('history')
+  const liveRunId = ref<string>('')
+  const liveSamples = ref<MetricSamplePoint[]>([])
+  const liveMetricSeries = ref<MetricSeriesMeta[]>([])
+  const liveStepLogs = ref<StepLogRecord[]>([])
+  const liveAssertions = ref<AssertionResultRecord[]>([])
+  const liveStepStartTimes = new Map<string, number>()
+  const liveCompletedStepIds = new Set<string>()
+  let liveDetailSyncTimer: ReturnType<typeof setTimeout> | null = null
+
   // Historical Test Reports & Multi-Node Sampling Curves
   const runHistory = ref<TestRunSummary[]>([])
   const selectedReportRunId = ref<string>('')
   const reportRunSummary = ref<TestRunSummary | null>(null)
+  const reportComputedMetrics = ref<ComputedMetricRecord[]>([])
   const reportStepLogs = ref<StepLogRecord[]>([])
   const reportAssertions = ref<AssertionResultRecord[]>([])
   const reportMetricSeries = ref<MetricSeriesMeta[]>([])
@@ -65,13 +281,134 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     nodes.value.find(n => n.name === selectedNodeName.value) || null
   )
 
+  const knownNodeNames = computed(() => {
+    if (nodes.value.length > 0) return nodes.value.map(n => n.name)
+    return FALLBACK_NODE_NAMES
+  })
+
+  const globalResourcePaths = computed<ResourcePathSuggestion[]>(() => {
+    const fromGlobal = extractSuggestionsFromTree(globalTree.value)
+    const fromCurrent = extractSuggestionsFromTree(currentTree.value)
+    if (fromGlobal.length === 0 && fromCurrent.length === 0) {
+      return buildOfflineFallbackSuggestions(knownNodeNames.value)
+    }
+    const merged = new Map<string, ResourcePathSuggestion>()
+    for (const item of fromGlobal) merged.set(item.path, item)
+    for (const item of fromCurrent) {
+      if (!merged.has(item.path)) merged.set(item.path, item)
+    }
+    return Array.from(merged.values())
+  })
+
+  function ensureLiveRunContext(runId?: string, autoSwitchSource = true) {
+    if (!runId) return
+    if (liveRunId.value !== runId) {
+      liveRunId.value = runId
+      liveSamples.value = []
+      liveMetricSeries.value = []
+      liveStepLogs.value = []
+      liveAssertions.value = []
+      liveStepStartTimes.clear()
+      liveCompletedStepIds.clear()
+      if (autoSwitchSource) {
+        reportDataSource.value = 'live'
+      }
+    }
+  }
+
+  function scheduleLiveDetailSync(runId?: string) {
+    if (!runId || !centerOnline.value) return
+    if (liveDetailSyncTimer) return
+    liveDetailSyncTimer = setTimeout(async () => {
+      liveDetailSyncTimer = null
+      if (!runId || liveRunId.value !== runId) return
+      try {
+        const detail = await api.fetchRunDetail(centerHost.value, runId)
+        if (liveRunId.value !== runId) return
+        if (Array.isArray(detail.step_logs) && detail.step_logs.length > 0) {
+          // Merge SQLite authoritative logs while keeping any WS-only event markers not yet flushed
+          const sqlKeys = new Set(detail.step_logs.map((s: StepLogRecord) => `${s.step_id}::${s.action_type}`))
+          const extraEvents = liveStepLogs.value.filter(
+            s => s.action_type === 'event_triggered' && !sqlKeys.has(`${s.step_id}::${s.action_type}`)
+          )
+          liveStepLogs.value = [...detail.step_logs, ...extraEvents]
+        }
+        if (Array.isArray(detail.assertion_results) && detail.assertion_results.length >= liveAssertions.value.length) {
+          liveAssertions.value = detail.assertion_results
+        }
+      } catch {
+        // Ignore transient SQLite read error during active run
+      }
+    }, 650)
+  }
+
+  function recordLiveStepProgress(nextRun: ActiveRunState) {
+    const statuses = nextRun.step_statuses
+    if (!statuses) return
+    const now = Date.now()
+    let newlyCompleted = false
+
+    for (const [stepId, stObj] of Object.entries(statuses)) {
+      if (!stObj) continue
+      if (stObj.status === 'running' && !liveStepStartTimes.has(stepId)) {
+        liveStepStartTimes.set(stepId, stObj.updated_ms || now)
+      } else if ((stObj.status === 'passed' || stObj.status === 'failed') && !liveCompletedStepIds.has(stepId)) {
+        liveCompletedStepIds.add(stepId)
+        newlyCompleted = true
+
+        const fnode = flowGraph.value.nodes.find(n => n.id === stepId)
+        if (fnode && fnode.kind !== 'assertion' && fnode.kind !== 'join' && fnode.kind !== 'stage_header') {
+          const endMs = stObj.updated_ms || now
+          const startMs = liveStepStartTimes.get(stepId) || Math.max(nextRun.start_epoch_ms || endMs, endMs - 20)
+          const spec = fnode.spec || {}
+          let actionType = spec.action || 'command'
+          if (fnode.kind === 'fault' || spec.category === 'fault') actionType = 'fault'
+          else if (fnode.kind === 'condition' || spec.type === 'if_branch') actionType = 'if_branch'
+
+          const exists = liveStepLogs.value.some(l => l.step_id === stepId)
+          if (!exists) {
+            liveStepLogs.value.push({
+              stage: fnode.stage || nextRun.current_stage || '测试执行',
+              step_id: stepId,
+              step_name: fnode.label || stepId,
+              node_name: fnode.node_name || '中心控制端',
+              action_type: actionType,
+              target_path: spec.path || '',
+              ok: stObj.status === 'passed',
+              message: stObj.detail || (stObj.status === 'passed' ? '步骤执行成功' : '步骤执行失败'),
+              start_epoch_ms: startMs,
+              end_epoch_ms: endMs,
+              duration_ms: Math.max(0, endMs - startMs),
+              output_json: spec.args ? JSON.stringify(spec.args) : '{}'
+            })
+          }
+        }
+      }
+    }
+
+    if (newlyCompleted && nextRun.run_id) {
+      scheduleLiveDetailSync(nextRun.run_id)
+    }
+  }
+
   async function refreshClusterStatus() {
     try {
       const st = await api.fetchCenterStatus(centerHost.value)
       centerOnline.value = true
       nodes.value = st.nodes || []
       if (st.active_run && Object.keys(st.active_run).length > 0) {
-        activeRun.value = st.active_run
+        const prevDecisions = activeRun.value.branch_decisions || {}
+        const incoming = st.active_run as ActiveRunState
+        if (incoming.running && incoming.run_id) {
+          ensureLiveRunContext(incoming.run_id, false)
+        }
+        activeRun.value = {
+          ...incoming,
+          branch_decisions:
+            incoming.run_id === activeRun.value.run_id
+              ? { ...prevDecisions, ...(incoming.branch_decisions || {}) }
+              : (incoming.branch_decisions || {})
+        }
       }
       statusBanner.value = `中心控制节点在线 (HTTP 10088) · 受控节点在线 ${onlineNodeCount.value}/${nodes.value.length}`
     } catch (err: any) {
@@ -80,12 +417,28 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  async function loadGlobalTree() {
+    if (!centerOnline.value) return
+    try {
+      globalTree.value = await api.fetchGlobalOrNodeTree(centerHost.value)
+    } catch (err) {
+      console.warn('Load global tree failed:', err)
+    }
+  }
+
   async function loadResourceTree(forceRefresh = false) {
     if (!centerOnline.value) return
     treeLoading.value = true
     try {
-      const target = selectedNodeName.value === 'ALL' ? undefined : selectedNodeName.value
-      currentTree.value = await api.fetchGlobalOrNodeTree(centerHost.value, target, forceRefresh)
+      const isAll = selectedNodeName.value === 'ALL'
+      const target = isAll ? undefined : selectedNodeName.value
+      const treeData = await api.fetchGlobalOrNodeTree(centerHost.value, target, forceRefresh)
+      currentTree.value = treeData
+      if (isAll) {
+        globalTree.value = treeData
+      } else if (!globalTree.value || forceRefresh) {
+        loadGlobalTree().catch(() => {})
+      }
     } catch (err: any) {
       console.warn('Load tree failed:', err)
     } finally {
@@ -122,7 +475,14 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     dslText.value = res.dsl_text || ''
     if (res.compile) {
       diagnostics.value = res.compile.diagnostics || []
-      flowGraph.value = res.compile.flow_graph || { case_name: id, sampling_rules: [], nodes: [], edges: [] }
+      flowGraph.value = res.compile.flow_graph || {
+        case_name: id,
+        parameters: [],
+        sampling_rules: [],
+        event_watchers: [],
+        nodes: [],
+        edges: []
+      }
     }
   }
 
@@ -168,6 +528,16 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  function removeBreakpoint(stepId: string) {
+    if (!breakpoints.value.has(stepId)) return
+    const next = new Set(breakpoints.value)
+    next.delete(stepId)
+    breakpoints.value = next
+    if (activeRun.value.running) {
+      api.sendDebugAction(centerHost.value, 'set_breakpoints', Array.from(next)).catch(() => {})
+    }
+  }
+
   async function launchTestRun(singleStep: boolean) {
     const check = await syncDslToFlow()
     if (!check.ok) {
@@ -180,6 +550,24 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       singleStep,
       Array.from(breakpoints.value)
     )
+    if (res?.run_id) {
+      ensureLiveRunContext(res.run_id, true)
+      activeRun.value = {
+        run_id: res.run_id,
+        case_name: res.case_name || flowGraph.value.case_name,
+        running: true,
+        current_stage: '环境准备',
+        verdict: 'RUNNING',
+        start_epoch_ms: Date.now(),
+        step_statuses: {},
+        branch_decisions: {},
+        stage_statuses: {
+          环境准备: 'running',
+          测试执行: 'pending',
+          环境清理: 'pending'
+        }
+      }
+    }
     statusBanner.value = `已启动测试运行: ${res.run_id} (${singleStep ? '单步调试模式' : '连续执行模式'})`
     await refreshClusterStatus()
     return res
@@ -197,7 +585,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   async function loadRunHistory() {
     try {
       runHistory.value = await api.fetchRunList(centerHost.value, 60)
-      if (runHistory.value.length > 0 && !selectedReportRunId.value) {
+      if (runHistory.value.length > 0 && !selectedReportRunId.value && !activeRun.value.running) {
         await selectReportRun(runHistory.value[0].run_id)
       }
     } catch (err) {
@@ -207,12 +595,21 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
 
   async function selectReportRun(runId: string) {
     selectedReportRunId.value = runId
+    reportDataSource.value = 'history'
     const detail = await api.fetchRunDetail(centerHost.value, runId)
     reportRunSummary.value = detail.run || null
+    reportComputedMetrics.value = Array.isArray(detail.computed_metrics) ? detail.computed_metrics : []
     reportStepLogs.value = detail.step_logs || []
     reportAssertions.value = detail.assertion_results || []
     reportMetricSeries.value = detail.metric_series || []
-    reportSamples.value = await api.fetchRunSamples(centerHost.value, runId, 6000)
+    reportSamples.value = await api.fetchRunSamples(centerHost.value, runId, 20000)
+  }
+
+  function switchToLiveMonitor() {
+    if (activeRun.value.run_id) {
+      ensureLiveRunContext(activeRun.value.run_id, true)
+      reportDataSource.value = 'live'
+    }
   }
 
   function connectWebSocket() {
@@ -226,7 +623,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data)
-          handleWsMessage(msg.event, msg.data)
+          handleWsMessage(msg.event, msg.data, msg.timestamp_ms)
         } catch {
           // ignore malformed frame
         }
@@ -256,33 +653,210 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     wsConnected.value = false
   }
 
-  function handleWsMessage(event: string, data: any) {
+  function handleWsMessage(event: string, data: any, frameTs?: number) {
     if (event === 'node_status' && Array.isArray(data)) {
       nodes.value = data
     } else if (event === 'node_heartbeat' && data?.node_name) {
       const item = nodes.value.find(n => n.name === data.node_name)
       if (item) {
         item.online = true
-        item.last_heartbeat_ms = data.timestamp_ms || Date.now()
+        item.last_heartbeat_ms = data.timestamp_ms || frameTs || Date.now()
         if (data.host_metrics) item.host_metrics = data.host_metrics
       }
     } else if (event === 'run_progress' && data) {
-      activeRun.value = { ...activeRun.value, ...data }
+      if (data.run_id) {
+        ensureLiveRunContext(data.run_id, Boolean(data.running))
+      }
+      const prevDecisions =
+        data.run_id && data.run_id === activeRun.value.run_id
+          ? (activeRun.value.branch_decisions || {})
+          : {}
+      const mergedRun: ActiveRunState = {
+        ...activeRun.value,
+        ...data,
+        branch_decisions: {
+          ...prevDecisions,
+          ...(data.branch_decisions || {})
+        }
+      }
+      activeRun.value = mergedRun
+      recordLiveStepProgress(mergedRun)
+    } else if (event === 'branch_selected' && data?.step_id) {
+      if (data.run_id) {
+        ensureLiveRunContext(data.run_id, true)
+      }
+      const prevDecisions = activeRun.value.branch_decisions || {}
+      const edgeLabel = data.edge_label || (data.condition_met ? '满足' : '不满足')
+      activeRun.value = {
+        ...activeRun.value,
+        branch_decisions: {
+          ...prevDecisions,
+          [data.step_id]: {
+            condition_met: Boolean(data.condition_met),
+            branch: data.branch === 'else' ? 'else' : 'then',
+            edge_label: edgeLabel,
+            detail: data.detail || ''
+          }
+        }
+      }
+      const ts = frameTs || Date.now()
+      const existingIdx = liveStepLogs.value.findIndex(
+        s => s.step_id === data.step_id && s.action_type === 'if_branch'
+      )
+      const branchLog: StepLogRecord = {
+        stage: data.stage || activeRun.value.current_stage || '测试执行',
+        step_id: data.step_id,
+        step_name: `条件分支 ${data.step_id} -> ${edgeLabel}`,
+        node_name: '中心控制端',
+        action_type: 'if_branch',
+        target_path: '',
+        ok: true,
+        message: `[分支命中: ${edgeLabel}] ${data.detail || ''}`,
+        start_epoch_ms: ts,
+        end_epoch_ms: ts,
+        duration_ms: 0,
+        output_json: JSON.stringify(data)
+      }
+      if (existingIdx >= 0) {
+        liveStepLogs.value[existingIdx] = branchLog
+      } else {
+        liveStepLogs.value.push(branchLog)
+      }
+    } else if (event === 'event_triggered' && data) {
+      const rid = data.run_id || activeRun.value.run_id
+      if (rid) ensureLiveRunContext(rid, false)
+      const ts = Number(data.timestamp_ms || frameTs || Date.now())
+      const wid = data.watcher_id || data.step_id || `EVT_${liveStepLogs.value.length + 1}`
+      const msg = data.detail || data.message || data.condition_text || '后台状态监听条件命中'
+      liveStepLogs.value.push({
+        stage: data.stage || activeRun.value.current_stage || '测试执行',
+        step_id: wid,
+        step_name: data.name || `事件触发 (${wid})`,
+        node_name: data.node_name || '事件监听器',
+        action_type: 'event_triggered',
+        target_path: data.path || '',
+        ok: true,
+        message: msg,
+        start_epoch_ms: ts,
+        end_epoch_ms: ts,
+        duration_ms: Number(data.delay_ms || 0),
+        output_json: JSON.stringify(data)
+      })
+      statusBanner.value = `事件触发 [${wid}]: ${msg}`
+      if (rid) scheduleLiveDetailSync(rid)
+    } else if (event === 'assertion_result' && data) {
+      const rid = data.run_id || activeRun.value.run_id
+      if (rid) ensureLiveRunContext(rid, false)
+      liveAssertions.value.push({
+        stage: data.stage || activeRun.value.current_stage || '测试执行',
+        assertion_id: data.assertion_id || data.step_id || 'A',
+        name: data.name || data.assertion_id || '断言',
+        mode: data.mode || 'immediate',
+        expression: data.expression || '',
+        passed: Boolean(data.passed),
+        actual_value: String(data.actual_value ?? ''),
+        expected_value: String(data.expected_value ?? ''),
+        elapsed_ms: Number(data.elapsed_ms ?? 0),
+        detail: data.detail || '',
+        timestamp_ms: Number(data.timestamp_ms || frameTs || Date.now())
+      })
+    } else if (event === 'sample_batch' && data) {
+      const rawBatch = Array.isArray(data.samples) ? data.samples : (Array.isArray(data) ? data : [])
+      if (rawBatch.length === 0) return
+
+      const firstRunId = rawBatch[0]?.run_id || activeRun.value.run_id || liveRunId.value
+      if (firstRunId && (!activeRun.value.run_id || firstRunId === activeRun.value.run_id)) {
+        ensureLiveRunContext(firstRunId, Boolean(activeRun.value.running))
+      }
+
+      const seriesCountDelta = new Map<string, { node_name: string; metric_path: string; add: number }>()
+      const startEpoch = activeRun.value.start_epoch_ms || 0
+      const appended: MetricSamplePoint[] = []
+
+      for (const item of rawBatch) {
+        if (!item || !item.metric_path) continue
+        if (liveRunId.value && item.run_id && item.run_id !== liveRunId.value) continue
+
+        const nodeName = item.node_name || data.node_name || '未知节点'
+        const ts = Number(item.timestamp_ms || frameTs || Date.now())
+        const elapsed =
+          item.elapsed_run_ms !== undefined && item.elapsed_run_ms !== null
+            ? Number(item.elapsed_run_ms)
+            : startEpoch > 0 && ts >= startEpoch
+              ? ts - startEpoch
+              : 0
+        const hasNum =
+          item.numeric_value !== null &&
+          item.numeric_value !== undefined &&
+          Number.isFinite(Number(item.numeric_value))
+
+        appended.push({
+          node_name: nodeName,
+          metric_path: item.metric_path,
+          timestamp_ms: ts,
+          elapsed_run_ms: elapsed,
+          value_text: String(item.value_text ?? (hasNum ? item.numeric_value : '')),
+          numeric_value: hasNum ? Number(item.numeric_value) : null
+        })
+
+        const skey = `${nodeName}::${item.metric_path}`
+        const cur = seriesCountDelta.get(skey)
+        if (cur) cur.add += 1
+        else seriesCountDelta.set(skey, { node_name: nodeName, metric_path: item.metric_path, add: 1 })
+      }
+
+      if (appended.length > 0) {
+        const combined = [...liveSamples.value, ...appended]
+        liveSamples.value = combined.length > 15000 ? combined.slice(combined.length - 15000) : combined
+
+        const nextSeries = [...liveMetricSeries.value]
+        for (const delta of seriesCountDelta.values()) {
+          const found = nextSeries.find(
+            s => s.node_name === delta.node_name && s.metric_path === delta.metric_path
+          )
+          if (found) {
+            found.sample_count += delta.add
+          } else {
+            nextSeries.push({
+              node_name: delta.node_name,
+              metric_path: delta.metric_path,
+              sample_count: delta.add
+            })
+          }
+        }
+        liveMetricSeries.value = nextSeries
+      }
     } else if (event === 'step_paused' || event === 'debug_state') {
       activeRun.value = {
         ...activeRun.value,
         debug: data
       }
     } else if (event === 'run_finished' && data) {
-      activeRun.value = data
-      statusBanner.value = `测试运行结束 [${data.verdict}]: ${data.summary || ''}`
+      const prevDecisions =
+        data.run_id && data.run_id === activeRun.value.run_id
+          ? (activeRun.value.branch_decisions || {})
+          : {}
+      activeRun.value = {
+        ...activeRun.value,
+        ...data,
+        running: false,
+        branch_decisions: {
+          ...prevDecisions,
+          ...(data.branch_decisions || {})
+        }
+      }
+      const vd = resolveVerdictDisplay(data)
+      statusBanner.value = `测试运行结束 [${vd.codeLabel}]: ${data.summary || ''}`
       loadRunHistory()
       if (data.run_id) {
+        // Seamlessly load full SQLite report detail & derived error curves after run finishes
         selectReportRun(data.run_id).catch(() => {})
       }
       loadResourceTree(false)
+      loadGlobalTree()
     } else if (event === 'manual_cmd_result') {
       loadResourceTree(false)
+      loadGlobalTree()
     }
   }
 
@@ -290,6 +864,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     await refreshClusterStatus()
     connectWebSocket()
     await Promise.all([
+      loadGlobalTree(),
       loadResourceTree(false),
       loadTestcaseList(),
       loadRunHistory()
@@ -301,7 +876,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     pollTimer = setInterval(async () => {
       await refreshClusterStatus()
       if (!activeRun.value.running) {
-        await loadResourceTree(false)
+        await Promise.all([loadResourceTree(false), loadGlobalTree()])
       }
     }, 5000)
   }
@@ -310,6 +885,10 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     if (pollTimer) {
       clearInterval(pollTimer)
       pollTimer = null
+    }
+    if (liveDetailSyncTimer) {
+      clearTimeout(liveDetailSyncTimer)
+      liveDetailSyncTimer = null
     }
     disconnectWebSocket()
   }
@@ -329,10 +908,13 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     showRightTree,
     statusBanner,
     nodes,
+    knownNodeNames,
     onlineNodeCount,
     selectedNodeName,
     selectedManagedNode,
     currentTree,
+    globalTree,
+    globalResourcePaths,
     selectedTreePath,
     selectedTreeNode,
     treeLoading,
@@ -343,9 +925,16 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     diagnostics,
     breakpoints,
     activeRun,
+    reportDataSource,
+    liveRunId,
+    liveSamples,
+    liveMetricSeries,
+    liveStepLogs,
+    liveAssertions,
     runHistory,
     selectedReportRunId,
     reportRunSummary,
+    reportComputedMetrics,
     reportStepLogs,
     reportAssertions,
     reportMetricSeries,
@@ -353,6 +942,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     initializePlatform,
     disposePlatform,
     refreshClusterStatus,
+    loadGlobalTree,
     loadResourceTree,
     selectNode,
     selectResourceItem,
@@ -361,11 +951,13 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     syncFlowToDsl,
     saveCurrentTestcase,
     toggleBreakpoint,
+    removeBreakpoint,
     launchTestRun,
     cancelCurrentRun,
     controlDebug,
     loadRunHistory,
     selectReportRun,
+    switchToLiveMonitor,
     appendDslSnippet
   }
 })
