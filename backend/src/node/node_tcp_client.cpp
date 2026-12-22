@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstring>
 #include "common/logger.hpp"
+#include "common/time_utils.hpp"
 #include "protocol/mgmt_protocol.hpp"
 
 namespace thesis {
@@ -77,6 +78,10 @@ void NodeTcpClient::connectionLoop() {
         int nodelay = 1;
         ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
         sock_fd_ = fd;
+        {
+            std::lock_guard<std::mutex> lk(sync_mtx_);
+            has_last_sync_ = false;
+        }
         connected_.store(true);
 
         nlohmann::json host_metrics = pre_heartbeat_hook_ ? pre_heartbeat_hook_() : nlohmann::json::object();
@@ -86,7 +91,8 @@ void NodeTcpClient::connectionLoop() {
             {"role", node_config_.value("role", "")},
             {"ip", node_config_.value("ip", "127.0.0.1")},
             {"host_metrics", host_metrics},
-            {"tree", tree_.toFrontendJson("/root")}
+            {"tree", tree_.toFrontendJson("/root")},
+            {"t1_ms", nowEpochMs()}
         };
         sendUplink(proto::MSG_REGISTER_NODE, reg_payload);
         LOG_INFO("NodeTcpClient:" + node_name_,
@@ -94,6 +100,7 @@ void NodeTcpClient::connectionLoop() {
 
         nlohmann::json msg;
         while (running_.load() && proto::recvFrame(sock_fd_, msg)) {
+            const int64_t recv_epoch_ms = nowEpochMs();
             const std::string type = msg.value("type", "");
             const std::string req_id = msg.value("req_id", "");
             const nlohmann::json payload = msg.value("payload", nlohmann::json::object());
@@ -103,6 +110,29 @@ void NodeTcpClient::connectionLoop() {
                 continue;
             }
             if (type == proto::MSG_REGISTER_ACK) {
+                if (payload.contains("t1_ms") && payload.contains("t2_ms") && payload.contains("t3_ms")) {
+                    nlohmann::json init_hb = {
+                        {"last_sync", {
+                            {"t1_ms", payload.value("t1_ms", int64_t{0})},
+                            {"t2_ms", payload.value("t2_ms", int64_t{0})},
+                            {"t3_ms", payload.value("t3_ms", int64_t{0})},
+                            {"t4_ms", recv_epoch_ms}
+                        }},
+                        {"t1_ms", nowEpochMs()}
+                    };
+                    sendUplink(proto::MSG_HEARTBEAT, init_hb);
+                }
+                continue;
+            }
+            if (type == proto::MSG_HEARTBEAT_ACK) {
+                if (payload.contains("t1_ms") && payload.contains("t2_ms") && payload.contains("t3_ms")) {
+                    std::lock_guard<std::mutex> lk(sync_mtx_);
+                    last_t1_ms_ = payload.value("t1_ms", int64_t{0});
+                    last_t2_ms_ = payload.value("t2_ms", int64_t{0});
+                    last_t3_ms_ = payload.value("t3_ms", int64_t{0});
+                    last_t4_ms_ = recv_epoch_ms;
+                    has_last_sync_ = true;
+                }
                 continue;
             }
             if (downlink_handler_) {
@@ -137,6 +167,19 @@ void NodeTcpClient::heartbeatLoop() {
             {"host_metrics", host_metrics},
             {"tree", tree_.toFrontendJson("/root")}
         };
+        {
+            std::lock_guard<std::mutex> lk(sync_mtx_);
+            if (has_last_sync_) {
+                hb_payload["last_sync"] = {
+                    {"t1_ms", last_t1_ms_},
+                    {"t2_ms", last_t2_ms_},
+                    {"t3_ms", last_t3_ms_},
+                    {"t4_ms", last_t4_ms_}
+                };
+                has_last_sync_ = false;
+            }
+        }
+        hb_payload["t1_ms"] = nowEpochMs();
         sendUplink(proto::MSG_HEARTBEAT, hb_payload);
     }
 }

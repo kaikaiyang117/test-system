@@ -20,6 +20,28 @@ bool SqliteStore::execSqlLocked(const std::string& sql) {
     return true;
 }
 
+void SqliteStore::ensureColumnExistsLocked(const std::string& table_name,
+                                           const std::string& column_name,
+                                           const std::string& column_def) {
+    if (!db_) return;
+    std::string pragma_sql = "PRAGMA table_info(" + table_name + ");";
+    sqlite3_stmt* stmt = nullptr;
+    bool found = false;
+    if (sqlite3_prepare_v2(db_, pragma_sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            const unsigned char* p = sqlite3_column_text(stmt, 1);
+            if (p && column_name == reinterpret_cast<const char*>(p)) {
+                found = true;
+                break;
+            }
+        }
+        sqlite3_finalize(stmt);
+    }
+    if (!found) {
+        execSqlLocked("ALTER TABLE " + table_name + " ADD COLUMN " + column_name + " " + column_def + ";");
+    }
+}
+
 bool SqliteStore::open(const std::string& db_path) {
     std::lock_guard<std::mutex> lk(mtx_);
     if (db_) return true;
@@ -39,6 +61,8 @@ bool SqliteStore::open(const std::string& db_path) {
             case_name TEXT NOT NULL,
             script_source TEXT NOT NULL,
             verdict TEXT NOT NULL,
+            verdict_category TEXT DEFAULT 'SUT_VERDICT',
+            verdict_code TEXT DEFAULT 'PASS_ON_TIME',
             summary TEXT NOT NULL,
             start_epoch_ms INTEGER NOT NULL,
             end_epoch_ms INTEGER DEFAULT 0,
@@ -76,6 +100,8 @@ bool SqliteStore::open(const std::string& db_path) {
             mode TEXT NOT NULL,
             expression TEXT NOT NULL,
             passed INTEGER NOT NULL,
+            late_recovered INTEGER DEFAULT 0,
+            outcome TEXT DEFAULT '',
             actual_value TEXT NOT NULL,
             expected_value TEXT NOT NULL,
             elapsed_ms REAL NOT NULL,
@@ -99,6 +125,13 @@ bool SqliteStore::open(const std::string& db_path) {
     )SQL";
 
     if (!execSqlLocked(schema_sql)) return false;
+
+    // Idempotent schema migration for existing SQLite databases
+    ensureColumnExistsLocked("test_runs", "verdict_category", "TEXT DEFAULT 'SUT_VERDICT'");
+    ensureColumnExistsLocked("test_runs", "verdict_code", "TEXT DEFAULT 'PASS_ON_TIME'");
+    ensureColumnExistsLocked("assertion_results", "late_recovered", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "outcome", "TEXT DEFAULT ''");
+
     LOG_INFO("SqliteStore", "SQLite 测试记录数据库已就绪: " + db_path);
     return true;
 }
@@ -118,8 +151,8 @@ void SqliteStore::createRun(const std::string& run_id,
     std::lock_guard<std::mutex> lk(mtx_);
     if (!db_) return;
     const char* sql = "INSERT OR REPLACE INTO test_runs "
-                      "(run_id, case_name, script_source, verdict, summary, start_epoch_ms) "
-                      "VALUES (?, ?, ?, 'RUNNING', '测试正在执行', ?);";
+                      "(run_id, case_name, script_source, verdict, verdict_category, verdict_code, summary, start_epoch_ms) "
+                      "VALUES (?, ?, ?, 'RUNNING', 'SUT_VERDICT', 'RUNNING', '测试正在执行', ?);";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
         sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
@@ -139,23 +172,27 @@ void SqliteStore::finishRun(const std::string& run_id,
                             int total_steps,
                             int passed_steps,
                             int total_assertions,
-                            int passed_assertions) {
+                            int passed_assertions,
+                            const std::string& verdict_category,
+                            const std::string& verdict_code) {
     std::lock_guard<std::mutex> lk(mtx_);
     if (!db_) return;
-    const char* sql = "UPDATE test_runs SET verdict=?, summary=?, end_epoch_ms=?, duration_ms=?, "
-                      "total_steps=?, passed_steps=?, total_assertions=?, passed_assertions=? "
-                      "WHERE run_id=?;";
+    const char* sql = "UPDATE test_runs SET verdict=?, verdict_category=?, verdict_code=?, summary=?, "
+                      "end_epoch_ms=?, duration_ms=?, total_steps=?, passed_steps=?, "
+                      "total_assertions=?, passed_assertions=? WHERE run_id=?;";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
         sqlite3_bind_text(stmt, 1, verdict.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 2, summary.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(stmt, 3, end_epoch_ms);
-        sqlite3_bind_double(stmt, 4, duration_ms);
-        sqlite3_bind_int(stmt, 5, total_steps);
-        sqlite3_bind_int(stmt, 6, passed_steps);
-        sqlite3_bind_int(stmt, 7, total_assertions);
-        sqlite3_bind_int(stmt, 8, passed_assertions);
-        sqlite3_bind_text(stmt, 9, run_id.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 2, verdict_category.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 3, verdict_code.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 4, summary.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 5, end_epoch_ms);
+        sqlite3_bind_double(stmt, 6, duration_ms);
+        sqlite3_bind_int(stmt, 7, total_steps);
+        sqlite3_bind_int(stmt, 8, passed_steps);
+        sqlite3_bind_int(stmt, 9, total_assertions);
+        sqlite3_bind_int(stmt, 10, passed_assertions);
+        sqlite3_bind_text(stmt, 11, run_id.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_step(stmt);
         sqlite3_finalize(stmt);
     }
@@ -206,9 +243,9 @@ void SqliteStore::insertAssertionResult(const nlohmann::json& a) {
     std::lock_guard<std::mutex> lk(mtx_);
     if (!db_) return;
     const char* sql = "INSERT INTO assertion_results "
-                      "(run_id, stage, assertion_id, name, mode, expression, passed, "
+                      "(run_id, stage, assertion_id, name, mode, expression, passed, late_recovered, outcome, "
                       " actual_value, expected_value, elapsed_ms, detail, timestamp_ms) "
-                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
         std::string run_id = a.value("run_id", "");
@@ -217,7 +254,10 @@ void SqliteStore::insertAssertionResult(const nlohmann::json& a) {
         std::string name = a.value("name", aid);
         std::string mode = a.value("mode", "immediate");
         std::string expr = a.value("expression", "");
-        int passed = a.value("passed", false) ? 1 : 0;
+        bool is_passed = a.value("passed", false);
+        int passed = is_passed ? 1 : 0;
+        int late_rec = a.value("late_recovered", false) ? 1 : 0;
+        std::string outcome = a.value("outcome", is_passed ? "PASS_ON_TIME" : "FAIL_FUNCTIONAL");
         std::string actual = a.value("actual_value", "");
         std::string expected = a.value("expected_value", "");
         double elapsed = a.value("elapsed_ms", 0.0);
@@ -231,11 +271,13 @@ void SqliteStore::insertAssertionResult(const nlohmann::json& a) {
         sqlite3_bind_text(stmt, 5, mode.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 6, expr.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_int(stmt, 7, passed);
-        sqlite3_bind_text(stmt, 8, actual.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 9, expected.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_double(stmt, 10, elapsed);
-        sqlite3_bind_text(stmt, 11, detail.c_str(), -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(stmt, 12, ts);
+        sqlite3_bind_int(stmt, 8, late_rec);
+        sqlite3_bind_text(stmt, 9, outcome.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 10, actual.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 11, expected.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_double(stmt, 12, elapsed);
+        sqlite3_bind_text(stmt, 13, detail.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 14, ts);
         sqlite3_step(stmt);
         sqlite3_finalize(stmt);
     }
@@ -287,8 +329,9 @@ nlohmann::json SqliteStore::listRuns(int limit) {
     nlohmann::json arr = nlohmann::json::array();
     if (!db_) return arr;
 
-    const char* sql = "SELECT run_id, case_name, verdict, summary, start_epoch_ms, end_epoch_ms, "
-                      "duration_ms, total_steps, passed_steps, total_assertions, passed_assertions "
+    const char* sql = "SELECT run_id, case_name, verdict, verdict_category, verdict_code, summary, "
+                      "start_epoch_ms, end_epoch_ms, duration_ms, total_steps, passed_steps, "
+                      "total_assertions, passed_assertions "
                       "FROM test_runs ORDER BY start_epoch_ms DESC LIMIT ?;";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
@@ -302,14 +345,16 @@ nlohmann::json SqliteStore::listRuns(int limit) {
                 {"run_id", colStr(0)},
                 {"case_name", colStr(1)},
                 {"verdict", colStr(2)},
-                {"summary", colStr(3)},
-                {"start_epoch_ms", sqlite3_column_int64(stmt, 4)},
-                {"end_epoch_ms", sqlite3_column_int64(stmt, 5)},
-                {"duration_ms", sqlite3_column_double(stmt, 6)},
-                {"total_steps", sqlite3_column_int(stmt, 7)},
-                {"passed_steps", sqlite3_column_int(stmt, 8)},
-                {"total_assertions", sqlite3_column_int(stmt, 9)},
-                {"passed_assertions", sqlite3_column_int(stmt, 10)}
+                {"verdict_category", colStr(3)},
+                {"verdict_code", colStr(4)},
+                {"summary", colStr(5)},
+                {"start_epoch_ms", sqlite3_column_int64(stmt, 6)},
+                {"end_epoch_ms", sqlite3_column_int64(stmt, 7)},
+                {"duration_ms", sqlite3_column_double(stmt, 8)},
+                {"total_steps", sqlite3_column_int(stmt, 9)},
+                {"passed_steps", sqlite3_column_int(stmt, 10)},
+                {"total_assertions", sqlite3_column_int(stmt, 11)},
+                {"passed_assertions", sqlite3_column_int(stmt, 12)}
             });
         }
         sqlite3_finalize(stmt);
@@ -328,8 +373,8 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
     };
 
     {
-        const char* sql = "SELECT run_id, case_name, script_source, verdict, summary, "
-                          "start_epoch_ms, end_epoch_ms, duration_ms, total_steps, passed_steps, "
+        const char* sql = "SELECT run_id, case_name, script_source, verdict, verdict_category, verdict_code, "
+                          "summary, start_epoch_ms, end_epoch_ms, duration_ms, total_steps, passed_steps, "
                           "total_assertions, passed_assertions FROM test_runs WHERE run_id=?;";
         sqlite3_stmt* stmt = nullptr;
         if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
@@ -340,14 +385,16 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
                     {"case_name", colStr(stmt, 1)},
                     {"script_source", colStr(stmt, 2)},
                     {"verdict", colStr(stmt, 3)},
-                    {"summary", colStr(stmt, 4)},
-                    {"start_epoch_ms", sqlite3_column_int64(stmt, 5)},
-                    {"end_epoch_ms", sqlite3_column_int64(stmt, 6)},
-                    {"duration_ms", sqlite3_column_double(stmt, 7)},
-                    {"total_steps", sqlite3_column_int(stmt, 8)},
-                    {"passed_steps", sqlite3_column_int(stmt, 9)},
-                    {"total_assertions", sqlite3_column_int(stmt, 10)},
-                    {"passed_assertions", sqlite3_column_int(stmt, 11)}
+                    {"verdict_category", colStr(stmt, 4)},
+                    {"verdict_code", colStr(stmt, 5)},
+                    {"summary", colStr(stmt, 6)},
+                    {"start_epoch_ms", sqlite3_column_int64(stmt, 7)},
+                    {"end_epoch_ms", sqlite3_column_int64(stmt, 8)},
+                    {"duration_ms", sqlite3_column_double(stmt, 9)},
+                    {"total_steps", sqlite3_column_int(stmt, 10)},
+                    {"passed_steps", sqlite3_column_int(stmt, 11)},
+                    {"total_assertions", sqlite3_column_int(stmt, 12)},
+                    {"passed_assertions", sqlite3_column_int(stmt, 13)}
                 };
             }
             sqlite3_finalize(stmt);
@@ -386,25 +433,33 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
 
     nlohmann::json assertions = nlohmann::json::array();
     {
-        const char* sql = "SELECT stage, assertion_id, name, mode, expression, passed, "
+        const char* sql = "SELECT stage, assertion_id, name, mode, expression, passed, late_recovered, outcome, "
                           "actual_value, expected_value, elapsed_ms, detail, timestamp_ms "
                           "FROM assertion_results WHERE run_id=? ORDER BY id ASC;";
         sqlite3_stmt* stmt = nullptr;
         if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
             sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
             while (sqlite3_step(stmt) == SQLITE_ROW) {
+                bool is_passed = sqlite3_column_int(stmt, 5) == 1;
+                bool late_rec = sqlite3_column_int(stmt, 6) == 1;
+                std::string outcome = colStr(stmt, 7);
+                if (outcome.empty()) {
+                    outcome = is_passed ? "PASS_ON_TIME" : (late_rec ? "TIMEOUT_LATE_RECOVERY" : "FAIL_FUNCTIONAL");
+                }
                 assertions.push_back({
                     {"stage", colStr(stmt, 0)},
                     {"assertion_id", colStr(stmt, 1)},
                     {"name", colStr(stmt, 2)},
                     {"mode", colStr(stmt, 3)},
                     {"expression", colStr(stmt, 4)},
-                    {"passed", sqlite3_column_int(stmt, 5) == 1},
-                    {"actual_value", colStr(stmt, 6)},
-                    {"expected_value", colStr(stmt, 7)},
-                    {"elapsed_ms", sqlite3_column_double(stmt, 8)},
-                    {"detail", colStr(stmt, 9)},
-                    {"timestamp_ms", sqlite3_column_int64(stmt, 10)}
+                    {"passed", is_passed},
+                    {"late_recovered", late_rec},
+                    {"outcome", outcome},
+                    {"actual_value", colStr(stmt, 8)},
+                    {"expected_value", colStr(stmt, 9)},
+                    {"elapsed_ms", sqlite3_column_double(stmt, 10)},
+                    {"detail", colStr(stmt, 11)},
+                    {"timestamp_ms", sqlite3_column_int64(stmt, 12)}
                 });
             }
             sqlite3_finalize(stmt);

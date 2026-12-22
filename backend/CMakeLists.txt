@@ -81,6 +81,8 @@ add_executable(test_center
     src/center/step_controller.cpp
     src/center/task_dispatcher.cpp
     src/center/assertion_evaluator.cpp
+    src/center/timeline_controller.cpp
+    src/center/event_watcher.cpp
     src/center/stage_scheduler.cpp
     src/center/http_api_server.cpp
     src/compiler/semantic_checker.cpp

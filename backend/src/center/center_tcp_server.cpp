@@ -75,6 +75,13 @@ void CenterTcpServer::stop() {
         }
         sessions_by_node_.clear();
     }
+    {
+        std::lock_guard<std::mutex> lk(pending_mtx_);
+        for (auto& [_, rpc] : pending_requests_) {
+            rpc.promise.set_value(std::nullopt);
+        }
+        pending_requests_.clear();
+    }
     if (accept_thread_.joinable()) accept_thread_.join();
     if (watchdog_thread_.joinable()) watchdog_thread_.join();
     for (auto& t : client_threads_) {
@@ -109,6 +116,7 @@ void CenterTcpServer::acceptLoop() {
 void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
     nlohmann::json msg;
     while (running_.load() && proto::recvFrame(sess->fd, msg)) {
+        const int64_t t2_ms = nowEpochMs();
         const std::string type = msg.value("type", "");
         const std::string node_name = msg.value("node_name", "");
         const std::string req_id = msg.value("req_id", "");
@@ -127,7 +135,13 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
             global_tree_.onNodeRegistered(node_name, sess->remote_addr, payload);
             LOG_INFO("CenterTcpServer", "受控节点已上线注册: " + node_name + " (" + sess->remote_addr + ")");
 
-            nlohmann::json ack = proto::makeEnvelope(proto::MSG_REGISTER_ACK, "center", {{"ok", true}}, req_id);
+            nlohmann::json ack_payload = {{"ok", true}};
+            if (payload.contains("t1_ms") && payload["t1_ms"].is_number_integer()) {
+                ack_payload["t1_ms"] = payload["t1_ms"].get<int64_t>();
+                ack_payload["t2_ms"] = t2_ms;
+                ack_payload["t3_ms"] = nowEpochMs();
+            }
+            nlohmann::json ack = proto::makeEnvelope(proto::MSG_REGISTER_ACK, "center", ack_payload, req_id);
             proto::sendFrame(sess->fd, ack, sess->write_mtx);
 
             ws_server_.broadcastEvent("node_status", global_tree_.getNodesStatusJson());
@@ -135,10 +149,33 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
         }
 
         if (type == proto::MSG_HEARTBEAT && !node_name.empty()) {
+            if (payload.contains("last_sync") && payload["last_sync"].is_object()) {
+                const auto& ls = payload["last_sync"];
+                global_tree_.updateNodeClockSync(
+                    node_name,
+                    ls.value("t1_ms", int64_t{0}),
+                    ls.value("t2_ms", int64_t{0}),
+                    ls.value("t3_ms", int64_t{0}),
+                    ls.value("t4_ms", int64_t{0}));
+            }
             global_tree_.onNodeHeartbeat(node_name, payload);
+
+            if (payload.contains("t1_ms") && payload["t1_ms"].is_number_integer()) {
+                nlohmann::json hb_ack_payload = {
+                    {"t1_ms", payload["t1_ms"].get<int64_t>()},
+                    {"t2_ms", t2_ms},
+                    {"t3_ms", nowEpochMs()}
+                };
+                nlohmann::json hb_ack = proto::makeEnvelope(
+                    proto::MSG_HEARTBEAT_ACK, "center", hb_ack_payload, req_id);
+                proto::sendFrame(sess->fd, hb_ack, sess->write_mtx);
+            }
+
             ws_server_.broadcastEvent("node_heartbeat", {
                 {"node_name", node_name},
                 {"timestamp_ms", nowEpochMs()},
+                {"clock_offset_ms", global_tree_.getNodeClockOffsetMs(node_name)},
+                {"rtt_ms", global_tree_.getNodeRttMs(node_name)},
                 {"host_metrics", payload.value("host_metrics", nlohmann::json::object())}
             });
             continue;
@@ -156,7 +193,7 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
             std::lock_guard<std::mutex> lk(pending_mtx_);
             auto pit = pending_requests_.find(req_id);
             if (pit != pending_requests_.end()) {
-                pit->second.set_value(payload);
+                pit->second.promise.set_value(payload);
                 pending_requests_.erase(pit);
                 if (type == proto::MSG_STEP_RESULT && on_step_result_) {
                     on_step_result_(node_name, payload);
@@ -182,6 +219,17 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
         }
         if (still_same) {
             global_tree_.onNodeDisconnected(sess->node_name);
+            {
+                std::lock_guard<std::mutex> lk(pending_mtx_);
+                for (auto it = pending_requests_.begin(); it != pending_requests_.end(); ) {
+                    if (it->second.node_name == sess->node_name) {
+                        it->second.promise.set_value(std::nullopt);
+                        it = pending_requests_.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+            }
             LOG_WARN("CenterTcpServer", "受控节点连接已断开: " + sess->node_name);
             ws_server_.broadcastEvent("node_status", global_tree_.getNodesStatusJson());
         }
@@ -221,12 +269,12 @@ std::optional<nlohmann::json> CenterTcpServer::sendRequestAndWait(const std::str
                                                                   const nlohmann::json& payload,
                                                                   int timeout_ms) {
     const std::string req_id = generateUniqueId("rpc");
-    std::future<nlohmann::json> fut;
+    std::future<std::optional<nlohmann::json>> fut;
     {
         std::lock_guard<std::mutex> lk(pending_mtx_);
-        std::promise<nlohmann::json> prom;
+        std::promise<std::optional<nlohmann::json>> prom;
         fut = prom.get_future();
-        pending_requests_.emplace(req_id, std::move(prom));
+        pending_requests_.emplace(req_id, PendingRpc{node_name, std::move(prom)});
     }
 
     if (!sendAsync(node_name, msg_type, payload, req_id)) {

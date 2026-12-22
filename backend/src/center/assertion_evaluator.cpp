@@ -212,14 +212,19 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
     const std::string mode = spec.value("mode", "immediate");
     const std::string path = spec.value("path", "");
     const std::string op = spec.value("op", "==");
-    const int64_t poll_ms = std::max<int64_t>(150, spec.value("poll_ms", 350));
+    const int64_t poll_ms = std::max<int64_t>(80, spec.value("poll_ms", 200));
+    const int64_t ext_obs_ms = std::max<int64_t>(0, spec.value("extended_observe_ms", int64_t{0}));
 
     std::string expr = spec.value("condition_text", "");
     if (expr.empty()) {
         expr = path + " " + op + " " + (spec.contains("expected") ? spec["expected"].dump() : "true");
     }
     if (mode == "within") {
-        expr += " [限时 " + std::to_string(spec.value("within_ms", 5000)) + "ms]";
+        expr += " [限时 " + std::to_string(spec.value("within_ms", 5000)) + "ms";
+        if (ext_obs_ms > 0) {
+            expr += ", 扩展观察 " + std::to_string(ext_obs_ms) + "ms";
+        }
+        expr += "]";
     } else if (mode == "hold") {
         expr += " [保持 " + std::to_string(spec.value("hold_ms", 2000)) + "ms]";
     }
@@ -227,40 +232,93 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
     const int64_t start_steady = nowSteadyUs();
     std::string actual_str, expected_str, detail;
     bool passed = false;
+    bool late_recovered = false;
+    std::string outcome = "FAIL_FUNCTIONAL";
+
+    auto interruptibleSleepMs = [&](int64_t total_ms) {
+        int64_t waited = 0;
+        while (waited < total_ms && !cancel_flag.load()) {
+            const int64_t slice = std::min<int64_t>(25, total_ms - waited);
+            std::this_thread::sleep_for(std::chrono::milliseconds(slice));
+            waited += slice;
+        }
+    };
 
     if (mode == "within") {
-        const int64_t within_ms = spec.value("within_ms", 5000);
-        const int64_t deadline = nowSteadyMs() + within_ms;
+        const int64_t within_ms = std::max<int64_t>(0, spec.value("within_ms", 5000));
+        const int64_t t_base_ms = nowSteadyMs();
+        const int64_t deadline = t_base_ms + within_ms;
         while (!cancel_flag.load()) {
             if (checkOnce(spec, actual_str, expected_str, detail)) {
                 passed = true;
+                outcome = "PASS_ON_TIME";
                 break;
             }
-            if (nowSteadyMs() >= deadline) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms));
+            const int64_t cur_ms = nowSteadyMs();
+            if (cur_ms >= deadline) break;
+            interruptibleSleepMs(std::min<int64_t>(poll_ms, deadline - cur_ms));
         }
+
         if (!passed && !cancel_flag.load()) {
-            detail = "响应超时 (" + std::to_string(within_ms) + "ms 内未满足): " + detail;
+            if (ext_obs_ms > 0) {
+                const int64_t ext_deadline = deadline + ext_obs_ms;
+                std::string last_reason = detail;
+                while (!cancel_flag.load()) {
+                    const int64_t cur_ms = nowSteadyMs();
+                    if (cur_ms >= ext_deadline) break;
+                    interruptibleSleepMs(std::min<int64_t>(poll_ms, ext_deadline - cur_ms));
+                    if (cancel_flag.load()) break;
+                    if (checkOnce(spec, actual_str, expected_str, last_reason)) {
+                        const int64_t rec_ms = std::max<int64_t>(within_ms + 1, nowSteadyMs() - t_base_ms);
+                        late_recovered = true;
+                        outcome = "TIMEOUT_LATE_RECOVERY";
+                        detail = "业务超时后晚恢复 (限时 " + std::to_string(within_ms) +
+                                 "ms 未达标, 在 " + std::to_string(rec_ms) + "ms 处晚恢复)";
+                        break;
+                    }
+                }
+                if (!late_recovered && !cancel_flag.load()) {
+                    outcome = "FAIL_UNRECOVERED";
+                    detail = "彻底未恢复 (限时 " + std::to_string(within_ms) +
+                             "ms + 扩展观察 " + std::to_string(ext_obs_ms) +
+                             "ms 内均未满足): " + last_reason;
+                }
+            } else {
+                outcome = "FAIL_UNRECOVERED";
+                detail = "响应超时 (" + std::to_string(within_ms) + "ms 内未满足): " + detail;
+            }
         }
     } else if (mode == "hold") {
-        const int64_t hold_ms = spec.value("hold_ms", 2000);
+        const int64_t hold_ms = std::max<int64_t>(0, spec.value("hold_ms", 2000));
         const int64_t deadline = nowSteadyMs() + hold_ms;
         passed = true;
         while (!cancel_flag.load()) {
             if (!checkOnce(spec, actual_str, expected_str, detail)) {
                 passed = false;
+                outcome = "FAIL_FUNCTIONAL";
                 detail = "持续稳定检查中断: " + detail;
                 break;
             }
-            if (nowSteadyMs() >= deadline) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(poll_ms));
+            const int64_t cur_ms = nowSteadyMs();
+            if (cur_ms >= deadline) break;
+            interruptibleSleepMs(std::min<int64_t>(poll_ms, deadline - cur_ms));
         }
-        if (cancel_flag.load()) passed = false;
-        if (passed) {
+        if (cancel_flag.load()) {
+            passed = false;
+        } else if (passed) {
+            outcome = "PASS_ON_TIME";
             detail = "在 " + std::to_string(hold_ms) + "ms 窗口内持续保持稳定 (" + actual_str + ")";
         }
     } else {
         passed = checkOnce(spec, actual_str, expected_str, detail);
+        outcome = passed ? "PASS_ON_TIME" : "FAIL_FUNCTIONAL";
+    }
+
+    if (cancel_flag.load()) {
+        passed = false;
+        late_recovered = false;
+        outcome = "CANCELLED";
+        if (detail.empty()) detail = "断言检查期间任务被取消";
     }
 
     double elapsed_ms = static_cast<double>(nowSteadyUs() - start_steady) / 1000.0;
@@ -272,6 +330,8 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
         {"mode", mode},
         {"expression", expr},
         {"passed", passed},
+        {"late_recovered", late_recovered},
+        {"outcome", outcome},
         {"actual_value", actual_str},
         {"expected_value", expected_str},
         {"elapsed_ms", elapsed_ms},

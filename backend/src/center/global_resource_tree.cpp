@@ -1,4 +1,7 @@
 #include "center/global_resource_tree.hpp"
+#include <algorithm>
+#include <cmath>
+#include <numeric>
 #include <sstream>
 #include "common/resource_tree.hpp"
 #include "common/time_utils.hpp"
@@ -42,6 +45,11 @@ void GlobalResourceTree::onNodeRegistered(const std::string& node_name,
     entry.online = true;
     entry.remote_endpoint = remote_endpoint;
     entry.last_heartbeat_ms = nowEpochMs();
+    entry.clock_offset_ms = 0.0;
+    entry.rtt_ms = 0.0;
+    entry.clock_sync_count = 0;
+    entry.recent_offsets_ms.clear();
+    entry.recent_rtts_ms.clear();
     if (payload.contains("tree") && payload["tree"].is_object()) {
         entry.subtree = payload["tree"];
     }
@@ -63,6 +71,64 @@ void GlobalResourceTree::onNodeHeartbeat(const std::string& node_name,
     if (payload.contains("host_metrics") && payload["host_metrics"].is_object()) {
         it->second.host_metrics = payload["host_metrics"];
     }
+}
+
+void GlobalResourceTree::updateNodeClockSync(const std::string& node_name,
+                                             int64_t t1_ms,
+                                             int64_t t2_ms,
+                                             int64_t t3_ms,
+                                             int64_t t4_ms) {
+    if (t1_ms <= 0 || t2_ms <= 0 || t3_ms <= 0 || t4_ms <= 0) return;
+
+    double rtt = static_cast<double>((t4_ms - t1_ms) - (t3_ms - t2_ms));
+    if (rtt < 0.0) rtt = 0.0;
+
+    // 4-timestamp NTP formula:
+    //   theta_center_minus_node = ((t2 - t1) + (t3 - t4)) / 2
+    //   theta_node_minus_center = -theta_center_minus_node = ((t1 - t2) + (t4 - t3)) / 2
+    // Storing Node-relative-to-Center clock offset so Center timestamp = Node timestamp - clock_offset_ms.
+    const double ntp_theta =
+        (static_cast<double>(t2_ms - t1_ms) + static_cast<double>(t3_ms - t4_ms)) / 2.0;
+    const double node_offset_ms = -ntp_theta;
+
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end()) return;
+    auto& entry = it->second;
+
+    constexpr std::size_t kSlidingWindow = 5;
+    entry.recent_offsets_ms.push_back(node_offset_ms);
+    if (entry.recent_offsets_ms.size() > kSlidingWindow) {
+        entry.recent_offsets_ms.pop_front();
+    }
+    entry.recent_rtts_ms.push_back(rtt);
+    if (entry.recent_rtts_ms.size() > kSlidingWindow) {
+        entry.recent_rtts_ms.pop_front();
+    }
+
+    double sum_off = std::accumulate(entry.recent_offsets_ms.begin(), entry.recent_offsets_ms.end(), 0.0);
+    double sum_rtt = std::accumulate(entry.recent_rtts_ms.begin(), entry.recent_rtts_ms.end(), 0.0);
+    double mean_off = sum_off / static_cast<double>(entry.recent_offsets_ms.size());
+    double mean_rtt = sum_rtt / static_cast<double>(entry.recent_rtts_ms.size());
+
+    entry.clock_offset_ms = std::round(mean_off * 100.0) / 100.0;
+    if (std::fabs(entry.clock_offset_ms) < 1e-9) entry.clock_offset_ms = 0.0;
+    entry.rtt_ms = std::round(mean_rtt * 100.0) / 100.0;
+    ++entry.clock_sync_count;
+}
+
+double GlobalResourceTree::getNodeClockOffsetMs(const std::string& node_name) const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end()) return 0.0;
+    return it->second.clock_offset_ms;
+}
+
+double GlobalResourceTree::getNodeRttMs(const std::string& node_name) const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end()) return 0.0;
+    return it->second.rtt_ms;
 }
 
 void GlobalResourceTree::onNodeDisconnected(const std::string& node_name) {
@@ -107,6 +173,9 @@ nlohmann::json GlobalResourceTree::getNodesStatusJson() const {
             {"role", e.role},
             {"online", e.online},
             {"last_heartbeat_ms", e.last_heartbeat_ms},
+            {"clock_offset_ms", e.clock_offset_ms},
+            {"rtt_ms", e.rtt_ms},
+            {"clock_sync_count", e.clock_sync_count},
             {"remote_endpoint", e.remote_endpoint},
             {"host_metrics", e.host_metrics},
             {"config", e.config}

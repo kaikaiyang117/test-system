@@ -1,5 +1,6 @@
 #include "center/stage_scheduler.hpp"
 #include <future>
+#include <set>
 #include <unordered_map>
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
@@ -17,7 +18,35 @@ StageScheduler::StageScheduler(TaskDispatcher& dispatcher,
       assertion_eval_(assertion_eval),
       sample_agg_(sample_agg),
       store_(store),
-      ws_server_(ws_server) {}
+      ws_server_(ws_server),
+      event_watcher_(dispatcher, assertion_eval, store, ws_server, 200) {
+    event_watcher_.setStepStateCallback([this](const std::string& sid,
+                                               const std::string& status,
+                                               const std::string& detail) {
+        updateStepState(sid, status, detail);
+    });
+    event_watcher_.setTriggerRecordedCallback([this](const std::string& wid, int64_t steady_ms) {
+        timeline_.recordStepCompleted(wid, steady_ms);
+    });
+    event_watcher_.setStepResultCallback([this](const nlohmann::json& step_spec,
+                                                const nlohmann::json& step_res) {
+        std::string stg = step_res.value("stage", "");
+        if (stg.empty()) {
+            std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+            stg = active_stage_for_watcher_;
+        }
+        recordStepOutcome(stg, step_spec, step_res);
+    });
+    event_watcher_.setAssertionResultCallback([this](const nlohmann::json& assert_spec,
+                                                     const nlohmann::json& assert_res) {
+        std::string stg = assert_res.value("stage", "");
+        if (stg.empty()) {
+            std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+            stg = active_stage_for_watcher_;
+        }
+        recordAssertionOutcome(stg, assert_spec, assert_res);
+    });
+}
 
 StageScheduler::~StageScheduler() {
     cancelActiveRun();
@@ -36,6 +65,13 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
     const std::string run_id = generateUniqueId("run");
     const std::string case_name = spec.value("case_name", "未命名测试用例");
     cancel_flag_.store(false);
+    timeline_conflict_.store(false);
+    timeline_.resetForNewRun();
+    {
+        std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+        run_ctx_ = RunExecutionContext{};
+        active_stage_for_watcher_.clear();
+    }
     running_.store(true);
     step_ctrl_.resetForNewRun(single_step_mode, breakpoints);
 
@@ -48,6 +84,8 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
             {"current_stage", "环境准备"},
             {"current_step_id", ""},
             {"verdict", "RUNNING"},
+            {"verdict_category", "SUT_VERDICT"},
+            {"verdict_code", "RUNNING"},
             {"start_epoch_ms", nowEpochMs()},
             {"step_statuses", nlohmann::json::object()},
             {"branch_decisions", nlohmann::json::object()},
@@ -95,22 +133,198 @@ void StageScheduler::updateStepState(const std::string& step_id,
     ws_server_.broadcastEvent("run_progress", push);
 }
 
+void StageScheduler::setFailureMessageIfEmpty(const std::string& msg, bool overwrite) {
+    if (msg.empty()) return;
+    std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+    if (overwrite || run_ctx_.failure_msg.empty()) {
+        run_ctx_.failure_msg = msg;
+    }
+}
+
+bool StageScheduler::isStepNodeOffline(const std::string& node_name,
+                                       const nlohmann::json& step_res) const {
+    if (step_res.value("ok", false)) return false;
+    const std::string msg = step_res.value("message", "");
+    if (msg.find("受控节点离线") != std::string::npos) {
+        return true;
+    }
+    if (!node_name.empty() &&
+        assertion_eval_.globalTree().hasNodeConfigured(node_name) &&
+        !assertion_eval_.globalTree().isNodeOnline(node_name)) {
+        return true;
+    }
+    return false;
+}
+
+bool StageScheduler::isAssertionNodeOffline(const nlohmann::json& assert_spec,
+                                            const nlohmann::json& assert_res) const {
+    if (assert_res.value("passed", false)) return false;
+    std::set<std::string> refs;
+    AssertionEvaluator::collectReferencedNodes(assert_spec, refs);
+    for (const auto& nn : refs) {
+        if (!nn.empty() &&
+            assertion_eval_.globalTree().hasNodeConfigured(nn) &&
+            !assertion_eval_.globalTree().isNodeOnline(nn)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void StageScheduler::recordStepOutcome(const std::string& stage_name,
+                                       const nlohmann::json& step_spec,
+                                       const nlohmann::json& step_res) {
+    const bool ok = step_res.value("ok", false);
+    const std::string sid = step_spec.value("step_id", step_res.value("step_id", ""));
+    const std::string node_name = step_spec.value("node_name", step_res.value("node_name", ""));
+
+    if (ok && !sid.empty()) {
+        timeline_.recordStepCompleted(sid);
+    }
+
+    const bool offline = !ok && isStepNodeOffline(node_name, step_res);
+    std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+    ++run_ctx_.total_steps;
+    if (ok) {
+        ++run_ctx_.passed_steps;
+        return;
+    }
+
+    if (stage_name == "环境准备") {
+        ++run_ctx_.setup_failures;
+    } else if (stage_name == "测试执行") {
+        if (offline) {
+            run_ctx_.exec_node_offline = true;
+        } else {
+            run_ctx_.exec_hard_step_failed = true;
+        }
+    }
+    if (stage_name != "环境清理" && run_ctx_.failure_msg.empty()) {
+        run_ctx_.failure_msg = step_res.value("message", "步骤执行失败");
+    }
+}
+
+void StageScheduler::recordAssertionOutcome(const std::string& stage_name,
+                                            const nlohmann::json& assert_spec,
+                                            const nlohmann::json& assert_res) {
+    const bool ok = assert_res.value("passed", false);
+    const bool late_rec = assert_res.value("late_recovered", false);
+    const std::string sid = assert_spec.value("step_id", assert_res.value("assertion_id", ""));
+
+    if (ok && !sid.empty()) {
+        timeline_.recordStepCompleted(sid);
+    }
+
+    const bool offline = !ok && isAssertionNodeOffline(assert_spec, assert_res);
+    std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+    ++run_ctx_.total_assertions;
+    if (ok) {
+        ++run_ctx_.passed_assertions;
+        return;
+    }
+
+    if (stage_name == "环境准备") {
+        ++run_ctx_.setup_failures;
+    } else if (stage_name == "测试执行") {
+        if (offline) {
+            run_ctx_.exec_node_offline = true;
+        }
+        ++run_ctx_.exec_failed_assertions;
+        if (late_rec) {
+            ++run_ctx_.exec_late_recovered_assertions;
+        }
+    }
+    if (stage_name != "环境清理" && run_ctx_.failure_msg.empty()) {
+        run_ctx_.failure_msg = assert_res.value("detail", "断言未通过");
+    }
+}
+
+bool StageScheduler::checkAndRecordTimelineWindow(const std::string& run_id,
+                                                  const std::string& stage_name,
+                                                  const nlohmann::json& item,
+                                                  bool& should_skip_optional) {
+    should_skip_optional = false;
+    if (!item.is_object() || !item.contains("time_window") || !item["time_window"].is_object()) {
+        return true;
+    }
+
+    const std::string sid = item.value("step_id", "S");
+    const std::string sname = item.value("name", sid);
+    updateStepState(sid, "running", "检查相对时间窗口约束");
+
+    const int64_t t0_epoch = nowEpochMs();
+    auto tw_res = timeline_.awaitAndValidateWindow(item, cancel_flag_);
+    if (tw_res.status == TimelineStatus::OK) {
+        return true;
+    }
+
+    if (tw_res.status == TimelineStatus::CANCELLED) {
+        setFailureMessageIfEmpty(tw_res.message);
+        updateStepState(sid, "failed", tw_res.message);
+        return false;
+    }
+
+    // TimelineStatus::MISSING_DEPENDENCY or TimelineStatus::EXCEEDED_UPPER
+    store_.insertStepLog({
+        {"run_id", run_id},
+        {"stage", stage_name},
+        {"step_id", sid},
+        {"name", sname},
+        {"node_name", item.value("node_name", "中心控制端")},
+        {"action", "timeline_violation"},
+        {"path", item.value("path", "")},
+        {"ok", false},
+        {"message", tw_res.message},
+        {"start_epoch_ms", t0_epoch},
+        {"end_epoch_ms", nowEpochMs()},
+        {"duration_ms", static_cast<double>(tw_res.waited_ms)},
+        {"output", {
+            {"anchor_elapsed_ms", tw_res.anchor_elapsed_ms},
+            {"at_least_ms", tw_res.at_least_ms},
+            {"at_most_ms", tw_res.at_most_ms},
+            {"after_step_id", tw_res.after_step_id}
+        }}
+    });
+    updateStepState(sid, "failed", tw_res.message);
+
+    const bool is_optional = item.value("optional", false);
+    {
+        std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+        ++run_ctx_.total_steps;
+        if (!is_optional) {
+            run_ctx_.timeline_conflict = true;
+            run_ctx_.failure_msg = tw_res.message;
+        }
+    }
+
+    if (is_optional) {
+        should_skip_optional = true;
+        LOG_WARN("StageScheduler", "可选步骤 [" + sid + "] 时序超界已跳过: " + tw_res.message);
+        return true;
+    }
+
+    timeline_conflict_.store(true);
+    LOG_WARN("StageScheduler",
+             "必选步骤 [" + sid + "] 触发时序冲突终止，停止当前阶段后续写操作并转入环境清理: " +
+             tw_res.message);
+    return false;
+}
+
 bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                                            const std::string& stage_name,
                                            const nlohmann::json& items,
-                                           bool is_teardown,
-                                           int& total_steps,
-                                           int& passed_steps,
-                                           int& total_assertions,
-                                           int& passed_assertions,
-                                           std::string& first_failure_msg) {
+                                           bool is_teardown) {
     bool block_ok = true;
     if (!items.is_array()) return true;
 
     for (const auto& item : items) {
         if (!is_teardown && cancel_flag_.load()) {
             block_ok = false;
-            if (first_failure_msg.empty()) first_failure_msg = "用户主动取消测试执行";
+            setFailureMessageIfEmpty("用户主动取消测试执行");
+            break;
+        }
+        if (!is_teardown && timeline_conflict_.load()) {
+            block_ok = false;
             break;
         }
 
@@ -121,8 +335,17 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
         if (!is_teardown) {
             if (!step_ctrl_.gateBeforeStep(run_id, stage_name, sid, sname)) {
                 block_ok = false;
-                if (first_failure_msg.empty()) first_failure_msg = "断点等待期间任务被取消";
+                setFailureMessageIfEmpty("断点等待期间任务被取消");
                 break;
+            }
+
+            bool skip_opt = false;
+            if (!checkAndRecordTimelineWindow(run_id, stage_name, item, skip_opt)) {
+                block_ok = false;
+                break;
+            }
+            if (skip_opt) {
+                continue;
             }
         }
 
@@ -179,16 +402,16 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                 ? item.value("then_items", nlohmann::json::array())
                 : item.value("else_items", nlohmann::json::array());
 
-            bool sub_ok = executeItemsRecursive(
-                run_id, stage_name, chosen_items, is_teardown,
-                total_steps, passed_steps, total_assertions, passed_assertions, first_failure_msg);
+            bool sub_ok = executeItemsRecursive(run_id, stage_name, chosen_items, is_teardown);
 
             updateStepState("JOIN_" + sid, sub_ok ? "passed" : "failed",
                             "分支汇合 (" + edge_label + ")");
 
-            if (!sub_ok) {
+            if (sub_ok) {
+                timeline_.recordStepCompleted(sid);
+            } else {
                 block_ok = false;
-                if (stage_name == "环境准备") break;
+                if (stage_name == "环境准备" || (!is_teardown && timeline_conflict_.load())) break;
             }
             continue;
         }
@@ -199,59 +422,62 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                 updateStepState(br.value("step_id", sid), "running");
             }
 
+            std::atomic<bool> par_ok{true};
             std::vector<std::future<void>> workers;
-            std::mutex par_mtx;
             for (const auto& br : branches) {
                 workers.push_back(std::async(std::launch::async, [&, br]() {
                     const std::string bid = br.value("step_id", sid);
+                    if (!is_teardown) {
+                        bool skip_opt = false;
+                        if (!checkAndRecordTimelineWindow(run_id, stage_name, br, skip_opt)) {
+                            par_ok.store(false);
+                            return;
+                        }
+                        if (skip_opt) {
+                            return;
+                        }
+                    }
+
                     if (br.value("type", "step") == "assertion") {
                         auto ares = assertion_eval_.evaluate(run_id, stage_name, br, cancel_flag_);
                         store_.insertAssertionResult(ares);
                         ws_server_.broadcastEvent("assertion_result", ares);
                         bool ok = ares.value("passed", false);
                         updateStepState(bid, ok ? "passed" : "failed", ares.value("detail", ""));
-                        std::lock_guard<std::mutex> lk(par_mtx);
-                        ++total_assertions;
-                        if (ok) ++passed_assertions;
-                        else {
-                            block_ok = false;
-                            if (first_failure_msg.empty()) first_failure_msg = ares.value("detail", "断言未通过");
-                        }
+                        recordAssertionOutcome(stage_name, br, ares);
+                        if (!ok) par_ok.store(false);
                     } else {
                         auto sres = dispatcher_.dispatchNodeStep(
                             run_id, stage_name, br.value("node_name", ""), br);
                         store_.insertStepLog(sres);
                         bool ok = sres.value("ok", false);
                         updateStepState(bid, ok ? "passed" : "failed", sres.value("message", ""));
-                        std::lock_guard<std::mutex> lk(par_mtx);
-                        ++total_steps;
-                        if (ok) ++passed_steps;
-                        else {
-                            block_ok = false;
-                            if (first_failure_msg.empty()) first_failure_msg = sres.value("message", "并发步骤失败");
-                        }
+                        recordStepOutcome(stage_name, br, sres);
+                        if (!ok) par_ok.store(false);
                     }
                 }));
             }
             for (auto& w : workers) w.get();
-            if (!block_ok && stage_name == "环境准备") break;
+
+            if (par_ok.load()) {
+                timeline_.recordStepCompleted(sid);
+            } else {
+                block_ok = false;
+                if (stage_name == "环境准备" || (!is_teardown && timeline_conflict_.load())) break;
+            }
             continue;
         }
 
         if (itype == "assertion") {
             updateStepState(sid, "running");
-            ++total_assertions;
             auto ares = assertion_eval_.evaluate(run_id, stage_name, item, cancel_flag_);
             store_.insertAssertionResult(ares);
             ws_server_.broadcastEvent("assertion_result", ares);
             bool ok = ares.value("passed", false);
-            if (ok) {
-                ++passed_assertions;
-                updateStepState(sid, "passed", ares.value("detail", ""));
-            } else {
+            updateStepState(sid, ok ? "passed" : "failed", ares.value("detail", ""));
+            recordAssertionOutcome(stage_name, item, ares);
+            if (!ok) {
                 block_ok = false;
-                if (first_failure_msg.empty()) first_failure_msg = ares.value("detail", "断言失败");
-                updateStepState(sid, "failed", ares.value("detail", ""));
                 if (stage_name == "环境准备") break;
             }
             continue;
@@ -259,17 +485,13 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
 
         // Standard single-node step
         updateStepState(sid, "running");
-        ++total_steps;
         auto sres = dispatcher_.dispatchNodeStep(run_id, stage_name, item.value("node_name", ""), item);
         store_.insertStepLog(sres);
         bool ok = sres.value("ok", false);
-        if (ok) {
-            ++passed_steps;
-            updateStepState(sid, "passed", sres.value("message", ""));
-        } else {
+        updateStepState(sid, ok ? "passed" : "failed", sres.value("message", ""));
+        recordStepOutcome(stage_name, item, sres);
+        if (!ok) {
             block_ok = false;
-            if (first_failure_msg.empty()) first_failure_msg = sres.value("message", "步骤执行失败");
-            updateStepState(sid, "failed", sres.value("message", ""));
             if (stage_name == "环境准备") break;
         }
     }
@@ -281,16 +503,17 @@ bool StageScheduler::runStageItems(const std::string& run_id,
                                    const std::string& stage_name,
                                    const nlohmann::json& items,
                                    const nlohmann::json& sampling_rules,
-                                   int& total_steps,
-                                   int& passed_steps,
-                                   int& total_assertions,
-                                   int& passed_assertions,
-                                   std::string& first_failure_msg) {
+                                   const nlohmann::json& event_watchers) {
     {
         std::lock_guard<std::mutex> lk(state_mtx_);
         active_state_["current_stage"] = stage_name;
         active_state_["stage_statuses"][stage_name] = "running";
     }
+    {
+        std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+        active_stage_for_watcher_ = stage_name;
+    }
+    timeline_.beginStage(stage_name);
     ws_server_.broadcastEvent("run_progress", activeRunSnapshot());
     LOG_INFO("StageScheduler", ">>> 进入阶段 [" + stage_name + "] (run=" + run_id + ")");
 
@@ -329,9 +552,25 @@ bool StageScheduler::runStageItems(const std::string& run_id,
     }
 
     const bool is_teardown = (stage_name == "环境清理");
-    bool stage_ok = executeItemsRecursive(
-        run_id, stage_name, items, is_teardown,
-        total_steps, passed_steps, total_assertions, passed_assertions, first_failure_msg);
+    if (!is_teardown) {
+        event_watcher_.startStageWatchers(run_id, stage_name, event_watchers, cancel_flag_);
+    }
+
+    bool stage_ok = executeItemsRecursive(run_id, stage_name, items, is_teardown);
+
+    // Gracefully wait for already-triggered in-flight watcher actions and unregister stage watchers
+    event_watcher_.stopStageWatchers();
+
+    {
+        std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+        if (stage_name == "环境准备" && (run_ctx_.setup_failures > 0 || run_ctx_.timeline_conflict)) {
+            stage_ok = false;
+        } else if (stage_name == "测试执行" &&
+                   (run_ctx_.exec_hard_step_failed || run_ctx_.exec_failed_assertions > 0 ||
+                    run_ctx_.exec_node_offline || run_ctx_.timeline_conflict)) {
+            stage_ok = false;
+        }
+    }
 
     {
         std::lock_guard<std::mutex> lk(state_mtx_);
@@ -351,89 +590,136 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
 
     const auto stages = spec.value("stages", nlohmann::json::object());
     const auto sampling_rules = spec.value("sampling_rules", nlohmann::json::array());
-
-    int total_steps = 0, passed_steps = 0;
-    int total_assertions = 0, passed_assertions = 0;
-    std::string failure_msg;
-    std::string verdict = "PASS";
+    const auto event_watchers = spec.value("event_watchers", nlohmann::json::array());
 
     // Stage 1: 环境准备
     bool setup_ok = runStageItems(
         run_id, "环境准备",
         stages.value("环境准备", nlohmann::json::array()),
         sampling_rules,
-        total_steps, passed_steps, total_assertions, passed_assertions, failure_msg);
+        event_watchers);
 
+    bool exec_ok = true;
     if (!setup_ok) {
-        verdict = cancel_flag_.load() ? "CANCELLED" : "ENV_ERROR";
         {
             std::lock_guard<std::mutex> lk(state_mtx_);
             active_state_["stage_statuses"]["测试执行"] = "skipped";
         }
-        LOG_WARN("StageScheduler", "环境准备未通过，跳过测试执行阶段并直接进入环境清理: " + failure_msg);
-    } else if (!cancel_flag_.load()) {
+        std::string fmsg;
+        {
+            std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+            fmsg = run_ctx_.failure_msg;
+        }
+        LOG_WARN("StageScheduler", "环境准备未通过，跳过测试执行阶段并直接进入环境清理: " + fmsg);
+    } else if (!cancel_flag_.load() && !timeline_conflict_.load()) {
         // Stage 2: 测试执行
-        bool exec_ok = runStageItems(
+        exec_ok = runStageItems(
             run_id, "测试执行",
             stages.value("测试执行", nlohmann::json::array()),
             sampling_rules,
-            total_steps, passed_steps, total_assertions, passed_assertions, failure_msg);
-        if (!exec_ok) {
-            verdict = cancel_flag_.load() ? "CANCELLED" : "FAIL";
-        }
-    } else {
-        verdict = "CANCELLED";
+            event_watchers);
     }
 
     // Stop sampling before teardown
     dispatcher_.stopAllNodesSampling();
 
-    // Stage 3: 环境清理 (ALWAYS runs even on setup error, test failure, or cancellation!)
-    std::string teardown_err;
+    // Stage 3: 环境清理 (ALWAYS runs even on setup error, timeline conflict, test failure, or cancellation!)
     bool td_ok = runStageItems(
         run_id, "环境清理",
         stages.value("环境清理", nlohmann::json::array()),
         nlohmann::json::array(),
-        total_steps, passed_steps, total_assertions, passed_assertions, teardown_err);
-
-    if (!td_ok && verdict == "PASS") {
-        verdict = "ENV_ERROR";
-        failure_msg = "环境清理阶段出现异常: " + teardown_err;
-    }
+        nlohmann::json::array());
 
     sample_agg_.clearActiveRun();
+
+    RunExecutionContext ctx_snap;
+    {
+        std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+        ctx_snap = run_ctx_;
+    }
+
+    std::string verdict = "PASS";
+    std::string verdict_category = "SUT_VERDICT";
+    std::string verdict_code = "PASS_ON_TIME";
+    std::string failure_msg = ctx_snap.failure_msg;
+
+    if (cancel_flag_.load()) {
+        verdict = "CANCELLED";
+        verdict_category = "TEST_SYSTEM_EXCEPTION";
+        verdict_code = "USER_CANCELLED";
+    } else if (timeline_conflict_.load() || ctx_snap.timeline_conflict) {
+        verdict = "FAIL";
+        verdict_category = "TEST_SYSTEM_EXCEPTION";
+        verdict_code = "TIMELINE_CONFLICT";
+    } else if (!setup_ok) {
+        verdict = "ENV_ERROR";
+        verdict_category = "TEST_SYSTEM_EXCEPTION";
+        verdict_code = "ENV_SETUP_FAILED";
+    } else if (ctx_snap.exec_node_offline) {
+        verdict = "FAIL";
+        verdict_category = "TEST_SYSTEM_EXCEPTION";
+        verdict_code = "NODE_OFFLINE";
+    } else if (!exec_ok || ctx_snap.exec_hard_step_failed || ctx_snap.exec_failed_assertions > 0) {
+        verdict = "FAIL";
+        verdict_category = "SUT_VERDICT";
+        if (!ctx_snap.exec_hard_step_failed &&
+            ctx_snap.exec_failed_assertions > 0 &&
+            ctx_snap.exec_late_recovered_assertions == ctx_snap.exec_failed_assertions) {
+            verdict_code = "FAIL_TIMEOUT_LATE";
+        } else {
+            verdict_code = "FAIL_FUNCTIONAL";
+        }
+    } else if (!td_ok) {
+        verdict = "ENV_ERROR";
+        verdict_category = "TEST_SYSTEM_EXCEPTION";
+        verdict_code = "ENV_SETUP_FAILED";
+        if (failure_msg.empty()) failure_msg = "环境清理阶段出现异常";
+    }
 
     const int64_t end_epoch = nowEpochMs();
     const double duration_ms = static_cast<double>(nowSteadyUs() - start_steady) / 1000.0;
     std::string summary;
-    if (verdict == "PASS") {
-        summary = "测试通过 (步骤 " + std::to_string(passed_steps) + "/" + std::to_string(total_steps) +
-                  ", 断言 " + std::to_string(passed_assertions) + "/" + std::to_string(total_assertions) + ")";
-    } else if (verdict == "ENV_ERROR") {
-        summary = "环境异常: " + failure_msg;
-    } else if (verdict == "CANCELLED") {
-        summary = "测试已取消: " + (failure_msg.empty() ? "用户手动终止" : failure_msg);
+    if (verdict_code == "PASS_ON_TIME") {
+        summary = "测试通过 (" +
+                  std::string("步骤 ") + std::to_string(ctx_snap.passed_steps) + "/" + std::to_string(ctx_snap.total_steps) +
+                  ", 断言 " + std::to_string(ctx_snap.passed_assertions) + "/" + std::to_string(ctx_snap.total_assertions) + ")";
+    } else if (verdict_code == "USER_CANCELLED") {
+        summary = "测试已取消 [USER_CANCELLED]: " + (failure_msg.empty() ? "用户手动终止" : failure_msg);
+    } else if (verdict_code == "TIMELINE_CONFLICT") {
+        summary = "测试时序冲突 [TIMELINE_CONFLICT]: " + failure_msg;
+    } else if (verdict_code == "ENV_SETUP_FAILED") {
+        summary = "环境异常 [ENV_SETUP_FAILED]: " + failure_msg;
+    } else if (verdict_code == "NODE_OFFLINE") {
+        summary = "受控节点离线异常 [NODE_OFFLINE]: " + failure_msg;
+    } else if (verdict_code == "FAIL_TIMEOUT_LATE") {
+        summary = "业务超时后晚恢复 [FAIL_TIMEOUT_LATE]: " + failure_msg;
     } else {
-        summary = "测试未通过: " + failure_msg;
+        summary = "测试未通过 [FAIL_FUNCTIONAL]: " + failure_msg;
     }
 
     store_.finishRun(run_id, verdict, summary, end_epoch, duration_ms,
-                     total_steps, passed_steps, total_assertions, passed_assertions);
+                     ctx_snap.total_steps, ctx_snap.passed_steps,
+                     ctx_snap.total_assertions, ctx_snap.passed_assertions,
+                     verdict_category, verdict_code);
 
     {
         std::lock_guard<std::mutex> lk(state_mtx_);
         active_state_["running"] = false;
         active_state_["verdict"] = verdict;
+        active_state_["verdict_category"] = verdict_category;
+        active_state_["verdict_code"] = verdict_code;
         active_state_["summary"] = summary;
         active_state_["end_epoch_ms"] = end_epoch;
         active_state_["duration_ms"] = duration_ms;
-        active_state_["total_steps"] = total_steps;
-        active_state_["passed_steps"] = passed_steps;
-        active_state_["total_assertions"] = total_assertions;
-        active_state_["passed_assertions"] = passed_assertions;
+        active_state_["total_steps"] = ctx_snap.total_steps;
+        active_state_["passed_steps"] = ctx_snap.passed_steps;
+        active_state_["total_assertions"] = ctx_snap.total_assertions;
+        active_state_["passed_assertions"] = ctx_snap.passed_assertions;
     }
 
-    LOG_INFO("StageScheduler", "<<< 测试运行结束 [" + run_id + "] 结论=" + verdict + " | " + summary);
+    LOG_INFO("StageScheduler",
+             "<<< 测试运行结束 [" + run_id + "] 结论=" + verdict +
+             " (" + verdict_category + "/" + verdict_code + ") | " + summary);
     ws_server_.broadcastEvent("run_finished", activeRunSnapshot());
     running_.store(false);
 }
