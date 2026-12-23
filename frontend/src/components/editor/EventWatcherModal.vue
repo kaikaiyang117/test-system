@@ -1,0 +1,1208 @@
+<template>
+  <div class="modal-mask" v-if="visible" @click.self="$emit('close')">
+    <div class="watcher-modal">
+      <div class="modal-hdr">
+        <h3>{{ mode === 'edit' ? `编辑后台事件触发器 [${targetWatcher?.watcher_id}]` : '新增后台事件触发器 (EventWatcher)' }}</h3>
+        <button class="close-x" @click="$emit('close')" title="关闭">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Section 1: Watcher Identity, Stage, Monitor Node & Delay -->
+        <div class="sec-box">
+          <div class="sec-title">1. 状态监听与触发条件配置</div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>触发器唯一标识 (watcher_id)</label>
+              <input v-model.trim="form.watcherId" placeholder="例如 W1, W_FUSION, W_FAULT" />
+            </div>
+            <div class="form-row">
+              <label>所属测试阶段 (stage)</label>
+              <select v-model="form.stage">
+                <option value="环境准备">环境准备</option>
+                <option value="测试执行">测试执行</option>
+                <option value="环境清理">环境清理</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>监测受控节点 (用于筛选资源树路径)</label>
+              <select v-model="form.monitorNodeName">
+                <option v-for="n in mergedNodeOptions" :key="'mon-' + n" :value="n">{{ n }}</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>触发延迟 (delay_ms, 0 为立即触发)</label>
+              <input type="number" min="0" step="50" v-model.number="form.delayMs" placeholder="200" />
+            </div>
+          </div>
+
+          <!-- Condition Expression with /root/ Resource Path Autocomplete -->
+          <div class="form-row path-field-wrap">
+            <div class="lbl-bar">
+              <label>触发条件表达式 (condition_text，输入 /root/ 搜索全局观测路径)</label>
+              <button
+                v-if="selectedTreePath"
+                type="button"
+                class="link-btn"
+                @click="insertConditionPath(selectedTreePath)"
+              >
+                填入右侧资源树选中路径
+              </button>
+            </div>
+            <div class="path-combo">
+              <input
+                ref="condInputEl"
+                v-model="form.conditionText"
+                placeholder="/root/1号无人艇/CRMS业务状态/融合航迹已建立 == 1"
+                @focus="showCondDropdown = true"
+                @input="showCondDropdown = true"
+                @blur="hideCondDropdownSoon"
+              />
+              <div class="path-dropdown" v-if="showCondDropdown && filteredConditionSuggestions.length > 0">
+                <div
+                  v-for="item in filteredConditionSuggestions"
+                  :key="'cond-' + item.path"
+                  class="pd-item"
+                  @mousedown.prevent="insertConditionPath(item.path)"
+                >
+                  <span class="pd-tag" :class="item.resourceType">{{ badgeLabel(item.resourceType) }}</span>
+                  <span class="pd-path">{{ item.path }}</span>
+                  <span class="pd-desc">{{ item.detail }}</span>
+                </div>
+              </div>
+            </div>
+            <span class="field-hint">
+              支持单条件（如 <code>/root/节点/分组/属性 == 1</code>）、跨节点误差（<code>误差&lt;= 参考路径:阈值</code>）及 <code>&amp;&amp;</code> / <code>||</code> 复合条件。
+            </span>
+          </div>
+        </div>
+
+        <!-- Section 2: Triggered Response Action -->
+        <div class="sec-box">
+          <div class="sec-title">
+            <span>2. 命中后异步响应动作</span>
+            <span v-if="extraActionCount > 0" class="extra-note">
+              (已无损保留其余 {{ extraActionCount }} 条附加块动作)
+            </span>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label>响应动作目标节点 (node_name)</label>
+              <select v-model="form.actionNodeName" @change="onActionNodeOrKindChange">
+                <option v-for="n in mergedNodeOptions" :key="'act-' + n" :value="n">{{ n }}</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>响应动作类型</label>
+              <select v-model="form.actionKind" @change="onActionNodeOrKindChange">
+                <option value="call">调用资源命令 (调用)</option>
+                <option value="fault">注入进程/网络故障 (注入故障)</option>
+                <option value="assert">断言检查 (断言)</option>
+                <option value="wait">固定延时等待 (等待)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Action Resource Path for call / fault / assert -->
+          <div class="form-row path-field-wrap" v-if="form.actionKind !== 'wait'">
+            <div class="lbl-bar">
+              <label>
+                {{ form.actionKind === 'assert' ? '断言观测资源路径 (path)' : '动作命令资源路径 (path)' }}
+              </label>
+              <button
+                v-if="selectedTreePath"
+                type="button"
+                class="link-btn"
+                @click="applyActionPath(selectedTreePath)"
+              >
+                填入右侧资源树选中路径
+              </button>
+            </div>
+            <div class="path-combo">
+              <input
+                v-model="form.actionPath"
+                placeholder="/root/1号无人艇/..."
+                @focus="showActionDropdown = true"
+                @input="showActionDropdown = true"
+                @blur="hideActionDropdownSoon"
+              />
+              <div class="path-dropdown" v-if="showActionDropdown && filteredActionSuggestions.length > 0">
+                <div
+                  v-for="item in filteredActionSuggestions"
+                  :key="'actp-' + item.path"
+                  class="pd-item"
+                  @mousedown.prevent="applyActionSuggestion(item)"
+                >
+                  <span class="pd-tag" :class="item.resourceType">{{ badgeLabel(item.resourceType) }}</span>
+                  <span class="pd-path">{{ item.path }}</span>
+                  <span class="pd-desc">{{ item.detail }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Call / Fault JSON Arguments -->
+          <div class="form-row" v-if="form.actionKind === 'call' || form.actionKind === 'fault'">
+            <div class="lbl-bar">
+              <label>
+                动作参数 JSON (args)
+                <em v-if="form.actionKind === 'fault'" class="safe-tip">(故障 duration_ms 须处于 500 ~ 300000ms)</em>
+              </label>
+              <button
+                v-if="matchedCommandSpec"
+                type="button"
+                class="link-btn"
+                @click="fillDefaultCommandParams"
+              >
+                按命令参数定义生成模板
+              </button>
+            </div>
+            <textarea
+              v-model="form.argsJson"
+              class="json-area"
+              rows="3"
+              spellcheck="false"
+              placeholder='{ "port": 19898 }'
+            ></textarea>
+          </div>
+
+          <!-- Assert Action Parameters -->
+          <template v-if="form.actionKind === 'assert'">
+            <div class="form-grid-2" v-if="form.assertOp !== 'abs_diff_le'">
+              <div class="form-row">
+                <label>断言比较符与期望值</label>
+                <div class="inline-pair">
+                  <select v-model="form.assertOp" class="op-sel">
+                    <option value="==">==</option>
+                    <option value="!=">!=</option>
+                    <option value=">=">&gt;=</option>
+                    <option value="<=">&lt;=</option>
+                    <option value=">">&gt;</option>
+                    <option value="<">&lt;</option>
+                    <option value="contains">contains</option>
+                    <option value="abs_diff_le">误差&lt;=</option>
+                  </select>
+                  <input v-model="form.assertExpected" placeholder='1, true 或 "running"' />
+                </div>
+              </div>
+              <div class="form-row">
+                <label>断言时限模式</label>
+                <div class="inline-pair">
+                  <select v-model="form.assertMode">
+                    <option value="immediate">即时比对</option>
+                    <option value="within">限时 (ms)</option>
+                    <option value="hold">保持 (ms)</option>
+                  </select>
+                  <input
+                    v-if="form.assertMode !== 'immediate'"
+                    type="number"
+                    min="100"
+                    step="500"
+                    v-model.number="form.assertTimingMs"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="form-grid-2" v-else>
+              <div class="form-row">
+                <label>比较方式与误差阈值</label>
+                <div class="inline-pair">
+                  <select v-model="form.assertOp" class="op-sel">
+                    <option value="abs_diff_le">误差&lt;=</option>
+                    <option value="==">==</option>
+                    <option value="<=">&lt;=</option>
+                  </select>
+                  <input type="number" step="0.5" v-model.number="form.assertTolerance" placeholder="阈值" />
+                </div>
+              </div>
+              <div class="form-row">
+                <label>对标参考路径</label>
+                <input
+                  v-model="form.assertRefPath"
+                  placeholder="/root/仿真环境节点/客观真值态势/可疑目标船东向真值m"
+                />
+              </div>
+            </div>
+          </template>
+
+          <!-- Wait Action Parameters -->
+          <div class="form-row" v-if="form.actionKind === 'wait'">
+            <label>等待时长 (duration_ms)</label>
+            <input type="number" min="10" step="100" v-model.number="form.waitMs" />
+          </div>
+        </div>
+
+        <div v-if="validationError" class="val-err">
+          {{ validationError }}
+        </div>
+      </div>
+
+      <div class="modal-btns">
+        <button type="button" class="ed-btn" @click="$emit('close')">取消</button>
+        <button type="button" class="ed-btn primary-btn" @click="handleConfirm">
+          {{ mode === 'edit' ? '确认修改触发器并同步脚本' : '确认添加触发器并同步脚本' }}
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch } from 'vue'
+import type {
+  StageName,
+  EventWatcherSpec,
+  EventWatcherActionSpec,
+  ResourcePathSuggestion
+} from '@/types/platform'
+
+type WatcherActionKind = 'call' | 'fault' | 'assert' | 'wait'
+
+const props = defineProps<{
+  visible: boolean
+  mode: 'add' | 'edit'
+  targetWatcher: EventWatcherSpec | null
+  existingIds: string[]
+  nodeOptions: string[]
+  pathSuggestions: ResourcePathSuggestion[]
+  selectedTreePath?: string
+}>()
+
+const emit = defineEmits<{
+  close: []
+  submit: [watcher: EventWatcherSpec]
+}>()
+
+const condInputEl = ref<HTMLInputElement | null>(null)
+const showCondDropdown = ref(false)
+const showActionDropdown = ref(false)
+const validationError = ref('')
+let condBlurTimer: ReturnType<typeof setTimeout> | null = null
+let actBlurTimer: ReturnType<typeof setTimeout> | null = null
+
+const form = ref({
+  watcherId: 'W1',
+  stage: '测试执行' as StageName,
+  monitorNodeName: '1号无人艇',
+  conditionText: '/root/1号无人艇/CRMS业务状态/业务服务在线 == 1',
+  delayMs: 200,
+  actionNodeName: '1号无人艇',
+  actionKind: 'call' as WatcherActionKind,
+  actionPath: '/root/1号无人艇/端口与接口状态/检测TCP端口',
+  argsJson: '{}',
+  assertOp: '==',
+  assertExpected: '1',
+  assertRefPath: '/root/仿真环境节点/客观真值态势/可疑目标船东向真值m',
+  assertTolerance: 25,
+  assertMode: 'within' as 'immediate' | 'within' | 'hold',
+  assertTimingMs: 5000,
+  waitMs: 1000
+})
+
+const extraActionCount = computed(() => {
+  if (props.mode !== 'edit' || !props.targetWatcher?.actions) return 0
+  return Math.max(0, props.targetWatcher.actions.length - 1)
+})
+
+const mergedNodeOptions = computed(() => {
+  const set = new Set<string>(props.nodeOptions)
+  if (form.value.monitorNodeName) set.add(form.value.monitorNodeName)
+  if (form.value.actionNodeName) set.add(form.value.actionNodeName)
+  return Array.from(set)
+})
+
+const matchedCommandSpec = computed(() =>
+  props.pathSuggestions.find(s => s.path === form.value.actionPath && s.resourceType === 'Command') || null
+)
+
+// Extract active `/root/...` fragment from conditionText for live path filtering
+const activeConditionPathQuery = computed(() => {
+  const raw = form.value.conditionText || ''
+  const matches = raw.match(/\/root\/[^\s,{}()\[\];"'=!<>]*/g)
+  if (matches && matches.length > 0) {
+    return matches[matches.length - 1].toLowerCase()
+  }
+  return ''
+})
+
+const filteredConditionSuggestions = computed(() => {
+  const q = activeConditionPathQuery.value
+  const targetNode = form.value.monitorNodeName
+
+  return props.pathSuggestions
+    .filter((item) => {
+      if (item.resourceType === 'Command') return false
+      if (!q || q === '/root' || q === '/root/') return true
+      return item.path.toLowerCase().includes(q)
+    })
+    .slice()
+    .sort((a, b) => {
+      const aMatch = a.nodeName === targetNode ? 1 : 0
+      const bMatch = b.nodeName === targetNode ? 1 : 0
+      if (bMatch !== aMatch) return bMatch - aMatch
+      return a.path.localeCompare(b.path, 'zh-CN')
+    })
+    .slice(0, 35)
+})
+
+const filteredActionSuggestions = computed(() => {
+  const q = (form.value.actionPath || '').trim().toLowerCase()
+  const kind = form.value.actionKind
+  const targetNode = form.value.actionNodeName
+
+  return props.pathSuggestions
+    .filter((item) => {
+      if (kind === 'call') {
+        if (item.resourceType !== 'Command' && !(item.resourceType === 'Attribute' && item.readOnly === false)) {
+          return false
+        }
+      } else if (kind === 'fault') {
+        if (item.resourceType !== 'Command') return false
+      } else if (kind === 'assert') {
+        if (item.resourceType === 'Command') return false
+      }
+      if (!q || q === '/root' || q === '/root/') return true
+      return item.path.toLowerCase().includes(q)
+    })
+    .slice()
+    .sort((a, b) => {
+      const aMatch = a.nodeName === targetNode ? 1 : 0
+      const bMatch = b.nodeName === targetNode ? 1 : 0
+      if (kind === 'fault') {
+        const aFault = a.path.includes('故障注入控制/注入') || a.path.includes('暂停业务容器') ? 1 : 0
+        const bFault = b.path.includes('故障注入控制/注入') || b.path.includes('暂停业务容器') ? 1 : 0
+        if (bFault !== aFault) return bFault - aFault
+      }
+      if (bMatch !== aMatch) return bMatch - aMatch
+      return a.path.localeCompare(b.path, 'zh-CN')
+    })
+    .slice(0, 35)
+})
+
+function generateNextId(prefix: string, extraExcluded: string[] = []): string {
+  const used = new Set([...props.existingIds, ...extraExcluded])
+  for (let i = 1; i < 999; i++) {
+    const candidate = `${prefix}${i}`
+    if (!used.has(candidate)) return candidate
+  }
+  return `${prefix}${Math.floor(100 + Math.random() * 899)}`
+}
+
+function extractOwnerNode(pathOrExpr: string): string {
+  const m = (pathOrExpr || '').match(/\/root\/([^/\s,{}()\[\];"'=!<>]+)/)
+  return m ? m[1] : ''
+}
+
+function formatLiteralForInput(val: any): string {
+  if (val === undefined || val === null) return '1'
+  if (typeof val === 'string') {
+    if (val.startsWith('${') && val.endsWith('}')) return val
+    return `"${val}"`
+  }
+  return String(val)
+}
+
+function parseInputLiteral(raw: string): any {
+  const t = raw.trim()
+  if (t === 'true') return true
+  if (t === 'false') return false
+  if (t === 'null') return null
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+    return t.slice(1, -1)
+  }
+  if (t.startsWith('${') && t.endsWith('}')) {
+    return t
+  }
+  if (t !== '' && !Number.isNaN(Number(t))) {
+    return Number(t)
+  }
+  return t
+}
+
+function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
+  const s = exprRaw.trim()
+  if (!s) return null
+
+  const findTopLogical = (targetOp: '||' | '&&'): number => {
+    let depth = 0
+    let inQuote: string | null = null
+    for (let i = 0; i < s.length - 1; i++) {
+      const ch = s[i]
+      if (inQuote) {
+        if (ch === '\\') {
+          i++
+          continue
+        }
+        if (ch === inQuote) inQuote = null
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        inQuote = ch
+        continue
+      }
+      if (ch === '(') depth++
+      else if (ch === ')') depth = Math.max(0, depth - 1)
+      else if (depth === 0 && s.slice(i, i + 2) === targetOp) {
+        return i
+      }
+    }
+    return -1
+  }
+
+  const orIdx = findTopLogical('||')
+  if (orIdx > 0) {
+    const left = parseConditionTextToTree(s.slice(0, orIdx))
+    const right = parseConditionTextToTree(s.slice(orIdx + 2))
+    if (left && right) return { kind: 'logic', logic_op: '||', left, right }
+  }
+
+  const andIdx = findTopLogical('&&')
+  if (andIdx > 0) {
+    const left = parseConditionTextToTree(s.slice(0, andIdx))
+    const right = parseConditionTextToTree(s.slice(andIdx + 2))
+    if (left && right) return { kind: 'logic', logic_op: '&&', left, right }
+  }
+
+  if (s.startsWith('(') && s.endsWith(')')) {
+    let depth = 0
+    let wrapsAll = true
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '(') depth++
+      else if (s[i] === ')') {
+        depth--
+        if (depth === 0 && i < s.length - 1) {
+          wrapsAll = false
+          break
+        }
+      }
+    }
+    if (wrapsAll) return parseConditionTextToTree(s.slice(1, -1))
+  }
+
+  const diffMatch = s.match(/^(\S+)\s+误差<=\s+(\S+):(-?\d+(?:\.\d+)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$/)
+  if (diffMatch) {
+    return {
+      kind: 'compare',
+      path: diffMatch[1],
+      op: 'abs_diff_le',
+      expected: {
+        ref_path: diffMatch[2],
+        tolerance: Number.isNaN(Number(diffMatch[3])) ? 25 : Number(diffMatch[3])
+      }
+    }
+  }
+
+  const cmpMatch = s.match(
+    /^(\/root\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})\s*(==|!=|>=|<=|=|>|<|\bcontains\b|包含)\s*(.+)$/
+  )
+  if (cmpMatch) {
+    const rawOp = cmpMatch[2]
+    const normOp = rawOp === '=' ? '==' : rawOp === '包含' ? 'contains' : rawOp
+    return {
+      kind: 'compare',
+      path: cmpMatch[1],
+      op: normOp,
+      expected: parseInputLiteral(cmpMatch[3])
+    }
+  }
+
+  return null
+}
+
+function populateFromExisting(w: EventWatcherSpec) {
+  form.value.watcherId = w.watcher_id || generateNextId('W')
+  form.value.stage = (w.stage as StageName) || '测试执行'
+  const condStr =
+    w.condition_text ||
+    (w.path ? `${w.path} ${w.op || '=='} ${formatLiteralForInput(w.expected ?? 1)}` : '')
+  form.value.conditionText = condStr
+  const monOwner = extractOwnerNode(w.path || condStr)
+  form.value.monitorNodeName = monOwner || props.nodeOptions[0] || '1号无人艇'
+  form.value.delayMs = Math.max(0, Number(w.delay_ms ?? 0))
+
+  const act = Array.isArray(w.actions) && w.actions.length > 0 ? w.actions[0] : null
+  if (!act) {
+    form.value.actionNodeName = form.value.monitorNodeName
+    form.value.actionKind = 'call'
+    form.value.actionPath = `/root/${form.value.actionNodeName}/故障注入控制/清除全部故障`
+    form.value.argsJson = '{}'
+    return
+  }
+
+  form.value.actionNodeName =
+    act.node_name || extractOwnerNode(act.path || '') || form.value.monitorNodeName
+
+  if (act.type === 'assertion') {
+    form.value.actionKind = 'assert'
+    form.value.actionPath = act.path || `/root/${form.value.actionNodeName}/CRMS业务状态/业务服务在线`
+    form.value.assertOp = act.op || '=='
+    if (form.value.assertOp === 'abs_diff_le' && act.expected && typeof act.expected === 'object') {
+      form.value.assertRefPath = act.expected.ref_path || ''
+      form.value.assertTolerance = Number(act.expected.tolerance ?? 25)
+    } else {
+      form.value.assertExpected = formatLiteralForInput(act.expected ?? 1)
+    }
+    form.value.assertMode = (act.mode as 'immediate' | 'within' | 'hold') || 'immediate'
+    form.value.assertTimingMs =
+      form.value.assertMode === 'hold'
+        ? Number(act.hold_ms ?? 2000)
+        : Number(act.within_ms ?? 5000)
+  } else if (act.action === 'wait') {
+    form.value.actionKind = 'wait'
+    form.value.waitMs = Number(act.duration_ms ?? 1000)
+  } else if (act.category === 'fault') {
+    form.value.actionKind = 'fault'
+    form.value.actionPath =
+      act.path || `/root/${form.value.actionNodeName}/故障注入控制/注入网卡延迟与丢包`
+    form.value.argsJson = JSON.stringify(
+      act.args || { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
+      null,
+      2
+    )
+  } else {
+    form.value.actionKind = 'call'
+    form.value.actionPath =
+      act.path || `/root/${form.value.actionNodeName}/故障注入控制/清除全部故障`
+    form.value.argsJson = JSON.stringify(act.args || {}, null, 2)
+  }
+}
+
+function populateForNew() {
+  const defaultNode = props.nodeOptions.includes('1号无人艇')
+    ? '1号无人艇'
+    : (props.nodeOptions[0] || '1号无人艇')
+  form.value.watcherId = generateNextId('W')
+  form.value.stage = '测试执行'
+  form.value.monitorNodeName = defaultNode
+  form.value.conditionText = `/root/${defaultNode}/CRMS业务状态/业务服务在线 == 1`
+  form.value.delayMs = 200
+  form.value.actionNodeName = defaultNode
+  form.value.actionKind = 'call'
+
+  const defaultCmd = props.pathSuggestions.find(
+    s => s.nodeName === defaultNode && s.resourceType === 'Command' && !s.path.includes('注入')
+  )
+  form.value.actionPath =
+    defaultCmd?.path || `/root/${defaultNode}/故障注入控制/清除全部故障`
+  form.value.argsJson = '{}'
+  if (defaultCmd) {
+    fillDefaultCommandParamsFor(defaultCmd)
+  }
+  form.value.assertOp = '=='
+  form.value.assertExpected = '1'
+  form.value.assertMode = 'within'
+  form.value.assertTimingMs = 5000
+  form.value.waitMs = 1000
+}
+
+watch(
+  () => [props.visible, props.mode, props.targetWatcher] as const,
+  ([vis]) => {
+    if (!vis) return
+    validationError.value = ''
+    showCondDropdown.value = false
+    showActionDropdown.value = false
+    if (props.mode === 'edit' && props.targetWatcher) {
+      populateFromExisting(props.targetWatcher)
+    } else {
+      populateForNew()
+    }
+  },
+  { immediate: true }
+)
+
+function badgeLabel(rt: string): string {
+  if (rt === 'Command') return '命令'
+  if (rt === 'Attribute') return '属性'
+  if (rt === 'TableQuery') return '表查询'
+  return '数据表'
+}
+
+function insertConditionPath(p: string) {
+  const owner = extractOwnerNode(p)
+  if (owner && mergedNodeOptions.value.includes(owner)) {
+    form.value.monitorNodeName = owner
+  }
+  const cur = form.value.conditionText.trim()
+  if (!cur) {
+    form.value.conditionText = `${p} == 1`
+  } else if (/(&&|\|\|)\s*\/?r?o?o?t?[^\s=!<>]*$/.test(cur)) {
+    form.value.conditionText = cur.replace(/(&&|\|\|)\s*\/?r?o?o?t?[^\s=!<>]*$/, `$1 ${p} == 1`)
+  } else {
+    // Replace the primary left-hand path while preserving operator & right-hand value if present
+    const replaced = cur.replace(
+      /^\/root\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?/,
+      p
+    )
+    form.value.conditionText = replaced !== cur ? replaced : `${p} == 1`
+  }
+  showCondDropdown.value = false
+}
+
+function applyActionPath(p: string) {
+  form.value.actionPath = p
+  const owner = extractOwnerNode(p)
+  if (owner && mergedNodeOptions.value.includes(owner)) {
+    form.value.actionNodeName = owner
+  }
+  showActionDropdown.value = false
+}
+
+function applyActionSuggestion(item: ResourcePathSuggestion) {
+  applyActionPath(item.path)
+  if (item.resourceType === 'Command') {
+    fillDefaultCommandParamsFor(item)
+  }
+}
+
+function onActionNodeOrKindChange() {
+  const k = form.value.actionKind
+  const n = form.value.actionNodeName || '1号无人艇'
+  if (k === 'fault') {
+    if (!form.value.actionPath.startsWith(`/root/${n}/`) || !form.value.actionPath.includes('故障')) {
+      form.value.actionPath = `/root/${n}/故障注入控制/注入网卡延迟与丢包`
+      form.value.argsJson = JSON.stringify(
+        { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
+        null,
+        2
+      )
+    }
+  } else if (k === 'call') {
+    if (!form.value.actionPath.startsWith(`/root/${n}/`)) {
+      const candidate = props.pathSuggestions.find(
+        s => s.nodeName === n && s.resourceType === 'Command' && !s.path.includes('注入')
+      )
+      form.value.actionPath = candidate?.path || `/root/${n}/故障注入控制/清除全部故障`
+      if (candidate) fillDefaultCommandParamsFor(candidate)
+      else form.value.argsJson = '{}'
+    }
+  } else if (k === 'assert') {
+    if (!form.value.actionPath.startsWith(`/root/${n}/`)) {
+      const candidate = props.pathSuggestions.find(
+        s => s.nodeName === n && s.resourceType !== 'Command'
+      )
+      form.value.actionPath = candidate?.path || `/root/${n}/CRMS业务状态/业务服务在线`
+    }
+  }
+}
+
+function fillDefaultCommandParamsFor(spec: ResourcePathSuggestion) {
+  const obj: Record<string, any> = {}
+  if (spec.paramDefs && spec.paramDefs.length > 0) {
+    for (const p of spec.paramDefs) {
+      if (p.default !== undefined && p.default !== null) {
+        obj[p.name] = p.default
+      } else if (p.type === 'Int') {
+        obj[p.name] = p.name === 'duration_ms' ? 4000 : 0
+      } else if (p.type === 'Double') {
+        obj[p.name] = 0.0
+      } else if (p.type === 'Bool') {
+        obj[p.name] = true
+      } else {
+        obj[p.name] = ''
+      }
+    }
+  } else if (spec.params) {
+    for (const [k, t] of Object.entries(spec.params)) {
+      obj[k] = t === 'Int' || t === 'Double' ? 0 : t === 'Bool' ? false : ''
+    }
+  }
+  form.value.argsJson = JSON.stringify(obj, null, 2)
+}
+
+function fillDefaultCommandParams() {
+  if (matchedCommandSpec.value) {
+    fillDefaultCommandParamsFor(matchedCommandSpec.value)
+  }
+}
+
+function hideCondDropdownSoon() {
+  if (condBlurTimer) clearTimeout(condBlurTimer)
+  condBlurTimer = setTimeout(() => {
+    showCondDropdown.value = false
+  }, 160)
+}
+
+function hideActionDropdownSoon() {
+  if (actBlurTimer) clearTimeout(actBlurTimer)
+  actBlurTimer = setTimeout(() => {
+    showActionDropdown.value = false
+  }, 160)
+}
+
+function resolveUniqueActionStepId(wid: string): string {
+  const oldWid = props.mode === 'edit' ? props.targetWatcher?.watcher_id : ''
+  const oldActId =
+    props.mode === 'edit' ? props.targetWatcher?.actions?.[0]?.step_id : ''
+
+  if (oldActId && oldWid === wid && oldActId !== wid) {
+    return oldActId
+  }
+
+  const used = new Set(
+    props.existingIds.filter(
+      id => id !== oldWid && id !== oldActId
+    )
+  )
+  used.add(wid)
+
+  const preferred = `${wid}_ACT`
+  if (!used.has(preferred)) return preferred
+  for (let i = 1; i < 999; i++) {
+    const cand = `${wid}_ACT_${i}`
+    if (!used.has(cand)) return cand
+  }
+  return `${wid}_ACT_${Date.now() % 1000}`
+}
+
+function handleConfirm() {
+  validationError.value = ''
+  const f = form.value
+  const wid = f.watcherId.trim()
+
+  if (!wid || !/^[a-zA-Z0-9_\u4e00-\u9fff-]+$/.test(wid)) {
+    validationError.value = '触发器 ID 不能为空，且仅允许包含字母、数字、下划线或中文字符'
+    return
+  }
+
+  const oldWid = props.mode === 'edit' ? props.targetWatcher?.watcher_id : ''
+  const oldActId = props.mode === 'edit' ? props.targetWatcher?.actions?.[0]?.step_id : ''
+  const isDup = props.existingIds.some(
+    eid => eid === wid && eid !== oldWid && eid !== oldActId
+  )
+  if (isDup) {
+    validationError.value = `标识符 [${wid}] 与当前用例中已有步骤或触发器 ID 冲突，请更换唯一标识`
+    return
+  }
+
+  const condText = f.conditionText.trim()
+  if (!condText) {
+    validationError.value = '触发条件表达式 (condition_text) 不能为空'
+    return
+  }
+  const parsedCond = parseConditionTextToTree(condText)
+  if (!parsedCond) {
+    validationError.value =
+      '触发条件表达式语法无效，示例: /root/1号无人艇/CRMS业务状态/融合航迹已建立 == 1'
+    return
+  }
+
+  const delayMs = Math.max(0, Math.round(Number(f.delayMs) || 0))
+  const actStepId = resolveUniqueActionStepId(wid)
+  const actNode = f.actionNodeName.trim() || '1号无人艇'
+  let primaryAction: EventWatcherActionSpec
+
+  if (f.actionKind === 'call' || f.actionKind === 'fault') {
+    const p = f.actionPath.trim()
+    if (!p.startsWith('/root/')) {
+      validationError.value = '响应动作资源路径必须以 /root/ 开头'
+      return
+    }
+    const pathOwner = extractOwnerNode(p)
+    if (pathOwner && pathOwner !== actNode) {
+      validationError.value = `响应动作目标节点 [${actNode}] 与命令路径所属节点 [${pathOwner}] 不一致`
+      return
+    }
+    let parsedArgs: Record<string, any> = {}
+    try {
+      parsedArgs = JSON.parse(f.argsJson.trim() || '{}')
+      if (typeof parsedArgs !== 'object' || parsedArgs === null || Array.isArray(parsedArgs)) {
+        throw new Error('参数必须为 JSON 对象 { ... }')
+      }
+    } catch (e: any) {
+      validationError.value = `动作参数 JSON 格式错误: ${e.message}`
+      return
+    }
+
+    const isFault =
+      f.actionKind === 'fault' ||
+      p.includes('/故障注入控制/注入') ||
+      p.includes('/故障注入控制/暂停')
+    if (isFault) {
+      const dms = Number(parsedArgs.duration_ms)
+      if (!Number.isFinite(dms) || dms < 500 || dms > 300000) {
+        validationError.value = '故障注入动作必须包含处于 [500, 300000]ms 安全范围内的数值型 duration_ms 参数'
+        return
+      }
+    }
+
+    const shortCmd = p.split('/').pop() || p
+    primaryAction = {
+      step_id: actStepId,
+      name: `${f.actionKind === 'fault' ? '注入故障' : '调用'}: ${shortCmd}`,
+      node_name: actNode,
+      type: 'step',
+      action: 'command',
+      category: f.actionKind === 'fault' ? 'fault' : 'command',
+      path: p,
+      args: parsedArgs
+    }
+  } else if (f.actionKind === 'assert') {
+    const p = f.actionPath.trim()
+    if (!p.startsWith('/root/')) {
+      validationError.value = '断言观测资源路径必须以 /root/ 开头'
+      return
+    }
+    let ctree: Record<string, any>
+    let assertCondText = ''
+    let expectedVal: any = true
+
+    if (f.assertOp === 'abs_diff_le') {
+      const refP = f.assertRefPath.trim()
+      if (!refP.startsWith('/root/')) {
+        validationError.value = '跨节点误差比对参考路径必须以 /root/ 开头'
+        return
+      }
+      const tol = Number(f.assertTolerance)
+      if (!Number.isFinite(tol) || tol < 0) {
+        validationError.value = '允许误差阈值必须为非负数值'
+        return
+      }
+      expectedVal = { ref_path: refP, tolerance: tol }
+      ctree = { kind: 'compare', path: p, op: 'abs_diff_le', expected: expectedVal }
+      assertCondText = `${p} 误差<= ${refP}:${tol}`
+    } else {
+      expectedVal = parseInputLiteral(f.assertExpected)
+      ctree = { kind: 'compare', path: p, op: f.assertOp, expected: expectedVal }
+      assertCondText = `${p} ${f.assertOp} ${f.assertExpected.trim() || '1'}`
+    }
+
+    const tms = Math.max(100, Math.round(Number(f.assertTimingMs) || 5000))
+    primaryAction = {
+      step_id: actStepId,
+      name: `断言 ${assertCondText}`,
+      node_name: actNode,
+      type: 'assertion',
+      mode: f.assertMode,
+      condition_tree: ctree,
+      condition_text: assertCondText,
+      path: p,
+      op: f.assertOp,
+      expected: expectedVal,
+      within_ms: tms,
+      hold_ms: tms
+    }
+  } else {
+    const waitMs = Math.max(10, Math.round(Number(f.waitMs) || 1000))
+    primaryAction = {
+      step_id: actStepId,
+      name: `等待 ${waitMs}ms`,
+      node_name: actNode,
+      type: 'step',
+      action: 'wait',
+      duration_ms: waitMs
+    }
+  }
+
+  const preservedTailActions =
+    props.mode === 'edit' && Array.isArray(props.targetWatcher?.actions) && props.targetWatcher!.actions.length > 1
+      ? props.targetWatcher!.actions.slice(1)
+      : []
+
+  // Update condition_text and omit/delete condition_tree so backend ScriptCompiler::flowGraphToDsl
+  // re-parses condition_text via ANTLR4 TestFlowDSL grammar and regenerates canonical AST.
+  const watcherOut: EventWatcherSpec = {
+    watcher_id: wid,
+    stage: f.stage,
+    condition_text: condText,
+    delay_ms: delayMs,
+    max_triggers: props.targetWatcher?.max_triggers ?? 1,
+    actions: [primaryAction, ...preservedTailActions]
+  }
+  delete (watcherOut as Record<string, any>).condition_tree
+
+  emit('submit', watcherOut)
+}
+</script>
+
+<style scoped>
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 10, 24, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1010;
+}
+
+.watcher-modal {
+  width: 650px;
+  max-width: 95vw;
+  max-height: 90vh;
+  background: var(--bg-panel);
+  border: 1px solid #F5B041;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.68);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-hdr {
+  padding: 11px 16px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-hdr h3 {
+  font-size: 14px;
+  color: #FFD166;
+  margin: 0;
+}
+
+.close-x {
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-size: 15px;
+  cursor: pointer;
+}
+.close-x:hover {
+  color: var(--text-bright);
+}
+
+.modal-body {
+  padding: 13px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sec-box {
+  padding: 10px 12px;
+  background: rgba(0, 20, 38, 0.55);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sec-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #8BE9FD;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.extra-note {
+  font-size: 11px;
+  font-weight: 400;
+  color: #F5B041;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.form-row label {
+  color: var(--text-secondary);
+}
+
+.lbl-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.field-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.field-hint code {
+  color: #9CF6FB;
+  font-family: var(--font-mono);
+}
+
+.safe-tip {
+  font-style: normal;
+  font-size: 11px;
+  color: #FFB347;
+  margin-left: 4px;
+}
+
+.link-btn {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  flex-shrink: 0;
+}
+.link-btn:hover {
+  color: #8BE9FD;
+}
+
+.form-row input,
+.form-row select,
+.json-area {
+  background: var(--bg-input);
+  border: 1px solid var(--border-light);
+  color: var(--text-bright);
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.form-row input,
+.form-row select {
+  height: 30px;
+}
+
+.json-area {
+  padding: 7px 8px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.inline-pair {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.inline-pair input {
+  flex: 1;
+  min-width: 0;
+}
+.op-sel {
+  width: 90px;
+  flex-shrink: 0;
+}
+
+.path-field-wrap {
+  position: relative;
+}
+
+.path-combo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.path-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 2px;
+  max-height: 185px;
+  overflow-y: auto;
+  background: #001A30;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+  z-index: 35;
+}
+
+.pd-item {
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid rgba(3, 74, 112, 0.4);
+  cursor: pointer;
+  font-size: 11.5px;
+}
+.pd-item:hover {
+  background: var(--bg-selected);
+}
+
+.pd-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #001222;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.pd-tag.Command {
+  color: #00DF75;
+}
+.pd-tag.Attribute {
+  color: #FFB347;
+}
+.pd-tag.DataTable,
+.pd-tag.TableQuery {
+  color: #4DCAD2;
+}
+
+.pd-path {
+  font-family: var(--font-mono);
+  color: #E6F4FF;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.pd-desc {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.val-err {
+  padding: 6px 10px;
+  background: rgba(204, 51, 51, 0.22);
+  border: 1px solid #FF5555;
+  border-radius: var(--radius-sm);
+  color: #FF8888;
+  font-size: 12px;
+}
+
+.modal-btns {
+  padding: 10px 16px;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border-light);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ed-btn {
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ed-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-bright);
+}
+.ed-btn.primary-btn {
+  background: rgba(245, 176, 65, 0.22);
+  border-color: #F5B041;
+  color: #FFE082;
+  font-weight: 700;
+}
+</style>

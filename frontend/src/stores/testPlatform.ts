@@ -469,20 +469,27 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  function normalizeFlowGraph(
+    raw: Partial<FlowGraphSpec> | null | undefined,
+    fallbackCaseName = '未命名测试用例'
+  ): FlowGraphSpec {
+    return {
+      case_name: raw?.case_name || fallbackCaseName,
+      parameters: Array.isArray(raw?.parameters) ? raw.parameters : [],
+      sampling_rules: Array.isArray(raw?.sampling_rules) ? raw.sampling_rules : [],
+      event_watchers: Array.isArray(raw?.event_watchers) ? raw.event_watchers : [],
+      nodes: Array.isArray(raw?.nodes) ? raw.nodes : [],
+      edges: Array.isArray(raw?.edges) ? raw.edges : []
+    }
+  }
+
   async function loadTestcase(id: string) {
     currentTestcaseId.value = id
     const res = await api.fetchTestcaseDetail(centerHost.value, id)
     dslText.value = res.dsl_text || ''
     if (res.compile) {
       diagnostics.value = res.compile.diagnostics || []
-      flowGraph.value = res.compile.flow_graph || {
-        case_name: id,
-        parameters: [],
-        sampling_rules: [],
-        event_watchers: [],
-        nodes: [],
-        edges: []
-      }
+      flowGraph.value = normalizeFlowGraph(res.compile.flow_graph, id)
     }
   }
 
@@ -490,17 +497,23 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     const res = await api.compileDslScript(centerHost.value, dslText.value)
     diagnostics.value = res.diagnostics || []
     if (res.flow_graph) {
-      flowGraph.value = res.flow_graph
+      const isSyntaxAbort = !res.ok && res.flow_graph.case_name === '语法错误待修正'
+      if (!isSyntaxAbort || flowGraph.value.nodes.length === 0) {
+        flowGraph.value = normalizeFlowGraph(res.flow_graph, flowGraph.value.case_name)
+      }
     }
     return res
   }
 
   async function syncFlowToDsl() {
     const res = await api.convertFlowGraphToDsl(centerHost.value, flowGraph.value)
-    dslText.value = res.dsl_text || dslText.value
     diagnostics.value = res.diagnostics || []
-    if (res.flow_graph) {
-      flowGraph.value = res.flow_graph
+    const isSyntaxAbort = !res.ok && res.flow_graph?.case_name === '语法错误待修正'
+    if (!isSyntaxAbort) {
+      dslText.value = res.dsl_text || dslText.value
+      if (res.flow_graph) {
+        flowGraph.value = normalizeFlowGraph(res.flow_graph, flowGraph.value.case_name)
+      }
     }
     return res
   }
@@ -511,7 +524,12 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     currentTestcaseId.value = targetId
     if (res.compile) {
       diagnostics.value = res.compile.diagnostics || []
-      flowGraph.value = res.compile.flow_graph || flowGraph.value
+      if (res.compile.flow_graph) {
+        const isSyntaxAbort = !res.compile.ok && res.compile.flow_graph.case_name === '语法错误待修正'
+        if (!isSyntaxAbort) {
+          flowGraph.value = normalizeFlowGraph(res.compile.flow_graph, flowGraph.value.case_name)
+        }
+      }
     }
     await loadTestcaseList()
     statusBanner.value = `已保存测试脚本与流程图: ${targetId}.tdsl`
@@ -728,6 +746,18 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       const ts = Number(data.timestamp_ms || frameTs || Date.now())
       const wid = data.watcher_id || data.step_id || `EVT_${liveStepLogs.value.length + 1}`
       const msg = data.detail || data.message || data.condition_text || '后台状态监听条件命中'
+      const prevStatuses = activeRun.value.step_statuses || {}
+      activeRun.value = {
+        ...activeRun.value,
+        step_statuses: {
+          ...prevStatuses,
+          [wid]: {
+            status: 'passed',
+            detail: msg,
+            updated_ms: ts
+          }
+        }
+      }
       liveStepLogs.value.push({
         stage: data.stage || activeRun.value.current_stage || '测试执行',
         step_id: wid,

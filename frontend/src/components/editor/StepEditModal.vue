@@ -798,8 +798,10 @@ function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
     }
   }
 
-  // Atomic 2: <path> <op> <literal>
-  const cmpMatch = s.match(/^(\S+)\s*(==|!=|>=|<=|=|>|<|contains|包含)\s*(.+)$/)
+  // Atomic 2: <path> <op> <literal> (supports DataTable [col=val].field without eating '=' outside brackets)
+  const cmpMatch = s.match(
+    /^(\/root\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})\s*(==|!=|>=|<=|=|>|<|\bcontains\b|包含)\s*(.+)$/
+  )
   if (cmpMatch) {
     const rawOp = cmpMatch[2]
     const normOp = rawOp === '=' ? '==' : rawOp === '包含' ? 'contains' : rawOp
