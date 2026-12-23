@@ -157,18 +157,54 @@ app.whenReady().then(async () => {
         const dsl = ta.value || '';
         if (!dsl.includes('时间窗口') || !dsl.includes('扩展观察') || !dsl.includes('当 W1')) return null;
         const nodeGroups = svg.querySelectorAll('g.flow-node-g');
+        const watcherCards = Array.from(document.querySelectorAll('.watcher-card')).map(el => el.textContent.trim());
+        const metaChips = Array.from(document.querySelectorAll('.meta-chip')).map(el => el.textContent.trim());
         const texts = Array.from(svg.querySelectorAll('text')).map(t => t.textContent.trim());
         const hasE3 = texts.some(t => t.includes('[E3]') || t.includes('E3'));
         const hasE7 = texts.some(t => t.includes('[E7]') || t.includes('E7'));
-        if (nodeGroups.length >= 12 && hasE3 && hasE7) {
-          return { flowNodes: nodeGroups.length, dslLength: dsl.length, hasE3, hasE7 };
+        const hasTimingBadge = texts.some(t => t.includes('E2') || t.includes('E6')) && texts.some(t => t.includes('3000ms') || t.includes('3s'));
+        const hasWatchers = watcherCards.length >= 2 && watcherCards.some(c => c.includes('[W1]')) && watcherCards.some(c => c.includes('[W2]'));
+        if (nodeGroups.length >= 12 && hasE3 && hasE7 && hasTimingBadge && hasWatchers) {
+          return {
+            flowNodes: nodeGroups.length,
+            watcherCount: watcherCards.length,
+            metaChips,
+            dslLength: dsl.length,
+            hasE3,
+            hasE7,
+            hasTimingBadge
+          };
         }
         return null;
       })()`,
       10000,
-      'tc06 综合示范用例脚本与流程图画布正常渲染'
+      'tc06 综合示范用例脚本、事件触发器卡片与时序角标正常渲染'
     )
-    console.log('  [OK] tc06 综合示范用例流程图画布渲染结果:', JSON.stringify(tc06RenderInfo))
+    console.log('  [OK] tc06 综合示范用例流程图画布与事件触发器卡片渲染结果:', JSON.stringify(tc06RenderInfo))
+
+    // 点击「流程图 → 脚本」验证 syncFlowToDsl 无损保留 parameters、sampling_rules、event_watchers、time_window、extended_observe_ms
+    const tc06RoundtripCheck = await win.webContents.executeJavaScript(`
+      (async () => {
+        const btns = Array.from(document.querySelectorAll('.ed-btn'));
+        const f2dBtn = btns.find(b => b.textContent.includes('流程图 → 脚本'));
+        if (!f2dBtn) throw new Error('未找到 流程图 → 脚本 按钮');
+        f2dBtn.click();
+        await new Promise(r => setTimeout(r, 600));
+        const dsl = document.querySelector('textarea.code-input')?.value || '';
+        return {
+          hasParam: dsl.includes('参数 SIM_RATE'),
+          hasSampling: dsl.includes('采样 [') && dsl.includes('周期 400ms'),
+          hasWatcherW1: dsl.includes('当 W1'),
+          hasWatcherW2: dsl.includes('当 W2'),
+          hasTimeWindow: dsl.includes('时间窗口') && dsl.includes('相对 E2'),
+          hasExtendedObs: dsl.includes('扩展观察 3000ms')
+        };
+      })()
+    `)
+    console.log('  [OK] tc06「流程图 → 脚本」双向无损同步校验:', JSON.stringify(tc06RoundtripCheck))
+    if (!Object.values(tc06RoundtripCheck).every(Boolean)) {
+      throw new Error('tc06 流程图 → 脚本 无损同步缺失字段: ' + JSON.stringify(tc06RoundtripCheck))
+    }
 
     console.log('\n=== [Stage 5 UI - Step 3] 验证 DslCodeEditor 行号、高亮及 /root/ 资源路径自动补全 ===')
     // 切换回 tc01 方便后续快速实跑
