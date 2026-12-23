@@ -44,6 +44,50 @@ export type FlowNodeKind =
 
 export type StageName = '环境准备' | '测试执行' | '环境清理'
 
+export interface StepTimeWindowSpec {
+  at_least_ms: number
+  at_most_ms: number
+  after_step_id?: string
+}
+
+export interface EventWatcherActionSpec {
+  step_id: string
+  name?: string
+  node_name: string
+  type: 'step' | 'assertion' | string
+  action?: 'command' | 'wait' | 'wait_until' | string
+  category?: 'command' | 'fault' | string
+  path?: string
+  args?: Record<string, any>
+  duration_ms?: number
+  timeout_ms?: number
+  mode?: 'immediate' | 'within' | 'hold' | string
+  within_ms?: number
+  hold_ms?: number
+  extended_observe_ms?: number
+  condition_tree?: Record<string, any>
+  condition_text?: string
+  op?: string
+  expected?: any
+  drms_statement?: string
+  time_window?: StepTimeWindowSpec
+}
+
+export interface EventWatcherSpec {
+  watcher_id: string
+  stage: StageName
+  condition_tree?: Record<string, any>
+  condition_text: string
+  path?: string
+  op?: string
+  expected?: any
+  delay_ms?: number
+  max_triggers?: number
+  actions: EventWatcherActionSpec[]
+  _line?: number
+  _col?: number
+}
+
 export interface FlowGraphNode {
   id: string
   kind: FlowNodeKind
@@ -71,7 +115,7 @@ export interface FlowGraphSpec {
   case_name: string
   parameters?: Array<{ name: string; value: any }>
   sampling_rules: any[]
-  event_watchers?: any[]
+  event_watchers?: EventWatcherSpec[]
   nodes: FlowGraphNode[]
   edges: FlowGraphEdge[]
 }

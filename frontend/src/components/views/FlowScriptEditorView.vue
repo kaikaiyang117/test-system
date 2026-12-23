@@ -21,6 +21,7 @@
         <button class="ed-btn" @click="store.syncDslToFlow()">脚本 → 流程图</button>
         <button class="ed-btn" @click="store.syncFlowToDsl()">流程图 → 脚本</button>
         <button class="ed-btn" @click="openAddEndModal">+ 添加流程节点</button>
+        <button class="ed-btn watcher-add-btn" @click="openAddWatcherModal">+ 事件触发器</button>
       </div>
 
       <div class="tb-group">
@@ -48,7 +49,7 @@
         <div class="pane-hdr">
           <div class="pane-title-col">
             <strong>测试执行流程图 ({{ store.flowGraph.case_name }})</strong>
-            <span class="pane-tip">单击选中 · 双击节点编辑 · Delete 删除 · 圆点切换断点</span>
+            <span class="pane-tip">单击选中 · 双击节点编辑 · 拖拽调整顺序 · Delete 删除 · 圆点切换断点</span>
           </div>
           <div class="node-action-bar">
             <span v-if="selectedNode" class="sel-pill">
@@ -77,6 +78,77 @@
             >
               删除选中节点
             </button>
+          </div>
+        </div>
+
+        <!-- Stage-level Background Event Watchers Bar & Metadata Strip -->
+        <div class="watcher-strip">
+          <div class="watcher-strip-hdr" @click="watchersExpanded = !watchersExpanded">
+            <div class="ws-left">
+              <span class="ws-caret">{{ watchersExpanded ? '▾' : '▸' }}</span>
+              <span class="ws-title">⚡ 阶段后台事件触发器 (EventWatchers)</span>
+              <span class="ws-count" :class="{ 'has-items': eventWatchers.length > 0 }">
+                {{ eventWatchers.length }}
+              </span>
+              <span v-if="triggeredWatcherCount > 0" class="ws-trig-pill">
+                运行期已命中 {{ triggeredWatcherCount }}
+              </span>
+            </div>
+            <div class="ws-right" @click.stop>
+              <span v-if="parameterCount > 0" class="meta-chip" title="用例全局参数声明已关联保留">
+                参数 ×{{ parameterCount }}
+              </span>
+              <span v-if="samplingRuleCount > 0" class="meta-chip" title="阶段周期采样声明已关联保留">
+                采样块 ×{{ samplingRuleCount }}
+              </span>
+              <button class="mini-btn watcher-mini-add" @click="openAddWatcherModal">
+                + 新增触发器
+              </button>
+            </div>
+          </div>
+
+          <div v-if="watchersExpanded && eventWatchers.length > 0" class="watcher-cards-wrap">
+            <div
+              v-for="(ew, idx) in eventWatchers"
+              :key="ew.watcher_id || 'ew-' + idx"
+              class="watcher-card"
+              :class="watcherCardClass(ew)"
+              @click="openEditWatcherModal(idx)"
+              title="点击编辑该后台事件触发器"
+            >
+              <div class="wc-top">
+                <div class="wc-badges">
+                  <span class="wc-id">[{{ ew.watcher_id }}]</span>
+                  <span class="wc-stage" :class="stageClass(ew.stage)">{{ ew.stage || '测试执行' }}</span>
+                  <span class="wc-mon">监测: {{ watcherMonitorNode(ew) }}</span>
+                  <span class="wc-delay">⏱ 延迟 {{ Number(ew.delay_ms || 0) }}ms</span>
+                  <span class="wc-status" :class="watcherExecStatus(ew).state">
+                    {{ watcherExecStatus(ew).label }}
+                  </span>
+                </div>
+                <div class="wc-actions" @click.stop>
+                  <button class="wc-btn" @click="openEditWatcherModal(idx)">编辑</button>
+                  <button class="wc-btn danger" @click="deleteWatcher(idx)">删除</button>
+                </div>
+              </div>
+
+              <div class="wc-cond">
+                <span class="wc-kw">当</span>
+                <code>({{ watcherConditionDisplay(ew) }})</code>
+              </div>
+
+              <div class="wc-act">
+                <span class="wc-arrow">↳ 响应动作:</span>
+                <span class="wc-act-text">{{ watcherActionSummary(ew) }}</span>
+              </div>
+
+              <div v-if="watcherExecStatus(ew).detail" class="wc-runtime-detail">
+                {{ watcherExecStatus(ew).detail }}
+              </div>
+            </div>
+          </div>
+          <div v-else-if="watchersExpanded && eventWatchers.length === 0" class="watcher-empty">
+            当前用例未配置后台事件触发器，可点击右侧「+ 新增触发器」在指定阶段异步监听资源状态并触发施测动作。
           </div>
         </div>
 
@@ -276,6 +348,51 @@
                   {{ fn.label }}
                 </text>
 
+                <!-- Executable node WITH Stage-3 timing / extended observation badges -->
+                <template v-else-if="hasNodeTimingBadges(fn)">
+                  <text :x="-boxHalfW(fn) + 26" y="-15" font-size="11" font-weight="700" fill="#4DCAD2">
+                    [{{ fn.id }}] {{ fn.node_name }}
+                  </text>
+                  <text
+                    :x="boxHalfW(fn) - 10"
+                    y="-15"
+                    text-anchor="end"
+                    font-size="10"
+                    :fill="kindBadgeColor(fn.kind)"
+                  >
+                    {{ kindLabel(fn.kind) }} · {{ stepExecStatusText(fn.id) }}
+                  </text>
+                  <text :x="-boxHalfW(fn) + 26" y="1" font-size="11.5" fill="#E6F4FF">
+                    {{ truncateLabel(fn.label, fn.parent_parallel_id ? 29 : 33) }}
+                  </text>
+                  <g
+                    v-for="pill in nodeTimingPills(fn)"
+                    :key="pill.key"
+                    :transform="`translate(${pill.x}, 9.5)`"
+                  >
+                    <rect
+                      x="0"
+                      y="0"
+                      :width="pill.width"
+                      height="16.5"
+                      rx="4"
+                      :fill="pill.fill"
+                      :stroke="pill.stroke"
+                      stroke-width="0.9"
+                    />
+                    <text
+                      x="6"
+                      y="11.8"
+                      font-size="9.5"
+                      font-weight="600"
+                      :fill="pill.textColor"
+                    >
+                      {{ pill.text }}
+                    </text>
+                  </g>
+                </template>
+
+                <!-- Standard 2-line executable node -->
                 <template v-else>
                   <text :x="-boxHalfW(fn) + 26" y="-5" font-size="11" font-weight="700" fill="#4DCAD2">
                     [{{ fn.id }}] {{ fn.node_name }}
@@ -351,12 +468,25 @@
       :visible="modalVisible"
       :mode="modalMode"
       :target-node="modalTargetNode"
-      :existing-ids="allNodeIds"
+      :existing-ids="allUsedIds"
       :node-options="store.knownNodeNames"
       :path-suggestions="store.globalResourcePaths"
       :selected-tree-path="store.selectedTreePath"
       @close="modalVisible = false"
       @submit="handleModalSubmit"
+    />
+
+    <!-- Stage-level Background EventWatcher Add / Edit Modal -->
+    <EventWatcherModal
+      :visible="watcherModalVisible"
+      :mode="watcherModalMode"
+      :target-watcher="modalTargetWatcher"
+      :existing-ids="allUsedIds"
+      :node-options="store.knownNodeNames"
+      :path-suggestions="store.globalResourcePaths"
+      :selected-tree-path="store.selectedTreePath"
+      @close="watcherModalVisible = false"
+      @submit="handleWatcherModalSubmit"
     />
   </div>
 </template>
@@ -364,9 +494,15 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
-import type { FlowGraphNode, CompilerDiagnostic } from '@/types/platform'
+import type {
+  FlowGraphNode,
+  CompilerDiagnostic,
+  EventWatcherSpec,
+  EventWatcherActionSpec
+} from '@/types/platform'
 import DslCodeEditor from '@/components/editor/DslCodeEditor.vue'
 import StepEditModal from '@/components/editor/StepEditModal.vue'
+import EventWatcherModal from '@/components/editor/EventWatcherModal.vue'
 
 const store = useTestPlatformStore()
 const selectedId = ref(store.currentTestcaseId)
@@ -380,10 +516,37 @@ const modalVisible = ref(false)
 const modalMode = ref<'edit' | 'insert_after' | 'add'>('add')
 const modalTargetNode = ref<FlowGraphNode | null>(null)
 
+// EventWatcher strip & EventWatcherModal state
+const watchersExpanded = ref(true)
+const watcherModalVisible = ref(false)
+const watcherModalMode = ref<'add' | 'edit'>('add')
+const editingWatcherIndex = ref<number>(-1)
+const modalTargetWatcher = ref<EventWatcherSpec | null>(null)
+
 watch(() => store.currentTestcaseId, (v) => {
   selectedId.value = v
   saveAsId.value = v
 })
+
+const eventWatchers = computed<EventWatcherSpec[]>(() =>
+  Array.isArray(store.flowGraph.event_watchers) ? store.flowGraph.event_watchers : []
+)
+
+const parameterCount = computed(() =>
+  Array.isArray(store.flowGraph.parameters) ? store.flowGraph.parameters.length : 0
+)
+
+const samplingRuleCount = computed(() =>
+  Array.isArray(store.flowGraph.sampling_rules) ? store.flowGraph.sampling_rules.length : 0
+)
+
+watch(
+  () => eventWatchers.value.length,
+  (len) => {
+    if (len > 0) watchersExpanded.value = true
+  },
+  { immediate: true }
+)
 
 const nodeByIdMap = computed(() => {
   const m = new Map<string, FlowGraphNode>()
@@ -393,11 +556,27 @@ const nodeByIdMap = computed(() => {
   return m
 })
 
-const allNodeIds = computed(() =>
-  store.flowGraph.nodes
-    .filter(n => n.kind !== 'stage_header' && n.kind !== 'join')
-    .map(n => n.id)
-)
+// Collect all step IDs, parallel block IDs, watcher IDs, and watcher action IDs to guarantee uniqueness
+const allUsedIds = computed(() => {
+  const ids = new Set<string>()
+  for (const n of store.flowGraph.nodes) {
+    if (n.kind !== 'stage_header' && n.kind !== 'join') {
+      ids.add(n.id)
+    }
+    if (n.parent_parallel_id) {
+      ids.add(n.parent_parallel_id)
+    }
+  }
+  for (const ew of eventWatchers.value) {
+    if (ew.watcher_id) ids.add(ew.watcher_id)
+    if (Array.isArray(ew.actions)) {
+      for (const act of ew.actions) {
+        if (act?.step_id) ids.add(act.step_id)
+      }
+    }
+  }
+  return Array.from(ids)
+})
 
 const selectedNode = computed(() =>
   selectedNodeId.value ? (nodeByIdMap.value.get(selectedNodeId.value) || null) : null
@@ -432,23 +611,330 @@ async function handleRun(singleStep: boolean) {
   }
 }
 
+// ============================================================================
+// Stage-3 Node Timing Window & Extended Observation Badges
+// ============================================================================
+
+function nodeTimeWindowText(fn: FlowGraphNode, compact = false): string {
+  const tw = fn.spec?.time_window
+  if (!tw || typeof tw !== 'object') return ''
+  if (tw.at_least_ms === undefined && tw.at_most_ms === undefined) return ''
+  const lo = Number(tw.at_least_ms ?? 0)
+  const hi = Number(tw.at_most_ms ?? 0)
+  const ref = tw.after_step_id ? ` @${tw.after_step_id}` : ''
+  return compact ? `⏱ ${lo}~${hi}ms${ref}` : `⏱ 窗口 ${lo}~${hi}ms${ref}`
+}
+
+function nodeObserveText(fn: FlowGraphNode, compact = false): string {
+  const obs = Number(fn.spec?.extended_observe_ms || 0)
+  if (!(obs > 0)) return ''
+  return compact ? `👁 +${obs}ms` : `👁 扩展观察 +${obs}ms`
+}
+
+function hasNodeTimingBadges(fn: FlowGraphNode): boolean {
+  if (fn.kind === 'stage_header' || fn.kind === 'condition' || fn.kind === 'join') {
+    return false
+  }
+  return Boolean(nodeTimeWindowText(fn) || nodeObserveText(fn))
+}
+
+function estimatePillTextWidth(text: string): number {
+  let w = 0
+  for (const ch of text) {
+    w += ch.charCodeAt(0) > 255 ? 10.2 : 5.7
+  }
+  return Math.ceil(w) + 12
+}
+
+interface TimingPillRender {
+  key: string
+  text: string
+  x: number
+  width: number
+  fill: string
+  stroke: string
+  textColor: string
+}
+
+function nodeTimingPills(fn: FlowGraphNode): TimingPillRender[] {
+  const hasTw = Boolean(nodeTimeWindowText(fn))
+  const hasObs = Boolean(nodeObserveText(fn))
+  if (!hasTw && !hasObs) return []
+
+  const halfW = boxHalfW(fn)
+  const startX = -halfW + 26
+  const maxRight = halfW - 8
+  const availWidth = maxRight - startX
+
+  let twLabel = hasTw ? nodeTimeWindowText(fn, false) : ''
+  let obsLabel = hasObs ? nodeObserveText(fn, false) : ''
+
+  if (hasTw && hasObs) {
+    const fullTotal = estimatePillTextWidth(twLabel) + 6 + estimatePillTextWidth(obsLabel)
+    if (fullTotal > availWidth) {
+      twLabel = nodeTimeWindowText(fn, true)
+      obsLabel = nodeObserveText(fn, true)
+    }
+  }
+
+  const pills: TimingPillRender[] = []
+  let curX = startX
+
+  if (twLabel) {
+    const maxTwW = hasObs ? Math.max(80, availWidth - estimatePillTextWidth(obsLabel) - 6) : availWidth
+    let disp = twLabel
+    while (disp.length > 8 && estimatePillTextWidth(disp) > maxTwW) {
+      disp = disp.slice(0, disp.length - 2) + '…'
+    }
+    const w = Math.min(maxTwW, estimatePillTextWidth(disp))
+    pills.push({
+      key: 'tw',
+      text: disp,
+      x: curX,
+      width: w,
+      fill: 'rgba(245, 176, 65, 0.16)',
+      stroke: 'rgba(245, 176, 65, 0.72)',
+      textColor: '#FFD166'
+    })
+    curX += w + 6
+  }
+
+  if (obsLabel) {
+    const remW = Math.max(64, maxRight - curX)
+    let disp = obsLabel
+    while (disp.length > 6 && estimatePillTextWidth(disp) > remW) {
+      disp = disp.slice(0, disp.length - 2) + '…'
+    }
+    const w = Math.min(remW, estimatePillTextWidth(disp))
+    pills.push({
+      key: 'obs',
+      text: disp,
+      x: curX,
+      width: w,
+      fill: 'rgba(77, 202, 210, 0.16)',
+      stroke: 'rgba(77, 202, 210, 0.72)',
+      textColor: '#9CF6FB'
+    })
+  }
+
+  return pills
+}
+
 function boxHalfW(fn: FlowGraphNode): number {
   if (fn.kind === 'condition') return 128
   if (fn.kind === 'join') return 68
   if (fn.kind === 'stage_header') return 94
+  if (hasNodeTimingBadges(fn) && !fn.parent_parallel_id) {
+    return nodeTimeWindowText(fn) && nodeObserveText(fn) ? 136 : 124
+  }
   return 116
 }
 
 function boxHalfH(fn: FlowGraphNode): number {
   if (fn.kind === 'condition') return 35
   if (fn.kind === 'join') return 14
+  if (hasNodeTimingBadges(fn)) return 33
   return 24
 }
+
+// ============================================================================
+// Stage-3 Event Watchers Display & CRUD Helpers
+// ============================================================================
+
+function extractNodesFromText(expr: string): string[] {
+  const set = new Set<string>()
+  const re = /\/root\/([^/\s,{}()\[\];"'=!<>]+)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(expr)) !== null) {
+    if (m[1]) set.add(m[1])
+  }
+  return Array.from(set)
+}
+
+function watcherConditionDisplay(ew: EventWatcherSpec): string {
+  if (ew.condition_text) return ew.condition_text
+  if (ew.path) {
+    const exp =
+      typeof ew.expected === 'string'
+        ? `"${ew.expected}"`
+        : JSON.stringify(ew.expected ?? 1)
+    return `${ew.path} ${ew.op || '=='} ${exp}`
+  }
+  return '未配置条件'
+}
+
+function watcherMonitorNode(ew: EventWatcherSpec): string {
+  const nodes = extractNodesFromText(ew.condition_text || ew.path || '')
+  if (nodes.length === 0) return '全局监听'
+  if (nodes.length === 1) return nodes[0]
+  return `${nodes[0]} 等${nodes.length}节点`
+}
+
+function formatSingleWatcherAction(act: EventWatcherActionSpec): string {
+  const nodeTag = `[${act.node_name || '未指定节点'}]`
+  if (act.type === 'assertion') {
+    return `${nodeTag} 断言 ${act.condition_text || act.path || ''}`
+  }
+  if (act.action === 'wait') {
+    return `${nodeTag} 等待 ${act.duration_ms ?? 1000}ms`
+  }
+  if (act.action === 'wait_until') {
+    return `${nodeTag} 等待直到 ${act.path || ''}`
+  }
+  if (act.drms_statement) {
+    return `${nodeTag} DRMS语句 ${truncateLabel(act.drms_statement, 36)}`
+  }
+  const verb = act.category === 'fault' ? '注入故障' : '调用'
+  return `${nodeTag} ${verb} ${act.path || ''}`
+}
+
+function watcherActionSummary(ew: EventWatcherSpec): string {
+  if (!Array.isArray(ew.actions) || ew.actions.length === 0) {
+    return '无绑定动作'
+  }
+  return ew.actions.map(formatSingleWatcherAction).join(' ； ')
+}
+
+function stageClass(stg?: string): string {
+  if (stg === '环境准备') return 'stg-setup'
+  if (stg === '环境清理') return 'stg-cleanup'
+  return 'stg-exec'
+}
+
+interface WatcherRuntimeDisplay {
+  state: 'triggered' | 'running' | 'failed' | 'armed' | 'idle'
+  label: string
+  detail: string
+}
+
+function watcherExecStatus(ew: EventWatcherSpec): WatcherRuntimeDisplay {
+  const wid = ew.watcher_id
+  const stepMap = store.activeRun.step_statuses || {}
+  const direct = wid ? stepMap[wid] : undefined
+
+  // Check child action execution status if watcher has fired
+  let anyActRunning = false
+  let anyActFailed = false
+  let actFailDetail = ''
+  if (Array.isArray(ew.actions)) {
+    for (const act of ew.actions) {
+      const ast = act?.step_id ? stepMap[act.step_id] : undefined
+      if (ast?.status === 'running') anyActRunning = true
+      if (ast?.status === 'failed') {
+        anyActFailed = true
+        actFailDetail = ast.detail || ''
+      }
+    }
+  }
+
+  // Fallback check on liveStepLogs for current active run
+  const liveHit =
+    store.activeRun.run_id && store.liveRunId === store.activeRun.run_id
+      ? store.liveStepLogs.find(
+          l =>
+            l.step_id === wid &&
+            (l.action_type === 'event_triggered' || l.action_type === 'event_trigger')
+        )
+      : undefined
+
+  if (anyActFailed || direct?.status === 'failed') {
+    return {
+      state: 'failed',
+      label: '⚠ 响应失败',
+      detail: actFailDetail || direct?.detail || ''
+    }
+  }
+
+  if (anyActRunning || direct?.status === 'running') {
+    return {
+      state: 'running',
+      label: '⚡ 触发执行中',
+      detail: direct?.detail || liveHit?.message || ''
+    }
+  }
+
+  if (direct?.status === 'passed' || liveHit) {
+    return {
+      state: 'triggered',
+      label: '⚡ 已触发',
+      detail: direct?.detail || liveHit?.message || ''
+    }
+  }
+
+  if (store.activeRun.running && store.activeRun.current_stage === (ew.stage || '测试执行')) {
+    return {
+      state: 'armed',
+      label: '● 监听中',
+      detail: ''
+    }
+  }
+
+  return {
+    state: 'idle',
+    label: '待监听',
+    detail: ''
+  }
+}
+
+function watcherCardClass(ew: EventWatcherSpec): string {
+  const st = watcherExecStatus(ew).state
+  return `is-${st}`
+}
+
+const triggeredWatcherCount = computed(() =>
+  eventWatchers.value.filter((ew) => {
+    const st = watcherExecStatus(ew).state
+    return st === 'triggered' || st === 'running' || st === 'failed'
+  }).length
+)
+
+function openAddWatcherModal() {
+  watcherModalMode.value = 'add'
+  editingWatcherIndex.value = -1
+  modalTargetWatcher.value = null
+  watcherModalVisible.value = true
+}
+
+function openEditWatcherModal(idx: number) {
+  const target = eventWatchers.value[idx]
+  if (!target) return
+  watcherModalMode.value = 'edit'
+  editingWatcherIndex.value = idx
+  modalTargetWatcher.value = target
+  watcherModalVisible.value = true
+}
+
+async function deleteWatcher(idx: number) {
+  const next = [...eventWatchers.value]
+  if (idx < 0 || idx >= next.length) return
+  next.splice(idx, 1)
+  store.flowGraph.event_watchers = next
+  await store.syncFlowToDsl()
+}
+
+async function handleWatcherModalSubmit(watcher: EventWatcherSpec) {
+  const next = [...eventWatchers.value]
+  if (watcherModalMode.value === 'edit' && editingWatcherIndex.value >= 0 && editingWatcherIndex.value < next.length) {
+    next[editingWatcherIndex.value] = watcher
+  } else {
+    next.push(watcher)
+  }
+  // Ensure condition_tree is absent so backend /api/compiler/to-dsl re-parses condition_text cleanly
+  delete (watcher as Record<string, any>).condition_tree
+  store.flowGraph.event_watchers = next
+  watchersExpanded.value = true
+  watcherModalVisible.value = false
+  await store.syncFlowToDsl()
+}
+
+// ============================================================================
+// SVG Flowchart Geometry, Branch States & Dragging
+// ============================================================================
 
 const svgWidth = computed(() => {
   let maxX = 840
   for (const n of store.flowGraph.nodes) {
-    maxX = Math.max(maxX, n.x + 180)
+    maxX = Math.max(maxX, n.x + 190)
   }
   return maxX
 })
@@ -456,7 +942,7 @@ const svgWidth = computed(() => {
 const svgHeight = computed(() => {
   let maxY = 580
   for (const n of store.flowGraph.nodes) {
-    maxY = Math.max(maxY, n.y + 85)
+    maxY = Math.max(maxY, n.y + 92)
   }
   return maxY
 })
@@ -592,13 +1078,33 @@ function conditionDecisionBadge(condId: string): string {
   return `已命中: ${dec.edge_label}`
 }
 
-// SVG Coordinate Conversion & Dragging with Movement Threshold
+// SVG Coordinate Conversion & Dragging with Reorder Detection
 const draggingNode = ref<FlowGraphNode | null>(null)
 let dragStartMouseX = 0
 let dragStartMouseY = 0
 let dragStartNodeX = 0
 let dragStartNodeY = 0
 let dragMoved = false
+let dragInitialScopeSig = ''
+
+function computeScopeOrderSignature(stage: string, parentIfId = '', parentIfBranch = ''): string {
+  return store.flowGraph.nodes
+    .filter(
+      n =>
+        n.stage === stage &&
+        n.kind !== 'stage_header' &&
+        n.kind !== 'join' &&
+        (n.parent_if_id || '') === parentIfId &&
+        (n.parent_if_branch || '') === parentIfBranch
+    )
+    .slice()
+    .sort((a, b) => {
+      if (Math.abs(a.y - b.y) > 5) return a.y - b.y
+      return a.x - b.x
+    })
+    .map(n => n.id)
+    .join(',')
+}
 
 function clientToSvgPoint(ev: MouseEvent): { x: number; y: number } {
   const svg = flowSvgEl.value
@@ -623,6 +1129,11 @@ function onNodeMouseDown(ev: MouseEvent, fn: FlowGraphNode) {
   dragStartNodeX = fn.x
   dragStartNodeY = fn.y
   dragMoved = false
+  dragInitialScopeSig = computeScopeOrderSignature(
+    fn.stage,
+    fn.parent_if_id || '',
+    fn.parent_if_branch || ''
+  )
 }
 
 function onDragMove(ev: MouseEvent) {
@@ -636,8 +1147,21 @@ function onDragMove(ev: MouseEvent) {
   draggingNode.value.y = Math.max(45, Math.round(dragStartNodeY + dy))
 }
 
-function onDragEnd() {
+async function onDragEnd() {
+  const dragged = draggingNode.value
+  const wasMoved = dragMoved
   draggingNode.value = null
+  dragMoved = false
+  if (!dragged || !wasMoved) return
+
+  const nextSig = computeScopeOrderSignature(
+    dragged.stage,
+    dragged.parent_if_id || '',
+    dragged.parent_if_branch || ''
+  )
+  if (nextSig !== dragInitialScopeSig) {
+    await store.syncFlowToDsl()
+  }
 }
 
 function onNodeClick(fn: FlowGraphNode) {
@@ -712,7 +1236,7 @@ async function deleteSelectedNode() {
 }
 
 function onEditorKeyDown(ev: KeyboardEvent) {
-  if (modalVisible.value) return
+  if (modalVisible.value || watcherModalVisible.value) return
   if (ev.key !== 'Delete' && ev.key !== 'Backspace') return
   const activeTag = (document.activeElement?.tagName || '').toUpperCase()
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag)) return
@@ -744,6 +1268,14 @@ async function handleModalSubmit(payload: {
         delete edited.parent_if_branch
       }
       store.flowGraph.nodes[idx] = edited
+      // If a step ID was renamed, update any time_window.after_step_id references pointing to oldId
+      if (oldId !== edited.id) {
+        for (const n of store.flowGraph.nodes) {
+          if (n.spec?.time_window?.after_step_id === oldId) {
+            n.spec.time_window.after_step_id = edited.id
+          }
+        }
+      }
       // If a condition node ID was renamed, update child parent_if_id references
       if (edited.kind === 'condition' && oldId !== edited.id) {
         for (const n of store.flowGraph.nodes) {
@@ -872,8 +1404,14 @@ function nodeTooltip(fn: FlowGraphNode): string {
     const decStr = dec ? `\n运行期求值: ${dec.edge_label} (${dec.detail})` : ''
     return `[${fn.id}] 条件分支: ${fn.label}${decStr}\n(双击可编辑条件表达式)`
   }
+  const lines = [`[${fn.id}] ${fn.label}`]
+  const tw = nodeTimeWindowText(fn, false)
+  if (tw) lines.push(`时序约束: ${tw}`)
+  const obs = nodeObserveText(fn, false)
+  if (obs) lines.push(`观察期设置: ${obs}`)
   const detail = store.activeRun.step_statuses?.[fn.id]?.detail
-  return `[${fn.id}] ${fn.label}${detail ? '\n' + detail : ''}`
+  if (detail) lines.push(detail)
+  return lines.join('\n')
 }
 
 function kindLabel(k: string): string {
@@ -987,6 +1525,14 @@ function insertFaultTemplate() {
 }
 .ed-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--text-bright); }
 .ed-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.ed-btn.watcher-add-btn {
+  border-color: rgba(245, 176, 65, 0.55);
+  color: #FFD166;
+}
+.ed-btn.watcher-add-btn:hover:not(:disabled) {
+  border-color: #F5B041;
+  background: rgba(245, 176, 65, 0.16);
+}
 .ed-btn.run-btn { background: rgba(0, 204, 102, 0.22); border-color: #00CC66; color: #58FF9A; font-weight: 700; }
 .ed-btn.step-btn { background: rgba(255, 165, 0, 0.2); border-color: #FFA500; color: #FFD070; font-weight: 700; }
 
@@ -1043,6 +1589,299 @@ function insertFaultTemplate() {
   border: 1px solid rgba(77, 202, 210, 0.35);
   padding: 1px 7px;
   border-radius: 10px;
+}
+
+/* Stage-level Event Watchers Visual Strip */
+.watcher-strip {
+  background: rgba(0, 26, 48, 0.92);
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.watcher-strip-hdr {
+  padding: 5px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.watcher-strip-hdr:hover {
+  background: rgba(77, 202, 210, 0.06);
+}
+
+.ws-left, .ws-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ws-caret {
+  font-size: 11px;
+  color: #FFD166;
+  width: 11px;
+}
+
+.ws-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #FFD166;
+}
+
+.ws-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-dim);
+}
+.ws-count.has-items {
+  background: rgba(245, 176, 65, 0.22);
+  border: 1px solid rgba(245, 176, 65, 0.55);
+  color: #FFE082;
+  font-weight: 700;
+}
+
+.ws-trig-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: rgba(0, 230, 118, 0.18);
+  border: 1px solid #00E676;
+  color: #69FFAB;
+}
+
+.meta-chip {
+  font-size: 10.5px;
+  color: #9BC5E2;
+  background: rgba(77, 202, 210, 0.1);
+  border: 1px solid rgba(77, 202, 210, 0.28);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.watcher-mini-add {
+  color: #FFD166 !important;
+  border-color: rgba(245, 176, 65, 0.5) !important;
+}
+.watcher-mini-add:hover {
+  border-color: #F5B041 !important;
+  background: rgba(245, 176, 65, 0.16) !important;
+}
+
+.watcher-cards-wrap {
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 4px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.watcher-empty {
+  padding: 4px 12px 7px 26px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.watcher-card {
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: rgba(0, 37, 64, 0.85);
+  border: 1px solid rgba(245, 176, 65, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.watcher-card:hover {
+  border-color: #F5B041;
+  background: rgba(5, 48, 82, 0.92);
+}
+.watcher-card.is-triggered {
+  border-color: #00E676;
+  background: rgba(6, 58, 38, 0.72);
+  box-shadow: 0 0 10px rgba(0, 230, 118, 0.22);
+}
+.watcher-card.is-running {
+  border-color: #4DCAD2;
+  background: rgba(0, 68, 108, 0.75);
+  box-shadow: 0 0 10px rgba(77, 202, 210, 0.25);
+}
+.watcher-card.is-failed {
+  border-color: #FF5555;
+  background: rgba(74, 24, 32, 0.72);
+}
+.watcher-card.is-armed {
+  border-color: rgba(245, 176, 65, 0.75);
+}
+
+.wc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wc-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+
+.wc-id {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: #FFD166;
+}
+
+.wc-stage {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0.5px 6px;
+  border-radius: 3px;
+}
+.wc-stage.stg-setup {
+  background: rgba(77, 202, 210, 0.18);
+  color: #8BE9FD;
+}
+.wc-stage.stg-exec {
+  background: rgba(245, 176, 65, 0.2);
+  color: #FFE082;
+}
+.wc-stage.stg-cleanup {
+  background: rgba(166, 216, 245, 0.16);
+  color: #B8E0FA;
+}
+
+.wc-mon {
+  color: #A6D8F5;
+}
+
+.wc-delay {
+  font-family: var(--font-mono);
+  color: #9CF6FB;
+  background: rgba(77, 202, 210, 0.12);
+  padding: 0 5px;
+  border-radius: 3px;
+}
+
+.wc-status {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0.5px 6px;
+  border-radius: 8px;
+}
+.wc-status.triggered {
+  background: rgba(0, 230, 118, 0.22);
+  color: #69FFAB;
+  border: 1px solid rgba(0, 230, 118, 0.65);
+}
+.wc-status.running {
+  background: rgba(77, 202, 210, 0.22);
+  color: #9CF6FB;
+  border: 1px solid #4DCAD2;
+}
+.wc-status.failed {
+  background: rgba(255, 85, 85, 0.22);
+  color: #FF8888;
+  border: 1px solid #FF5555;
+}
+.wc-status.armed {
+  background: rgba(245, 176, 65, 0.18);
+  color: #FFD166;
+}
+.wc-status.idle {
+  color: var(--text-dim);
+}
+
+.wc-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wc-btn {
+  padding: 1px 7px;
+  font-size: 10.5px;
+  background: rgba(0, 22, 42, 0.8);
+  border: 1px solid var(--border-light);
+  color: var(--accent);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.wc-btn:hover {
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+.wc-btn.danger {
+  color: #FF8888;
+  border-color: rgba(255, 85, 85, 0.4);
+}
+.wc-btn.danger:hover {
+  border-color: #FF5555;
+  background: rgba(204, 51, 51, 0.22);
+}
+
+.wc-cond {
+  font-size: 11px;
+  color: #E6F4FF;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.wc-kw {
+  color: #FFD166;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wc-cond code {
+  font-family: var(--font-mono);
+  color: #D6F0FF;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-act {
+  font-size: 11px;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.wc-arrow {
+  color: #8BE9FD;
+  flex-shrink: 0;
+}
+
+.wc-act-text {
+  font-family: var(--font-mono);
+  color: #B9E2FA;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-runtime-detail {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: #69FFAB;
+  padding-top: 1px;
 }
 
 .flow-scroll {

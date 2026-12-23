@@ -12,16 +12,11 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "d3-force": "^3.0.0",
-    "d3-selection": "^3.0.0",
     "pinia": "^2.1.7",
     "vue": "^3.4.21"
   },
   "devDependencies": {
-    "@types/d3-force": "^3.0.9",
-    "@types/d3-selection": "^3.0.10",
     "@vitejs/plugin-vue": "^5.0.4",
-    "cross-env": "^10.1.0",
     "electron": "^28.2.0",
     "electron-builder": "^24.13.3",
     "typescript": "^5.4.0",

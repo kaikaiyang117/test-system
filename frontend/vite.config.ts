@@ -14,6 +14,13 @@ export default defineConfig({
     electron({
       main: {
         entry: 'electron/main.ts',
+        onstart({ startup }) {
+          if (process.platform === 'linux') {
+            startup(['.', '--no-sandbox'])
+          } else {
+            startup()
+          }
+        },
       },
       preload: {
         input: 'electron/preload.ts',

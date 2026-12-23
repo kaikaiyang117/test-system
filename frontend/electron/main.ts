@@ -1,19 +1,45 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
-import { join } from 'path'
+import { join, resolve, dirname } from 'path'
 import { readFileSync, existsSync } from 'fs'
 import { execFile } from 'child_process'
 import * as http from 'http'
 
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true'
 app.commandLine.appendSwitch('disable-gpu-vsync')
+app.commandLine.appendSwitch('disable-dev-shm-usage')
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('no-sandbox')
+}
 Menu.setApplicationMenu(null)
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.thesis.unmanned-cluster-test-client')
 }
 
+function resolveProjectRoot(): string {
+  const envRoot = process.env.THESIS_PROJECT_ROOT?.trim()
+  if (envRoot && existsSync(envRoot)) {
+    return resolve(envRoot)
+  }
+
+  for (const seed of [__dirname, process.cwd()]) {
+    if (!seed) continue
+    let cur = resolve(seed)
+    while (true) {
+      if (existsSync(join(cur, 'configs/cluster_nodes.json'))) {
+        return cur
+      }
+      const parent = dirname(cur)
+      if (parent === cur) break
+      cur = parent
+    }
+  }
+
+  return '/home/mars/thesis-project'
+}
+
 let mainWindow: BrowserWindow | null = null
-const PROJECT_ROOT = '/home/mars/thesis-project'
+const PROJECT_ROOT = resolveProjectRoot()
 
 function getAppIconPath() {
   const ext = process.platform === 'win32' ? '.ico' : '.png'
