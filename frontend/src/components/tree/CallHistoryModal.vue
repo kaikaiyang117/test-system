@@ -4,8 +4,10 @@
       <div class="modal-panel">
         <div class="modal-header">
           <div class="modal-header-left">
-            <h3 class="modal-title">命令执行与耗时记录</h3>
-            <span class="modal-platform-badge">{{ nodeFilter || '全部节点' }}</span>
+            <h3 class="modal-title">施测指令执行与耗时记录</h3>
+            <span class="modal-platform-badge">
+              {{ nodeFilter === 'ALL' || !nodeFilter ? '全部节点' : nodeFilter }}
+            </span>
             <span class="modal-count">{{ records.length }} 条</span>
           </div>
           <div class="modal-header-right">
@@ -15,14 +17,14 @@
         </div>
 
         <div class="modal-body">
-          <div v-if="loading" class="modal-empty">正在从中心控制节点加载记录...</div>
-          <div v-else-if="records.length === 0" class="modal-empty">暂无命令调用记录</div>
+          <div v-if="loading" class="modal-empty">正在从中心编排控制端加载记录...</div>
+          <div v-else-if="records.length === 0" class="modal-empty">暂无施测指令调用记录</div>
           <table v-else class="hist-table">
             <thead>
               <tr>
                 <th>时间</th>
                 <th>受控节点</th>
-                <th>命令路径</th>
+                <th>施测资源路径</th>
                 <th>耗时 (ms)</th>
                 <th>状态与输出摘要</th>
               </tr>
@@ -30,11 +32,11 @@
             <tbody>
               <tr v-for="(r, idx) in records" :key="idx">
                 <td class="mono">{{ fmtTime(r.timestamp) }}</td>
-                <td>{{ r.node_name || r.agentName }}</td>
-                <td class="mono">{{ r.resource_path || r.agentPath }}</td>
+                <td class="node-col">{{ r.node_name || r.agentName }}</td>
+                <td class="mono">{{ sanitizeDisplayText(r.resource_path || r.agentPath) }}</td>
                 <td class="mono">{{ (r.duration_ms ?? 0).toFixed(2) }}</td>
                 <td :class="r.success ? 'ok' : 'fail'">
-                  {{ r.success ? '✓ ' : '✗ ' }}{{ r.message || '' }}
+                  {{ r.success ? '✓ ' : '✗ ' }}{{ sanitizeDisplayText(r.message || '') }}
                 </td>
               </tr>
             </tbody>
@@ -50,6 +52,7 @@ import { ref, watch } from 'vue'
 import type { CallHistoryRecord } from '@/types/tree'
 import { fetchCommandHistory } from '@/services/centerApi'
 import { useTestPlatformStore } from '@/stores/testPlatform'
+import { sanitizeDisplayText } from '@/utils/displayFormatters'
 
 const props = defineProps<{
   visible: boolean
@@ -72,9 +75,12 @@ async function loadHistory() {
   }
 }
 
-watch(() => props.visible, (v) => {
-  if (v) loadHistory()
-})
+watch(
+  () => props.visible,
+  (v) => {
+    if (v) loadHistory()
+  }
+)
 
 function fmtTime(ms: number): string {
   if (!ms) return '-'
@@ -86,62 +92,144 @@ function fmtTime(ms: number): string {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 10, 28, 0.76);
+  background: rgba(15, 23, 42, 0.38);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
 }
+
 .modal-panel {
-  width: 860px;
+  width: 880px;
   max-width: 92vw;
   height: 540px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-light);
+  background: #FFFFFF;
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
+
 .modal-header {
-  padding: 10px 14px;
-  background: var(--bg-secondary);
+  padding: 11px 16px;
+  background: #F8FAFC;
   border-bottom: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
-.modal-header-left, .modal-header-right { display: flex; align-items: center; gap: 8px; }
-.modal-title { font-size: 14px; color: var(--text-bright); }
-.modal-platform-badge {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: rgba(77, 202, 210, 0.15);
-  color: var(--accent);
+
+.modal-header-left,
+.modal-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.modal-count { font-size: 12px; color: var(--text-dim); }
-.modal-btn {
-  padding: 4px 10px;
+
+.modal-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.modal-platform-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #EFF6FF;
+  color: #1D6FE2;
+  border: 1px solid #BFDBFE;
+}
+
+.modal-count {
   font-size: 12px;
-  background: var(--bg-primary);
+  color: var(--text-dim);
+}
+
+.modal-btn {
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  background: #FFFFFF;
   border: 1px solid var(--border-light);
   color: var(--text-primary);
   border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: all 0.15s ease;
 }
-.modal-body { flex: 1; overflow: auto; }
-.modal-empty { padding: 40px; text-align: center; color: var(--text-dim); }
-.hist-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+
+.modal-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #EFF6FF;
+}
+
+.modal-body {
+  flex: 1;
+  overflow: auto;
+  background: #FFFFFF;
+}
+
+.modal-empty {
+  padding: 44px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.hist-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
 .hist-table th {
   position: sticky;
   top: 0;
   background: var(--bg-grid-header);
   color: var(--text-bright);
+  font-weight: 600;
   text-align: left;
-  padding: 6px 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-light);
+  z-index: 1;
 }
-.hist-table td { padding: 5px 10px; border-bottom: 1px solid var(--border); }
-.mono { font-family: var(--font-mono); font-size: 11.5px; }
-.ok { color: var(--color-online); }
-.fail { color: #FF7070; }
+
+.hist-table td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.hist-table tbody tr:nth-child(even) td {
+  background: var(--bg-grid-row-alt);
+}
+
+.hist-table tbody tr:hover td {
+  background: var(--bg-hover);
+}
+
+.node-col {
+  font-weight: 600;
+  color: var(--text-bright);
+  white-space: nowrap;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.ok {
+  color: var(--color-online);
+  font-weight: 500;
+}
+
+.fail {
+  color: var(--color-offline);
+  font-weight: 500;
+}
 </style>

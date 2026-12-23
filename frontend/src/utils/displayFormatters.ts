@@ -1,0 +1,590 @@
+import type {
+  AssertionResultRecord,
+  MetricSeriesMeta,
+  StepLogRecord,
+  TestRunSummary,
+  ActiveRunState
+} from '@/types/platform'
+
+/**
+ * 仅用于 UI 界面展示层的脱敏与友好化替换，绝不用于修改发往后端 API 或 .tdsl 脚本中的真实路径。
+ */
+export function sanitizeDisplayText(raw: string | null | undefined): string {
+  if (!raw) return ''
+  return String(raw)
+    .replace(/CRMS业务状态/g, '协同业务状态')
+    .replace(/执行CRMS语句/g, '执行协同控制指令')
+    .replace(/已接入CRMS节点数/g, '已接入协同节点数')
+    .replace(/CRMS/g, '协同软件')
+}
+
+export function shortMetricDisplayName(metricPath: string): string {
+  if (!metricPath) return ''
+  const parts = metricPath.split('/').filter(Boolean)
+  const last = parts[parts.length - 1] || metricPath
+  return sanitizeDisplayText(last)
+}
+
+export function inferMetricUnit(metricPath: string, fallbackUnit = ''): string {
+  if (fallbackUnit) return fallbackUnit
+  const p = metricPath || ''
+  if (p.includes('占用率') || p.includes('百分比') || p.endsWith('%') || p.includes('丢包率')) return '%'
+  if (p.endsWith('MB') || p.includes('内存MB') || p.includes('可用内存')) return 'MB'
+  if (p.endsWith('ms') || p.includes('耗时ms') || p.includes('延迟ms')) return 'ms'
+  if (p.includes('误差') || p.endsWith('真值m') || p.endsWith('坐标m') || /[^a-zA-Z]m$/.test(p)) return 'm'
+  if (p.includes('故障数') || p.includes('节点数')) return '个'
+  if (p.includes('#rowCount') || p.includes('行数')) return '行'
+  if (p.includes('置信度')) return ''
+  return ''
+}
+
+export function isResourceOverheadMetric(metricPath: string): boolean {
+  const p = metricPath || ''
+  return (
+    p.includes('主机CPU') ||
+    p.includes('主机内存') ||
+    p.includes('容器CPU') ||
+    p.includes('容器内存') ||
+    p.includes('可用内存') ||
+    p.includes('业务容器CPU') ||
+    p.includes('业务容器内存')
+  )
+}
+
+export function seriesKeyOf(s: { node_name: string; metric_path: string }): string {
+  return `${s.node_name}::${s.metric_path}`
+}
+
+/**
+ * 智能默认曲线勾选策略（严格控制最多 2~3 条，绝不画 8~11 条毛线团，且绝不默认将内存 MB 与 CPU % 混在同一左轴）：
+ * 1. 优先派生核心误差指标（node_name === '中心评估指标' 或路径含 定位误差 / 融合置信度）最多 2 条 + 1 条 当前激活故障数；
+ * 2. 其次业务状态指标（非主机/容器 CPU 与内存、非激活故障数）最多 2 条 + 1 条 当前激活故障数；
+ * 3. 若仅有主机/容器监控序列与故障数（如 tc01），默认仅选最多 2 个节点的 业务容器CPU占用率（或 主机CPU占用率）+ 1 条 当前激活故障数。
+ */
+export function buildSmartDefaultSeriesMap(seriesList: MetricSeriesMeta[]): Record<string, boolean> {
+  const result: Record<string, boolean> = {}
+  for (const s of seriesList) {
+    result[seriesKeyOf(s)] = false
+  }
+  if (seriesList.length === 0) return result
+
+  const faultSeries = seriesList.filter(s => s.metric_path.includes('当前激活故障数'))
+  const derivedSeries = seriesList.filter(
+    s =>
+      s.node_name === '中心评估指标' ||
+      s.metric_path.includes('定位误差') ||
+      s.metric_path.includes('融合置信度')
+  )
+  const businessSeries = seriesList.filter(
+    s =>
+      !s.metric_path.includes('当前激活故障数') &&
+      !isResourceOverheadMetric(s.metric_path) &&
+      !derivedSeries.includes(s)
+  )
+
+  const picked: MetricSeriesMeta[] = []
+
+  if (derivedSeries.length > 0) {
+    picked.push(...derivedSeries.slice(0, 2))
+    if (faultSeries.length > 0 && picked.length < 3) {
+      picked.push(faultSeries[0])
+    }
+  } else if (businessSeries.length > 0) {
+    picked.push(...businessSeries.slice(0, 2))
+    if (faultSeries.length > 0 && picked.length < 3) {
+      picked.push(faultSeries[0])
+    }
+  } else {
+    // 仅有容器/主机监控与故障数（如 tc01）：只挑 CPU%，严禁混勾内存 MB！
+    const containerCpu = seriesList.filter(
+      s => s.metric_path.includes('容器CPU占用率') || s.metric_path.includes('业务容器CPU')
+    )
+    const hostCpu = seriesList.filter(s => s.metric_path.includes('主机CPU占用率'))
+    const cpuCandidates = containerCpu.length > 0 ? containerCpu : hostCpu
+    picked.push(...cpuCandidates.slice(0, 2))
+    if (faultSeries.length > 0 && picked.length < 3) {
+      picked.push(faultSeries[0])
+    }
+  }
+
+  // 保底：如果极端情况一条都没命中，只勾第 1 条
+  if (picked.length === 0 && seriesList.length > 0) {
+    picked.push(seriesList[0])
+  }
+
+  for (const s of picked.slice(0, 3)) {
+    result[seriesKeyOf(s)] = true
+  }
+  return result
+}
+
+/**
+ * 将底层断言表达式转换为人类易读描述：
+ * 例如 `/root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1 && /root/岸基指挥节点/CRMS业务状态/协议桥接状态 == "在线已连接"`
+ * -> `岸基指挥节点：业务服务在线 = 1，协议桥接状态 = "在线已连接"`
+ */
+export function formatHumanAssertionExpression(expr: string): string {
+  if (!expr || !expr.trim()) return '状态核查条件'
+  const raw = expr.trim()
+
+  // 按 && 或 || 拆分（保留逻辑连接词语义）
+  const hasOr = raw.includes('||') && !raw.includes('&&')
+  const parts = hasOr ? raw.split(/\s*\|\|\s*/) : raw.split(/\s*&&\s*/)
+
+  interface ParsedClause {
+    node: string
+    field: string
+    op: string
+    val: string
+  }
+
+  const parsed: ParsedClause[] = []
+  for (const part of parts) {
+    const cleanPart = part.replace(/^\(+|\)+$/g, '').trim()
+    const m = cleanPart.match(/^\/root\/([^/\s]+)\/(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/)
+    if (m) {
+      const node = m[1]
+      const subPath = m[2]
+      const segs = subPath.split('/').filter(Boolean)
+      let field = segs[segs.length - 1] || subPath
+      field = field.replace('.#rowCount', ' 行数')
+      const op = m[3] === '==' ? '=' : m[3]
+      const val = sanitizeDisplayText(m[4].trim())
+      parsed.push({
+        node: sanitizeDisplayText(node),
+        field: sanitizeDisplayText(field),
+        op,
+        val
+      })
+    } else {
+      parsed.push({
+        node: '',
+        field: sanitizeDisplayText(cleanPart.replace(/\s*==\s*/g, ' = ')),
+        op: '',
+        val: ''
+      })
+    }
+  }
+
+  if (parsed.length === 0) return sanitizeDisplayText(raw)
+
+  // 按节点聚合连续子句
+  const nonEmptyNodes = parsed.map(p => p.node).filter(Boolean)
+  const uniqueNodes = Array.from(new Set(nonEmptyNodes))
+  const joiner = hasOr ? ' 或 ' : '，'
+
+  if (uniqueNodes.length === 1 && parsed.every(p => p.node === uniqueNodes[0])) {
+    const items = parsed.map(p => (p.op ? `${p.field} ${p.op} ${p.val}` : p.field))
+    return `${uniqueNodes[0]}：${items.join(joiner)}`
+  }
+
+  return parsed
+    .map(p => {
+      if (!p.node) return p.field
+      return p.op ? `${p.node} · ${p.field} ${p.op} ${p.val}` : `${p.node} · ${p.field}`
+    })
+    .join(hasOr ? ' 或 ' : '；')
+}
+
+/**
+ * 清洗 C++ 内部求值调试串（如 `✓ 复合条件满足: (条件满足 (1 == 1)) && (条件满足 (在线已连接 == 在线已连接))`）
+ */
+export function formatHumanAssertionDetail(a: Pick<AssertionResultRecord, 'passed' | 'actual_value' | 'expected_value' | 'detail'>): string {
+  const detail = (a.detail || '').trim()
+
+  if (a.passed) {
+    // 提取 `(实际值 == 期望值)` 或 `条件满足 (x op y)` 中的左值作为实测值列表
+    const matches = Array.from(detail.matchAll(/条件满足\s*\(([^()]+?)\s*(?:==|!=|>=|<=|>|<)\s*([^()]+?)\)/g))
+    if (matches.length > 0) {
+      const vals = matches.map(m => sanitizeDisplayText(m[1].trim().replace(/^"|"$/g, '')))
+      return `核查通过（实测值：${vals.join('，')}）`
+    }
+    if (a.actual_value && a.actual_value !== '-' && a.actual_value !== '') {
+      return `核查通过（实测值：${sanitizeDisplayText(a.actual_value)}）`
+    }
+    return '核查通过'
+  }
+
+  // 未通过情形：优先提取不满足子句
+  const failMatches = Array.from(detail.matchAll(/(?:不满足|未满足|失败)[^()]*\(([^()]+?)\s*(==|!=|>=|<=|>|<)\s*([^()]+?)\)/g))
+  if (failMatches.length > 0) {
+    const items = failMatches.map(
+      m => `实测 ${sanitizeDisplayText(m[1].trim())}（期望 ${m[2]} ${sanitizeDisplayText(m[3].trim())}）`
+    )
+    return `核查未通过：${items.join('；')}`
+  }
+
+  if (a.actual_value || a.expected_value) {
+    return `核查未通过（实测值：${sanitizeDisplayText(a.actual_value || '空')}，期望值：${sanitizeDisplayText(a.expected_value || '-')}）`
+  }
+
+  return sanitizeDisplayText(detail.replace(/^[✗×✓]\s*/, '')) || '核查未达标'
+}
+
+/**
+ * 提取本次运行涉及的参测节点列表（去重，排除纯中心虚拟项）
+ */
+export function extractParticipatingNodes(
+  stepLogs: StepLogRecord[],
+  seriesList: MetricSeriesMeta[] = []
+): string[] {
+  const set = new Set<string>()
+  const skip = new Set(['', '中心控制端', '中心评估指标', '事件监听器'])
+  for (const s of stepLogs) {
+    if (s.node_name && !skip.has(s.node_name)) set.add(s.node_name)
+  }
+  for (const m of seriesList) {
+    if (m.node_name && !skip.has(m.node_name)) set.add(m.node_name)
+  }
+  return Array.from(set)
+}
+
+/**
+ * 提取施测扰动一句话中文摘要
+ */
+export function summarizePerturbations(stepLogs: StepLogRecord[]): string {
+  const faultSteps = stepLogs.filter(s => {
+    const p = `${s.target_path || ''} ${s.step_name || ''}`
+    if (p.includes('清除全部故障') || p.includes('清理')) return false
+    return (
+      s.action_type === 'fault' ||
+      p.includes('注入网卡') ||
+      p.includes('断连') ||
+      p.includes('丢包') ||
+      p.includes('卸载') ||
+      p.includes('故障注入控制/注入')
+    )
+  })
+
+  if (faultSteps.length === 0) {
+    return '常态运行（无外部故障或弱网扰动注入）'
+  }
+
+  const byAction = new Map<string, Set<string>>()
+  for (const f of faultSteps) {
+    let label = f.step_name || ''
+    if (f.target_path) {
+      const segs = f.target_path.split('/').filter(Boolean)
+      label = segs[segs.length - 1] || label
+    }
+    label = sanitizeDisplayText(label.replace(/^调用:\s*/, '').trim()) || '故障扰动注入'
+    if (!byAction.has(label)) byAction.set(label, new Set())
+    if (f.node_name) byAction.get(label)!.add(f.node_name)
+  }
+
+  const phrases: string[] = []
+  for (const [act, nodes] of byAction.entries()) {
+    const nodeStr = nodes.size > 0 ? ` (${Array.from(nodes).join('、')})` : ''
+    phrases.push(`${act}${nodeStr}`)
+  }
+  return phrases.join('；')
+}
+
+export interface ThreeLayerVerdictStep {
+  layer: 1 | 2 | 3
+  title: string
+  status: 'pass' | 'fail' | 'warn' | 'skipped' | 'running'
+  badgeText: string
+  detailText: string
+}
+
+/**
+ * 三层递进判定结论路径：
+ * ① 施测与观测有效性 -> ② 被测业务功能正确性 -> ③ 被测业务响应时效性
+ */
+export function buildThreeLayerVerdictSteps(
+  run: Partial<TestRunSummary & ActiveRunState>,
+  sampleCount = 0
+): ThreeLayerVerdictStep[] {
+  const v = (run.verdict || '').toUpperCase()
+  const cat = (run.verdict_category || '').toUpperCase()
+  const code = (run.verdict_code || '').toUpperCase()
+  const isRunning = Boolean(run.running || v === 'RUNNING')
+
+  const passedSteps = run.passed_steps ?? 0
+  const totalSteps = run.total_steps ?? 0
+  const passedAssertions = run.passed_assertions ?? 0
+  const totalAssertions = run.total_assertions ?? 0
+
+  if (isRunning) {
+    return [
+      {
+        layer: 1,
+        title: '第一层：施测与观测有效性',
+        status: 'running',
+        badgeText: '执行采集中',
+        detailText: `已完成步骤 ${passedSteps}/${totalSteps} · 实时样本 ${sampleCount} 点`
+      },
+      {
+        layer: 2,
+        title: '第二层：被测业务功能正确性',
+        status: 'running',
+        badgeText: '实时核查中',
+        detailText: `已核查断言 ${passedAssertions}/${totalAssertions}`
+      },
+      {
+        layer: 3,
+        title: '第三层：被测业务响应时效性',
+        status: 'running',
+        badgeText: '待完成评估',
+        detailText: '等待执行阶段限时与扩展观察窗口结束'
+      }
+    ]
+  }
+
+  const isSysException =
+    cat === 'TEST_SYSTEM_EXCEPTION' || v === 'ENV_ERROR' || v === 'CANCELLED' ||
+    ['ENV_SETUP_FAILED', 'NODE_OFFLINE', 'TIMELINE_CONFLICT', 'USER_CANCELLED'].includes(code)
+
+  if (isSysException) {
+    const codeMap: Record<string, string> = {
+      ENV_SETUP_FAILED: '环境准备阶段异常，未进入被测业务缺陷归因',
+      NODE_OFFLINE: '受控节点离线中断，施测条件不完整',
+      TIMELINE_CONFLICT: '施测时间窗口超界冲突，运行结果无效',
+      USER_CANCELLED: '人工取消测试任务并已触发清理恢复'
+    }
+    return [
+      {
+        layer: 1,
+        title: '第一层：施测与观测有效性',
+        status: code === 'USER_CANCELLED' ? 'warn' : 'fail',
+        badgeText: code === 'USER_CANCELLED' ? '人工终止' : '施测或环境异常',
+        detailText: codeMap[code] || '环境准备或施测通道异常（未进入业务缺陷归因）'
+      },
+      {
+        layer: 2,
+        title: '第二层：被测业务功能正确性',
+        status: 'skipped',
+        badgeText: '未进入判定',
+        detailText: '前置施测有效性未通过，不归因为被测软件功能缺陷'
+      },
+      {
+        layer: 3,
+        title: '第三层：被测业务响应时效性',
+        status: 'skipped',
+        badgeText: '未进入判定',
+        detailText: '前置阶段终止，未执行时效合规评估'
+      }
+    ]
+  }
+
+  // 第一层通过
+  const layer1: ThreeLayerVerdictStep = {
+    layer: 1,
+    title: '第一层：施测与观测有效性',
+    status: 'pass',
+    badgeText: '有效',
+    detailText: `步骤完成 ${passedSteps}/${totalSteps} · 采集有效样本 ${sampleCount} 点`
+  }
+
+  const isFuncFail =
+    code === 'FAIL_FUNCTIONAL' ||
+    (v === 'FAIL' && code !== 'FAIL_TIMEOUT_LATE')
+
+  if (isFuncFail) {
+    return [
+      layer1,
+      {
+        layer: 2,
+        title: '第二层：被测业务功能正确性',
+        status: 'fail',
+        badgeText: '业务功能未达标',
+        detailText: `断言通过 ${passedAssertions}/${totalAssertions}，存在未满足的业务状态核查项`
+      },
+      {
+        layer: 3,
+        title: '第三层：被测业务响应时效性',
+        status: 'skipped',
+        badgeText: '未进入判定',
+        detailText: '业务核心功能未达标，不进入时效合规评定'
+      }
+    ]
+  }
+
+  const layer2: ThreeLayerVerdictStep = {
+    layer: 2,
+    title: '第二层：被测业务功能正确性',
+    status: 'pass',
+    badgeText: '功能合格',
+    detailText: `核心业务功能断言通过 (${passedAssertions}/${totalAssertions})`
+  }
+
+  if (code === 'FAIL_TIMEOUT_LATE') {
+    return [
+      layer1,
+      layer2,
+      {
+        layer: 3,
+        title: '第三层：被测业务响应时效性',
+        status: 'warn',
+        badgeText: '超时晚恢复违约',
+        detailText: '功能在扩展观察期内恢复，但超出考核规定响应时限'
+      }
+    ]
+  }
+
+  return [
+    layer1,
+    layer2,
+    {
+      layer: 3,
+      title: '第三层：被测业务响应时效性',
+      status: 'pass',
+      badgeText: '按时合规达标',
+      detailText: '全部限时响应、持续保持与时间窗口均在规定时限内完成'
+    }
+  ]
+}
+
+export interface MetricBenchmarkInfo {
+  benchmarkLabel: string
+  statusText: string
+  tone: 'pass' | 'warn' | 'fail' | 'neutral'
+}
+
+export interface BenchmarkThresholdConfig {
+  rmseMaxM: number
+  maeMaxM: number
+  peakErrorMaxM: number
+  detectMaxMs: number
+  recoveryMaxMs: number
+  enabled: boolean
+}
+
+export const DEFAULT_BENCHMARK_CONFIG: BenchmarkThresholdConfig = {
+  rmseMaxM: 25,
+  maeMaxM: 20,
+  peakErrorMaxM: 40,
+  detectMaxMs: 5000,
+  recoveryMaxMs: 20000,
+  enabled: true
+}
+
+const BENCHMARK_STORAGE_KEY = 'thesis.benchmarkThresholds'
+
+function normalizePositiveNumber(raw: unknown, fallback: number): number {
+  const num = Number(raw)
+  return Number.isFinite(num) && num > 0 ? num : fallback
+}
+
+export function loadBenchmarkConfig(): BenchmarkThresholdConfig {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...DEFAULT_BENCHMARK_CONFIG }
+    }
+    const raw = window.localStorage.getItem(BENCHMARK_STORAGE_KEY)
+    if (!raw) return { ...DEFAULT_BENCHMARK_CONFIG }
+    const parsed = JSON.parse(raw) as Partial<BenchmarkThresholdConfig>
+    return {
+      rmseMaxM: normalizePositiveNumber(parsed.rmseMaxM, DEFAULT_BENCHMARK_CONFIG.rmseMaxM),
+      maeMaxM: normalizePositiveNumber(parsed.maeMaxM, DEFAULT_BENCHMARK_CONFIG.maeMaxM),
+      peakErrorMaxM: normalizePositiveNumber(parsed.peakErrorMaxM, DEFAULT_BENCHMARK_CONFIG.peakErrorMaxM),
+      detectMaxMs: normalizePositiveNumber(parsed.detectMaxMs, DEFAULT_BENCHMARK_CONFIG.detectMaxMs),
+      recoveryMaxMs: normalizePositiveNumber(parsed.recoveryMaxMs, DEFAULT_BENCHMARK_CONFIG.recoveryMaxMs),
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_BENCHMARK_CONFIG.enabled
+    }
+  } catch {
+    return { ...DEFAULT_BENCHMARK_CONFIG }
+  }
+}
+
+export function saveBenchmarkConfig(cfg: BenchmarkThresholdConfig): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return
+    const normalized: BenchmarkThresholdConfig = {
+      rmseMaxM: normalizePositiveNumber(cfg.rmseMaxM, DEFAULT_BENCHMARK_CONFIG.rmseMaxM),
+      maeMaxM: normalizePositiveNumber(cfg.maeMaxM, DEFAULT_BENCHMARK_CONFIG.maeMaxM),
+      peakErrorMaxM: normalizePositiveNumber(cfg.peakErrorMaxM, DEFAULT_BENCHMARK_CONFIG.peakErrorMaxM),
+      detectMaxMs: normalizePositiveNumber(cfg.detectMaxMs, DEFAULT_BENCHMARK_CONFIG.detectMaxMs),
+      recoveryMaxMs: normalizePositiveNumber(cfg.recoveryMaxMs, DEFAULT_BENCHMARK_CONFIG.recoveryMaxMs),
+      enabled: Boolean(cfg.enabled)
+    }
+    window.localStorage.setItem(BENCHMARK_STORAGE_KEY, JSON.stringify(normalized))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/**
+ * 为定量评估指标匹配可配置参考基线阈值与达标说明
+ */
+export function matchMetricBenchmark(
+  metricName: string,
+  val: number,
+  unit: string,
+  customCfg?: BenchmarkThresholdConfig
+): MetricBenchmarkInfo {
+  const name = metricName || ''
+  if (!Number.isFinite(val)) {
+    return { benchmarkLabel: '统计参考项', statusText: '无数值', tone: 'neutral' }
+  }
+
+  const cfg = customCfg ?? loadBenchmarkConfig()
+  if (cfg.enabled === false) {
+    return {
+      benchmarkLabel: '实测统计值',
+      statusText: '客观记录',
+      tone: 'neutral'
+    }
+  }
+
+  if (name.includes('RMSE') || name.includes('均方根')) {
+    const ok = val <= cfg.rmseMaxM
+    return {
+      benchmarkLabel: `参考基线 ≤ ${cfg.rmseMaxM} m`,
+      statusText: ok ? '符合基线' : '超出基线',
+      tone: ok ? 'pass' : 'fail'
+    }
+  }
+  if (name.includes('MAE') || name.includes('平均绝对误差') || name.includes('平均定位误差')) {
+    const ok = val <= cfg.maeMaxM
+    return {
+      benchmarkLabel: `参考基线 ≤ ${cfg.maeMaxM} m`,
+      statusText: ok ? '符合基线' : '超出基线',
+      tone: ok ? 'pass' : 'fail'
+    }
+  }
+  if (name.includes('最大定位误差') || name.includes('峰值误差')) {
+    const ok = val <= cfg.peakErrorMaxM
+    return {
+      benchmarkLabel: `参考基线 ≤ ${cfg.peakErrorMaxM} m`,
+      statusText: ok ? '符合基线' : '超出基线',
+      tone: ok ? 'pass' : 'warn'
+    }
+  }
+  if (name.includes('恢复耗时') || name.includes('接管耗时') || name.includes('重收敛耗时')) {
+    const ms = unit === 's' ? val * 1000 : val
+    const ok = ms <= cfg.recoveryMaxMs
+    return {
+      benchmarkLabel: `参考时限 ≤ ${cfg.recoveryMaxMs} ms`,
+      statusText: ok ? '符合基线' : '超出基线',
+      tone: ok ? 'pass' : 'warn'
+    }
+  }
+  if (name.includes('检出耗时') || name.includes('发现耗时')) {
+    const ms = unit === 's' ? val * 1000 : val
+    const ok = ms <= cfg.detectMaxMs
+    return {
+      benchmarkLabel: `参考时限 ≤ ${cfg.detectMaxMs} ms`,
+      statusText: ok ? '符合基线' : '超出基线',
+      tone: ok ? 'pass' : 'warn'
+    }
+  }
+
+  return {
+    benchmarkLabel: '过程统计指标',
+    statusText: '已记录',
+    tone: 'neutral'
+  }
+}
+
+/**
+ * 判断运行记录是否归属“正式业务批次”（排除开发期阶段单测记录，保留 tc01~tc06 及正式用例）
+ */
+export function isFormalBusinessRun(r: TestRunSummary): boolean {
+  const name = (r.case_name || '').trim()
+  if (/^tc0[1-9]/i.test(name)) return true
+  const devPrefixes = ['阶段一', '阶段二', '阶段三', '阶段四', '阶段五', '单测_', 'smoke_', 'test_lock', '语法错误']
+  if (devPrefixes.some(p => name.includes(p))) return false
+  return (r.total_steps ?? 0) >= 4
+}

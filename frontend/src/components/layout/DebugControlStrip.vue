@@ -1,7 +1,11 @@
 <template>
-  <div class="debug-strip" v-if="hasRunContext">
+  <div
+    class="debug-strip"
+    :class="{ 'is-running': Boolean(store.activeRun.running), 'is-paused': isPaused }"
+    v-if="Boolean(store.activeRun?.running) && store.activeTab !== 'monitor'"
+  >
     <div class="stage-pipeline">
-      <span class="run-title">{{ store.activeRun.case_name || '当前测试运行' }}</span>
+      <span class="run-title">{{ sanitizeDisplayText(store.activeRun.case_name || '当前测试运行') }}</span>
       <div
         v-for="stg in stages"
         :key="stg"
@@ -17,13 +21,13 @@
       <template v-if="isPaused">
         <span class="paused-badge">断点已暂停</span>
         <span class="step-text">
-          等待放行: [{{ debugState?.step_id }}] {{ debugState?.step_name }}
+          等待放行: [{{ debugState?.step_id }}] {{ sanitizeDisplayText(debugState?.step_name || '') }}
         </span>
       </template>
       <template v-else-if="store.activeRun.running">
         <span class="running-badge">正在执行</span>
         <span class="step-text">
-          阶段: {{ store.activeRun.current_stage }}
+          阶段: {{ store.activeRun.current_stage || '准备中' }}
           <template v-if="store.activeRun.current_step_id">
             · 步骤 {{ store.activeRun.current_step_id }}
           </template>
@@ -33,18 +37,17 @@
         <span class="verdict-badge" :class="'tone-' + verdictInfo.codeTone">
           {{ verdictInfo.codeLabel }}
         </span>
-        <span class="step-text">{{ store.activeRun.summary }}</span>
+        <span class="step-text">{{ sanitizeDisplayText(store.activeRun.summary || '') }}</span>
       </template>
     </div>
 
     <div class="debug-actions" v-if="store.activeRun.running">
       <button
-        class="dbg-btn"
-        v-if="store.activeTab !== 'reports'"
-        @click="openLiveCurve"
-        title="切换到实时运行监控页面查看滚动采样曲线"
+        class="dbg-btn monitor-jump"
+        @click="openCollaborativeMonitor"
+        title="进入跨节点协同执行监控工作台"
       >
-        实时曲线
+        进入协同监控 →
       </button>
       <button
         class="dbg-btn"
@@ -72,14 +75,14 @@
       </button>
       <button
         class="dbg-btn danger"
-        @click="store.cancelCurrentRun()"
+        @click="handleCancelAndClean"
         title="取消当前测试并立即执行故障恢复与环境清理阶段"
       >
         取消并清理
       </button>
     </div>
     <div class="debug-actions" v-else-if="store.activeRun.run_id">
-      <button class="dbg-btn" @click="viewReport">查看本次测试报告</button>
+      <button class="dbg-btn report-jump" @click="viewReport">查看完整评定报告 →</button>
     </div>
   </div>
 </template>
@@ -88,6 +91,8 @@
 import { computed } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import { resolveVerdictDisplay } from '@/utils/reportExporter'
+import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import { requestConfirm, pushToast } from '@/utils/uxFeedback'
 
 const store = useTestPlatformStore()
 const stages = ['环境准备', '测试执行', '环境清理']
@@ -101,14 +106,31 @@ function stageStatus(stg: string): string {
   return store.activeRun.stage_statuses?.[stg] || 'pending'
 }
 
-function openLiveCurve() {
+function openCollaborativeMonitor() {
   store.switchToLiveMonitor()
-  store.activeTab = 'reports'
+  store.activeTab = 'monitor'
+}
+
+async function handleCancelAndClean() {
+  const confirmed = await requestConfirm({
+    title: '确认取消当前测试运行？',
+    message: '中心控制端将立即中止后续测试步骤并切入环境清理阶段，自动清除所有已注入故障。',
+    tone: 'danger',
+    confirmText: '确认取消并清理'
+  })
+  if (!confirmed) return
+  await store.cancelCurrentRun()
+  pushToast({
+    title: '已发送取消并清理指令',
+    detail: '中心控制端正在执行故障恢复与环境清理阶段',
+    tone: 'warn'
+  })
 }
 
 function viewReport() {
-  if (store.activeRun.run_id) {
-    store.selectReportRun(store.activeRun.run_id)
+  const runId = store.activeRun.run_id
+  if (runId) {
+    store.selectReportRun(runId)
     store.activeTab = 'reports'
   }
 }
@@ -116,9 +138,9 @@ function viewReport() {
 
 <style scoped>
 .debug-strip {
-  height: 38px;
-  background: #001B30;
-  border-bottom: 1px solid var(--border-light);
+  height: 40px;
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -128,16 +150,31 @@ function viewReport() {
   font-size: 12px;
 }
 
+.debug-strip.is-running {
+  background: #EFF6FF;
+  border-bottom-color: #BFDBFE;
+}
+
+.debug-strip.is-paused {
+  background: #FFFBEB;
+  border-bottom-color: #FDE68A;
+}
+
 .stage-pipeline {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .run-title {
   font-weight: 700;
   color: var(--text-bright);
   margin-right: 4px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stage-pill {
@@ -145,10 +182,11 @@ function viewReport() {
   align-items: center;
   gap: 5px;
   padding: 2px 9px;
-  border-radius: 12px;
-  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
   color: var(--text-dim);
-  background: var(--bg-panel);
+  background: #FFFFFF;
+  font-weight: 500;
 }
 
 .stage-pill .stg-dot {
@@ -159,19 +197,24 @@ function viewReport() {
 }
 
 .stage-pill.running {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: rgba(77, 202, 210, 0.12);
+  color: #1D4ED8;
+  border-color: #93C5FD;
+  background: #DBEAFE;
+  font-weight: 600;
 }
 
 .stage-pill.passed {
-  color: var(--color-online);
-  border-color: rgba(0, 204, 102, 0.5);
+  color: #15803D;
+  border-color: #86EFAC;
+  background: #DCFCE7;
+  font-weight: 600;
 }
 
 .stage-pill.failed {
-  color: var(--color-offline);
-  border-color: rgba(204, 51, 51, 0.5);
+  color: #B91C1C;
+  border-color: #FCA5A5;
+  background: #FEE2E2;
+  font-weight: 600;
 }
 
 .step-indicator {
@@ -190,52 +233,145 @@ function viewReport() {
 }
 
 .paused-badge {
-  background: rgba(255, 165, 0, 0.2);
-  color: #FFA500;
-  border: 1px solid #FFA500;
-  padding: 1px 7px;
-  border-radius: 3px;
-  font-weight: 700;
-}
-
-.running-badge {
-  background: rgba(77, 202, 210, 0.18);
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  padding: 1px 7px;
-  border-radius: 3px;
-  font-weight: 700;
-}
-
-.verdict-badge {
-  padding: 1px 8px;
-  border-radius: 3px;
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #F59E0B;
+  padding: 2px 8px;
+  border-radius: 4px;
   font-weight: 700;
   flex-shrink: 0;
 }
-.verdict-badge.tone-pass { background: rgba(0, 204, 102, 0.2); color: var(--color-online); }
-.verdict-badge.tone-fail { background: rgba(204, 51, 51, 0.25); color: #FF6B6B; }
-.verdict-badge.tone-late { background: rgba(255, 122, 45, 0.24); color: #FFA94D; }
-.verdict-badge.tone-warn { background: rgba(255, 165, 0, 0.2); color: #FFA500; }
-.verdict-badge.tone-running { background: rgba(77, 202, 210, 0.2); color: #7CE8FF; }
+
+.running-badge {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border: 1px solid #60A5FA;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.verdict-badge {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 700;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+}
+
+.verdict-badge.tone-pass {
+  background: #DCFCE7;
+  color: #15803D;
+  border-color: #86EFAC;
+}
+
+.verdict-badge.tone-fail {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border-color: #FCA5A5;
+}
+
+.verdict-badge.tone-late {
+  background: #FFEDD5;
+  color: #C2410C;
+  border-color: #FDBA74;
+}
+
+.verdict-badge.tone-warn {
+  background: #FEF3C7;
+  color: #B45309;
+  border-color: #FCD34D;
+}
+
+.verdict-badge.tone-running {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border-color: #93C5FD;
+}
 
 .debug-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .dbg-btn {
-  padding: 3px 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-light);
-  background: var(--bg-secondary);
-  color: var(--text-bright);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: var(--text-primary);
   font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
 }
-.dbg-btn:hover { border-color: var(--accent); }
-.dbg-btn.primary { background: #FFA500; color: #001528; border-color: #FFA500; font-weight: 700; }
-.dbg-btn.accent { background: var(--accent); color: #001528; border-color: var(--accent); font-weight: 700; }
-.dbg-btn.danger { background: rgba(204, 51, 51, 0.25); color: #FF8080; border-color: #CC3333; }
+
+.dbg-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #F8FAFC;
+}
+
+.dbg-btn.monitor-jump {
+  background: #FFFFFF;
+  color: #1D6FE2;
+  border-color: #93C5FD;
+}
+
+.dbg-btn.monitor-jump:hover {
+  background: #DBEAFE;
+  border-color: #1D6FE2;
+}
+
+.dbg-btn.primary {
+  background: #D97706;
+  color: #FFFFFF;
+  border-color: #D97706;
+}
+
+.dbg-btn.primary:hover {
+  background: #B45309;
+  border-color: #B45309;
+  color: #FFFFFF;
+}
+
+.dbg-btn.accent {
+  background: #1D6FE2;
+  color: #FFFFFF;
+  border-color: #1D6FE2;
+}
+
+.dbg-btn.accent:hover {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+  color: #FFFFFF;
+}
+
+.dbg-btn.danger {
+  background: #FEF2F2;
+  color: #DC2626;
+  border-color: #FCA5A5;
+}
+
+.dbg-btn.danger:hover {
+  background: #FEE2E2;
+  border-color: #EF4444;
+  color: #B91C1C;
+}
+
+.dbg-btn.report-jump {
+  background: #1D6FE2;
+  color: #FFFFFF;
+  border-color: #1D6FE2;
+}
+
+.dbg-btn.report-jump:hover {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+  color: #FFFFFF;
+}
 </style>

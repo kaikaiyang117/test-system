@@ -44,7 +44,7 @@
               <option value="condition">跨节点条件分支 (如果 / 否则)</option>
               <option value="wait">固定延时等待 (等待)</option>
               <option value="wait_until">条件等待直到 (等待直到)</option>
-              <option value="drms">原生资源操作语句 (DRMS语句)</option>
+              <option value="drms">原生资源控制语句</option>
             </select>
           </div>
 
@@ -73,7 +73,7 @@
               class="link-btn"
               @click="applyPath(selectedTreePath)"
             >
-              填入右侧资源树当前选中路径
+              填入资源树当前选中路径
             </button>
           </div>
           <div class="path-combo">
@@ -93,7 +93,7 @@
               >
                 <span class="pd-tag" :class="item.resourceType">{{ badgeLabel(item.resourceType) }}</span>
                 <span class="pd-path">{{ item.path }}</span>
-                <span class="pd-desc">{{ item.detail }}</span>
+                <span class="pd-desc">{{ sanitizeDisplayText(item.detail) }}</span>
               </div>
             </div>
           </div>
@@ -124,9 +124,9 @@
           ></textarea>
         </div>
 
-        <!-- DRMS Native Statement -->
+        <!-- Native Control Statement -->
         <div class="form-row" v-if="form.actionKind === 'drms'">
-          <label>原生 DRMSCLI 语句 (保存时经 ANTLR4 校验)</label>
+          <label>原生资源操作语句 (保存时自动执行语法校验)</label>
           <textarea
             v-model="form.drmsStatement"
             class="json-area"
@@ -180,7 +180,7 @@
             <label>复合断言条件表达式</label>
             <input
               v-model="form.conditionExpr"
-              placeholder="/root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/2号无人艇/CRMS业务状态/业务服务在线 == 1"
+              placeholder="/root/1号无人艇/... == 1 && /root/2号无人艇/... == 1"
             />
           </div>
 
@@ -195,7 +195,7 @@
                   <option value="<=">&lt;= (小于等于)</option>
                   <option value=">">&gt; (大于)</option>
                   <option value="<">&lt; (小于)</option>
-                  <option value="contains">contains (包含子串)</option>
+                  <option value="contains">包含指定子串</option>
                   <option value="abs_diff_le">误差&lt;= (跨节点真值误差比对)</option>
                 </select>
                 <input v-model="form.expected" placeholder='1, true, "running" 或 ${参数}' />
@@ -230,8 +230,8 @@
               <div class="inline-pair">
                 <select v-model="form.timingMode">
                   <option value="immediate">即时数值比对</option>
-                  <option value="within">限时响应 (within ms)</option>
-                  <option value="hold">持续保持 (hold ms)</option>
+                  <option value="within">限时响应 (ms)</option>
+                  <option value="hold">持续保持 (ms)</option>
                 </select>
                 <input
                   v-if="form.timingMode !== 'immediate'"
@@ -243,7 +243,7 @@
               </div>
             </div>
             <div class="form-row">
-              <label title="阶段三分层结果判定：当限时断言超时未达标时，继续只读观察以区分超时晚恢复与彻底未恢复">
+              <label title="当限时断言超时未达标时，继续只读观察以区分超时晚恢复与功能未恢复">
                 扩展观察期 (ms, 0 为不启用)
               </label>
               <input
@@ -268,13 +268,13 @@
                 class="link-btn"
                 @click="applyConditionQuickPath(selectedTreePath)"
               >
-                填入右侧选中路径
+                填入选中资源路径
               </button>
             </div>
             <div class="inline-pair">
               <input
                 v-model="form.path"
-                placeholder="/root/1号无人艇/CRMS业务状态/双侧围控就绪"
+                placeholder="/root/1号无人艇/..."
                 @focus="showPathDropdown = true"
                 @input="showPathDropdown = true"
                 @blur="hidePathDropdownSoon"
@@ -299,7 +299,7 @@
               >
                 <span class="pd-tag" :class="item.resourceType">{{ badgeLabel(item.resourceType) }}</span>
                 <span class="pd-path">{{ item.path }}</span>
-                <span class="pd-desc">{{ item.detail }}</span>
+                <span class="pd-desc">{{ sanitizeDisplayText(item.detail) }}</span>
               </div>
             </div>
           </div>
@@ -308,16 +308,16 @@
             <label>跨节点分支判断条件表达式 (支持 ==, !=, &gt;=, &lt;=, &amp;&amp;, ||)</label>
             <input
               v-model="form.conditionExpr"
-              placeholder="/root/1号无人艇/CRMS业务状态/业务服务在线 == 1"
+              placeholder="/root/1号无人艇/... == 1"
             />
           </div>
         </template>
 
-        <!-- Optional Stage 3 Relative Time Window Constraint -->
+        <!-- Optional Relative Time Window Constraint -->
         <div class="tw-section" v-if="form.actionKind !== 'condition'">
           <label class="chk-inline">
             <input type="checkbox" v-model="form.enableTimeWindow" />
-            <span>启用相对时间窗口调度约束 (阶段三 TimelineController)</span>
+            <span>启用相对时间窗口调度约束 (设定相对前序步骤的启动时间上下界)</span>
           </label>
           <div class="form-grid-3" v-if="form.enableTimeWindow">
             <div class="form-row">
@@ -358,6 +358,7 @@ import type {
   StageName,
   ResourcePathSuggestion
 } from '@/types/platform'
+import { sanitizeDisplayText } from '@/utils/displayFormatters'
 
 type ActionKind = 'call' | 'fault' | 'assert' | 'condition' | 'wait' | 'wait_until' | 'drms'
 
@@ -728,12 +729,11 @@ function hidePathDropdownSoon() {
   }, 160)
 }
 
-// Parse a condition expression string into C++ ScriptCompiler condition_tree JSON structure
+// Parse a condition expression string into compiler condition_tree JSON structure
 function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
   const s = exprRaw.trim()
   if (!s) return null
 
-  // Find top-level || or && outside parentheses and quotes
   const findTopLogical = (targetOp: '||' | '&&'): number => {
     let depth = 0
     let inQuote: string | null = null
@@ -798,7 +798,7 @@ function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
     }
   }
 
-  // Atomic 2: <path> <op> <literal> (supports DataTable [col=val].field without eating '=' outside brackets)
+  // Atomic 2: <path> <op> <literal>
   const cmpMatch = s.match(
     /^(\/root\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})\s*(==|!=|>=|<=|=|>|<|\bcontains\b|包含)\s*(.+)$/
   )
@@ -876,7 +876,7 @@ function handleConfirm() {
   } else if (f.actionKind === 'drms') {
     const stmt = f.drmsStatement.trim()
     if (!stmt) {
-      validationError.value = 'DRMS 语句内容不能为空'
+      validationError.value = '原生资源操作语句内容不能为空'
       return
     }
     kind = 'step'
@@ -994,7 +994,7 @@ function handleConfirm() {
     }
     const ctree = parseConditionTextToTree(expr)
     if (!ctree) {
-      validationError.value = '条件表达式格式无效，示例: /root/1号无人艇/CRMS业务状态/业务服务在线 == 1'
+      validationError.value = '条件表达式格式无效，示例: /root/1号无人艇/主机与进程监控/主机CPU占用率 >= 0'
       return
     }
     kind = 'condition'
@@ -1051,7 +1051,8 @@ function handleConfirm() {
 .modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 10, 24, 0.76);
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(1px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1062,19 +1063,19 @@ function handleConfirm() {
   width: 620px;
   max-width: 94vw;
   max-height: 88vh;
-  background: var(--bg-panel);
-  border: 1px solid var(--accent);
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
   border-radius: var(--radius-lg);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
 .modal-hdr {
-  padding: 11px 16px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-light);
+  padding: 12px 16px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1082,18 +1083,21 @@ function handleConfirm() {
 
 .modal-hdr h3 {
   font-size: 14px;
-  color: var(--text-bright);
+  font-weight: 700;
+  color: #0F172A;
   margin: 0;
 }
 
 .close-x {
   background: transparent;
   border: none;
-  color: var(--text-dim);
+  color: #64748B;
   font-size: 15px;
   cursor: pointer;
 }
-.close-x:hover { color: var(--text-bright); }
+.close-x:hover {
+  color: #0F172A;
+}
 
 .modal-body {
   padding: 14px 16px;
@@ -1113,7 +1117,7 @@ function handleConfirm() {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .form-row {
@@ -1124,7 +1128,8 @@ function handleConfirm() {
 }
 
 .form-row label {
-  color: var(--text-secondary);
+  color: #334155;
+  font-weight: 500;
 }
 
 .lbl-bar {
@@ -1136,30 +1141,42 @@ function handleConfirm() {
 .safe-tip {
   font-style: normal;
   font-size: 11px;
-  color: #FFB347;
+  color: #B45309;
   margin-left: 4px;
 }
 
 .link-btn {
   background: transparent;
   border: none;
-  color: var(--accent);
+  color: #1D6FE2;
   font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
   text-decoration: underline;
 }
-.link-btn:hover { color: #8BE9FD; }
+.link-btn:hover {
+  color: #1E40AF;
+}
 
 .form-row input,
 .form-row select,
 .json-area {
-  background: var(--bg-input);
-  border: 1px solid var(--border-light);
-  color: var(--text-bright);
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #1E293B;
   padding: 0 8px;
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-row input:focus,
+.form-row select:focus,
+.json-area:focus {
+  outline: none;
+  border-color: #1D6FE2;
+  box-shadow: 0 0 0 2px rgba(29, 111, 226, 0.12);
 }
 
 .form-row input,
@@ -1168,7 +1185,8 @@ function handleConfirm() {
 }
 
 .readonly-inp {
-  opacity: 0.75;
+  background: #F8FAFC !important;
+  color: #475569 !important;
 }
 
 .json-area {
@@ -1182,9 +1200,18 @@ function handleConfirm() {
   gap: 6px;
   align-items: center;
 }
-.inline-pair input { flex: 1; min-width: 0; }
-.op-sel { width: 82px; flex-shrink: 0; }
-.op-sel-wide { width: 195px; flex-shrink: 0; }
+.inline-pair input {
+  flex: 1;
+  min-width: 0;
+}
+.op-sel {
+  width: 82px;
+  flex-shrink: 0;
+}
+.op-sel-wide {
+  width: 195px;
+  flex-shrink: 0;
+}
 
 .path-field-wrap {
   position: relative;
@@ -1201,44 +1228,61 @@ function handleConfirm() {
   top: 100%;
   left: 0;
   right: 0;
-  margin-top: 2px;
-  max-height: 185px;
+  margin-top: 3px;
+  max-height: 190px;
   overflow-y: auto;
-  background: #001A30;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  box-shadow: var(--shadow-md);
   z-index: 30;
 }
 
 .pd-item {
-  padding: 5px 8px;
+  padding: 6px 9px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid rgba(3, 74, 112, 0.4);
+  gap: 7px;
+  border-bottom: 1px solid #F1F5F9;
   cursor: pointer;
   font-size: 11.5px;
 }
 .pd-item:hover {
-  background: var(--bg-selected);
+  background: #EFF6FF;
 }
 
 .pd-tag {
   font-size: 10px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 3px;
-  background: #001222;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  color: #475569;
   font-weight: 700;
   flex-shrink: 0;
 }
-.pd-tag.Command { color: #00DF75; }
-.pd-tag.Attribute { color: #FFB347; }
-.pd-tag.DataTable, .pd-tag.TableQuery { color: #4DCAD2; }
+.pd-tag.Command {
+  background: #F0FDF4;
+  color: #15803D;
+  border-color: #BBF7D0;
+}
+.pd-tag.Attribute {
+  background: #FFFBEB;
+  color: #B45309;
+  border-color: #FDE68A;
+}
+.pd-tag.DataTable,
+.pd-tag.AppendOnlyDataTable,
+.pd-tag.StatusDataTable,
+.pd-tag.TableQuery {
+  background: #EFF6FF;
+  color: #1D6FE2;
+  border-color: #BFDBFE;
+}
 
 .pd-path {
   font-family: var(--font-mono);
-  color: #E6F4FF;
+  color: #0F172A;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1247,7 +1291,7 @@ function handleConfirm() {
 
 .pd-desc {
   font-size: 10.5px;
-  color: var(--text-dim);
+  color: #64748B;
   flex-shrink: 0;
 }
 
@@ -1257,29 +1301,31 @@ function handleConfirm() {
   gap: 6px;
   cursor: pointer;
   font-size: 12px;
-  color: var(--text-primary);
+  color: #1E293B;
+  font-weight: 500;
 }
 
 .tw-section {
-  padding: 8px 10px;
-  background: rgba(0, 22, 42, 0.55);
-  border: 1px dashed var(--border-light);
+  padding: 9px 11px;
+  background: #F8FAFC;
+  border: 1px dashed #CBD5E1;
   border-radius: var(--radius);
 }
 
 .val-err {
-  padding: 6px 10px;
-  background: rgba(204, 51, 51, 0.22);
-  border: 1px solid #FF5555;
+  padding: 7px 10px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
   border-radius: var(--radius-sm);
-  color: #FF8888;
+  color: #DC2626;
   font-size: 12px;
+  font-weight: 500;
 }
 
 .modal-btns {
   padding: 10px 16px;
-  background: var(--bg-secondary);
-  border-top: 1px solid var(--border-light);
+  background: #F8FAFC;
+  border-top: 1px solid #E2E8F0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -1288,18 +1334,29 @@ function handleConfirm() {
 .ed-btn {
   height: 30px;
   padding: 0 13px;
-  border: 1px solid var(--border-light);
-  background: var(--bg-panel);
-  color: var(--text-primary);
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
   border-radius: var(--radius-sm);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
-.ed-btn:hover { border-color: var(--accent); color: var(--text-bright); }
+.ed-btn:hover {
+  border-color: #1D6FE2;
+  color: #1D6FE2;
+  background: #F8FAFC;
+}
 .ed-btn.primary-btn {
-  background: rgba(77, 202, 210, 0.22);
-  border-color: var(--accent);
-  color: #9CF6FB;
-  font-weight: 700;
+  background: #1D6FE2;
+  border-color: #1D6FE2;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.ed-btn.primary-btn:hover {
+  background: #1558B8;
+  border-color: #1558B8;
+  color: #FFFFFF;
 }
 </style>

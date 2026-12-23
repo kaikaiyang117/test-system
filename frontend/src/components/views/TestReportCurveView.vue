@@ -1,166 +1,962 @@
 <template>
-  <div class="reports-view">
-    <!-- Left Sidebar: Live Monitor Entry + Historical SQLite Run List -->
-    <aside class="runs-sidebar">
+  <div ref="reportsViewRef" class="reports-view">
+    <!-- Collapsed Sidebar Expand Tab -->
+    <button
+      v-if="!showRunsSidebar"
+      class="sidebar-expand-rail"
+      title="展开左侧测试运行批次栏"
+      @click="showRunsSidebar = true"
+    >
+      ▸ 批次列表
+    </button>
+
+    <!-- Left Sidebar (Resizable): Live Run Entry + Batch Category Filter + Multi-Batch Comparison -->
+    <aside
+      v-show="showRunsSidebar"
+      class="runs-sidebar"
+      :style="{ width: runsSidebarWidth + 'px' }"
+    >
       <div class="side-hdr">
-        <strong>数据源与历史记录</strong>
-        <button class="mini-refresh" @click="store.loadRunHistory()">刷新</button>
+        <strong>测试运行批次</strong>
+        <div class="side-hdr-actions">
+          <button
+            class="cmp-toggle-btn"
+            :class="{ active: isCompareMode }"
+            :disabled="visibleRunList.length === 0"
+            title="开启或关闭跨批次定量指标与三层判定结论对比"
+            @click="toggleCompareMode"
+          >
+            批次对比
+          </button>
+          <button class="mini-refresh" title="刷新历史测试运行批次" @click="store.loadRunHistory()">
+            刷新
+          </button>
+          <button
+            class="mini-refresh"
+            title="收起左侧批次栏，使评定报告与曲线铺满全宽"
+            @click="showRunsSidebar = false"
+          >
+            ◂
+          </button>
+        </div>
       </div>
 
-      <!-- Live Running Stream Card -->
+      <!-- Top Live Running Stream Entry Card (Preserved for E2E & quick jump to Monitor) -->
       <div class="live-entry-wrap" v-if="hasLiveRunContext">
         <div
           class="live-run-card"
           :class="{
-            active: isLiveMode,
+            active: !isCompareMode && isLiveMode,
             running: Boolean(store.activeRun.running)
           }"
-          @click="store.switchToLiveMonitor()"
+          @click="handleSelectLiveCard"
         >
           <div class="rc-top">
             <span class="live-dot-wrap">
               <span class="live-dot" :class="{ pulse: Boolean(store.activeRun.running) }"></span>
-              <strong>实时运行监控</strong>
+              <strong>实时运行批次</strong>
             </span>
             <span class="rc-verdict" :class="'tone-' + resolveVerdictDisplay(store.activeRun).codeTone">
-              {{ store.activeRun.running ? '采样推送中' : resolveVerdictDisplay(store.activeRun).codeLabel }}
+              {{ store.activeRun.running ? '采样进行中' : resolveVerdictDisplay(store.activeRun).codeLabel }}
             </span>
           </div>
-          <div class="rc-name">{{ store.activeRun.case_name || '当前测试任务' }}</div>
+          <div class="rc-name">{{ sanitizeDisplayText(store.activeRun.case_name || '当前执行测试任务') }}</div>
           <div class="rc-meta">
             <span>阶段: {{ store.activeRun.current_stage || '-' }}</span>
             <span>实时点 {{ store.liveSamples.length }}</span>
           </div>
+          <div class="live-jump-row">
+            <button class="jump-monitor-btn" @click.stop="enterLiveMonitorConsole">
+              进入监控台 →
+            </button>
+          </div>
         </div>
       </div>
 
-      <div class="side-sub-hdr">SQLite 历史测试报告 ({{ store.runHistory.length }})</div>
-      <div class="runs-list">
-        <div
-          v-for="r in store.runHistory"
-          :key="r.run_id"
-          class="run-card"
-          :class="{ active: !isLiveMode && store.selectedReportRunId === r.run_id }"
-          @click="store.selectReportRun(r.run_id)"
-        >
-          <div class="rc-top">
-            <span class="rc-name" :title="r.case_name">{{ r.case_name }}</span>
-            <span
-              class="rc-verdict"
-              :class="'tone-' + resolveVerdictDisplay(r).codeTone"
-              :title="r.verdict_code ? `${r.verdict_category || ''} / ${r.verdict_code}` : r.verdict"
-            >
-              {{ resolveVerdictDisplay(r).codeLabel }}
-            </span>
-          </div>
-          <div class="rc-meta">
-            <span>{{ formatDateTime(r.start_epoch_ms) }}</span>
-            <span>耗时 {{ ((r.duration_ms || 0) / 1000).toFixed(2) }}s</span>
-          </div>
-          <div class="rc-stats">
-            <span>步骤 {{ r.passed_steps }}/{{ r.total_steps }} · 断言 {{ r.passed_assertions }}/{{ r.total_assertions }}</span>
-            <span v-if="r.verdict_category" class="rc-cat-mini">
-              {{ resolveVerdictDisplay(r).categoryLabel }}
-            </span>
-          </div>
+      <!-- Batch Category Filter + Search + Verdict Quick Filter + Case Grouping -->
+      <div class="batch-filter-bar">
+        <div class="batch-seg">
+          <button
+            class="batch-seg-btn"
+            :class="{ active: batchCategory === 'formal' }"
+            @click="batchCategory = 'formal'"
+          >
+            正式业务批次
+            <span class="cnt-pill">{{ formalRunsCountLabel }}</span>
+          </button>
+          <button
+            class="batch-seg-btn"
+            :class="{ active: batchCategory === 'all' }"
+            @click="batchCategory = 'all'"
+          >
+            全部记录
+            <span class="cnt-pill">{{ store.runHistory.length }}</span>
+          </button>
         </div>
-        <div v-if="store.runHistory.length === 0" class="empty-tip">暂无历史测试记录</div>
+
+        <div class="batch-search-row">
+          <input
+            v-model="batchSearchQuery"
+            type="text"
+            class="batch-search-input"
+            placeholder="搜索用例名 / 批次号 / 备注..."
+          />
+          <button
+            v-if="batchSearchQuery"
+            type="button"
+            class="batch-search-clear"
+            title="清空搜索关键词"
+            @click="batchSearchQuery = ''"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="batch-subfilter-row">
+          <div class="verdict-filter-pills">
+            <button
+              type="button"
+              class="vf-pill"
+              :class="{ active: verdictFilter === 'all' }"
+              @click="verdictFilter = 'all'"
+            >
+              全部
+            </button>
+            <button
+              type="button"
+              class="vf-pill"
+              :class="{ active: verdictFilter === 'pass' }"
+              @click="verdictFilter = 'pass'"
+            >
+              仅达标
+            </button>
+            <button
+              type="button"
+              class="vf-pill"
+              :class="{ active: verdictFilter === 'abnormal' }"
+              @click="verdictFilter = 'abnormal'"
+            >
+              仅异常
+            </button>
+          </div>
+          <button
+            type="button"
+            class="group-toggle-btn"
+            :class="{ active: groupByCase }"
+            title="按测试用例聚合折叠历史批次并统计通过率"
+            @click="groupByCase = !groupByCase"
+          >
+            按用例分组
+          </button>
+        </div>
+
+        <div v-if="isCompareMode" class="cmp-hint-strip">
+          <span>勾选任意 2 个批次对比（基准 A vs 对比 B）</span>
+        </div>
+      </div>
+
+      <!-- Historical Run Batch Cards (Flat default or Grouped by case_name) -->
+      <div class="runs-list">
+        <template v-for="sec in renderedRunSections" :key="sec.groupKey">
+          <button
+            v-if="sec.isGroup"
+            type="button"
+            class="case-group-hdr"
+            @click="toggleCaseGroup(sec.groupKey)"
+          >
+            <span class="cg-left">
+              <span class="cg-chevron">{{ sec.expanded ? '▾' : '▸' }}</span>
+              <span class="cg-title" :title="sec.caseTitle">{{ sec.caseTitle }}</span>
+            </span>
+            <span
+              class="group-pass-pill"
+              :class="sec.passCount === sec.totalCount ? 'gp-all' : 'gp-partial'"
+            >
+              通过 {{ sec.passCount }}/{{ sec.totalCount }}
+            </span>
+          </button>
+
+          <template v-if="sec.expanded">
+            <div
+              v-for="r in sec.runs"
+              :key="r.run_id"
+              class="run-card"
+              :class="{
+                'in-group': sec.isGroup,
+                active: !isCompareMode && !isLiveMode && store.selectedReportRunId === r.run_id,
+                'cmp-selected-a': isCompareMode && compareRunIdA === r.run_id,
+                'cmp-selected-b': isCompareMode && compareRunIdB === r.run_id
+              }"
+              @click="handleRunCardClick(r.run_id)"
+            >
+              <div v-if="isCompareMode" class="cmp-pick-row" @click.stop>
+                <label class="cmp-chk-label">
+                  <input
+                    type="checkbox"
+                    :checked="compareRunIdA === r.run_id || compareRunIdB === r.run_id"
+                    @change="toggleCompareCandidate(r.run_id)"
+                  />
+                  <span v-if="compareRunIdA === r.run_id" class="cmp-role-tag role-a">基准批次 A</span>
+                  <span v-else-if="compareRunIdB === r.run_id" class="cmp-role-tag role-b">对比批次 B</span>
+                  <span v-else class="cmp-role-idle">待选批次</span>
+                </label>
+                <div class="cmp-quick-assign">
+                  <button
+                    class="role-mini-btn"
+                    :class="{ chosen: compareRunIdA === r.run_id }"
+                    title="设为基准批次 A"
+                    @click="assignCompareSlot('A', r.run_id)"
+                  >
+                    A
+                  </button>
+                  <button
+                    class="role-mini-btn"
+                    :class="{ chosen: compareRunIdB === r.run_id }"
+                    title="设为对比批次 B"
+                    @click="assignCompareSlot('B', r.run_id)"
+                  >
+                    B
+                  </button>
+                </div>
+              </div>
+
+              <div class="rc-top">
+                <span class="rc-name" :title="sanitizeDisplayText(r.case_name)">
+                  {{ sanitizeDisplayText(r.case_name) }}
+                </span>
+                <span
+                  class="rc-verdict"
+                  :class="'tone-' + resolveVerdictDisplay(r).codeTone"
+                  :title="r.verdict_code ? `${r.verdict_category || ''} / ${r.verdict_code}` : r.verdict"
+                >
+                  {{ resolveVerdictDisplay(r).codeLabel }}
+                </span>
+              </div>
+
+              <!-- Custom Batch Remark Tag / Inline Editor -->
+              <div class="rc-note-row" @click.stop>
+                <div
+                  v-if="editingNoteRunId === r.run_id && editingNoteContext === 'sidebar'"
+                  class="note-inline-box"
+                >
+                  <input
+                    v-model="editingNoteDraft"
+                    type="text"
+                    class="note-inline-input"
+                    placeholder="备注（如：方案一·艇端融合）"
+                    maxlength="40"
+                    @keydown.enter.prevent="commitRunNote(r.run_id)"
+                    @keydown.esc.prevent="cancelEditRunNote"
+                  />
+                  <button type="button" class="note-act-btn save" @click="commitRunNote(r.run_id)">
+                    保存
+                  </button>
+                  <button type="button" class="note-act-btn" @click="cancelEditRunNote">
+                    取消
+                  </button>
+                </div>
+                <template v-else>
+                  <span
+                    v-if="getRunNote(r.run_id)"
+                    class="batch-note-pill"
+                    title="点击编辑批次备注标签"
+                    @click="startEditRunNote(r.run_id, 'sidebar')"
+                  >
+                    🏷 {{ getRunNote(r.run_id) }}
+                  </span>
+                  <button
+                    v-else
+                    type="button"
+                    class="add-note-mini-btn"
+                    title="为该运行批次添加自定义实验方案或工况备注"
+                    @click="startEditRunNote(r.run_id, 'sidebar')"
+                  >
+                    + 备注
+                  </button>
+                  <span class="rc-id-short mono" :title="r.run_id">{{ r.run_id }}</span>
+                </template>
+              </div>
+
+              <div class="rc-meta">
+                <span>{{ formatShortDateTime(r.start_epoch_ms) }}</span>
+                <span>耗时 {{ ((r.duration_ms || 0) / 1000).toFixed(2) }}s</span>
+              </div>
+              <div class="rc-stats">
+                <span>步骤 {{ r.passed_steps }}/{{ r.total_steps }} · 断言 {{ r.passed_assertions }}/{{ r.total_assertions }}</span>
+                <span class="rc-cat-mini">
+                  {{ resolveVerdictDisplay(r).categoryLabel }}
+                </span>
+              </div>
+            </div>
+          </template>
+        </template>
+
+        <div v-if="filteredRunList.length === 0" class="empty-tip">
+          {{
+            batchSearchQuery || verdictFilter !== 'all'
+              ? '未找到匹配筛选条件的运行批次'
+              : '暂无测试运行批次记录'
+          }}
+        </div>
       </div>
     </aside>
 
-    <!-- Main Report, Quantitative Metrics & Multi-Node Dual-Axis Curve Pane -->
-    <main class="report-main" v-if="displayRunSummary">
-      <!-- 1. Top Run Summary, Layered Verdict Badges & One-Click Export Bar -->
-      <section class="summary-bar">
-        <div class="sum-left">
-          <div class="title-row">
-            <span v-if="isLiveMode" class="live-tag">
-              {{ store.activeRun.running ? '● WS 10089 实时流监控' : '实时缓存快照' }}
-            </span>
-            <h2 class="rep-title">{{ displayRunSummary.case_name }}</h2>
-          </div>
+    <PaneSplitter
+      v-show="showRunsSidebar"
+      direction="vertical"
+      title="左右拖拽调节测试运行批次栏宽度（双击恢复默认宽度）"
+      @drag-start="onSidebarSplitStart"
+      @drag-move="onSidebarSplitMove"
+      @reset="resetRunsSidebarWidth"
+    />
+
+    <!-- RIGHT PANE MODE 1: Cross-Batch Multi-Run Quantitative & Verdict Comparison -->
+    <main class="report-main" v-if="isCompareMode">
+      <section class="cmp-header-card">
+        <div class="cmp-hdr-left">
+          <h2 class="rep-title">跨批次对比评估面板</h2>
           <p class="rep-sub">
-            运行编号: <span class="mono">{{ displayRunSummary.run_id }}</span>
-            · 开始: {{ formatDateTime(displayRunSummary.start_epoch_ms) }}
-            · 总耗时: <span class="mono">{{ (displayDurationMs / 1000).toFixed(2) }}s</span>
-            · 步骤 <span class="mono">{{ displayRunSummary.passed_steps }}/{{ displayRunSummary.total_steps }}</span>
-            · 断言 <span class="mono">{{ displayRunSummary.passed_assertions }}/{{ displayRunSummary.total_assertions }}</span>
-          </p>
-          <p class="rep-summary-txt" v-if="displayRunSummary.summary">
-            {{ displayRunSummary.summary }}
+            并排比对两个测试运行批次的三层递进判定结论、执行通过率与核心定量评估指标变化
           </p>
         </div>
-
-        <div class="sum-right">
-          <div class="verdict-stack">
-            <span class="cat-badge" :class="'cat-' + currentVerdictInfo.categoryTone">
-              {{ currentVerdictInfo.categoryLabel }}
-            </span>
-            <span
-              class="big-verdict"
-              :class="'tone-' + currentVerdictInfo.codeTone"
-              :title="verdictTooltipText"
-            >
-              {{ currentVerdictInfo.codeLabel }}
-            </span>
-          </div>
-
-          <div class="export-btns">
-            <button
-              class="exp-btn"
-              @click="handleExportMarkdown"
-              title="导出包含分层判定结论、定量评估指标、断言与步骤耗时明细的 Markdown 测试报告"
-            >
-              ⬇ 导出报告 (.md)
-            </button>
-            <button
-              class="exp-btn"
-              @click="handleExportCsv"
-              :disabled="displaySamples.length === 0"
-              title="导出带 UTF-8 BOM 的标准多节点原始采样序列 CSV 文件"
-            >
-              ⬇ 导出采样 (.csv)
-            </button>
-          </div>
+        <div class="cmp-hdr-right">
+          <button
+            class="aux-btn"
+            :disabled="!compareDetailA || !compareDetailB || compareLoading"
+            title="导出包含两批次工况备注、三层递进判定结论对比与定量指标差值表的 Markdown 报告"
+            @click="handleExportCompareMarkdown"
+          >
+            ⬇ 导出对比报告 (.md)
+          </button>
+          <button
+            class="aux-btn"
+            :disabled="!compareRunIdA || !compareRunIdB"
+            @click="swapCompareBatches"
+          >
+            ⇄ 交换基准 A / 对比 B
+          </button>
+          <button class="aux-btn primary-outline" @click="isCompareMode = false">
+            返回单批次评定报告
+          </button>
         </div>
       </section>
 
-      <!-- 2. Quantitative Evaluation Metrics Cards (Stage 2 computed_metrics) -->
-      <section class="metrics-grid" v-if="displayComputedMetrics.length > 0">
-        <div
-          v-for="(m, idx) in displayComputedMetrics"
-          :key="m.metric_name + '-' + idx"
-          class="metric-card"
-          :class="metricCardTone(m.metric_name)"
-          :title="m.detail"
-        >
-          <div class="mc-name">{{ m.metric_name }}</div>
-          <div class="mc-val-row">
-            <span class="mc-val">{{ formatMetricVal(m.metric_value) }}</span>
-            <span class="mc-unit" v-if="m.unit">{{ m.unit }}</span>
-          </div>
-          <div class="mc-detail">{{ m.detail || '自动配对统计指标' }}</div>
-        </div>
-      </section>
-      <div class="live-metrics-hint" v-else-if="isLiveMode && store.activeRun.running">
-        测试正在运行中：运行结束后中心节点将自动汇总航迹融合定位 RMSE / MAE 与故障检出、替补接管恢复耗时指标，并无缝刷新完整 SQLite 报告。
+      <div v-if="compareLoading" class="info-banner">
+        正在读取所选批次的评定指标与核查记录...
+      </div>
+      <div v-else-if="!compareDetailA && !compareDetailB" class="empty-chart">
+        请在左侧测试运行批次列表中选择「基准批次 A」与「对比批次 B」
       </div>
 
-      <!-- 3. Multi-Node Real-Time / Historical Curve Chart with 3 Scale Modes & Event/Fault Overlays -->
-      <section class="curve-card">
-        <div class="sec-hdr">
-          <div class="hdr-left">
-            <strong>
-              {{ isLiveMode ? '多节点实时滚动采样曲线 (WS 10089)' : '多节点周期采样与派生误差曲线回放' }}
-            </strong>
-            <label class="evt-chk" title="根据 step_logs 在横轴绘制关键事件虚线与故障持续区间浅色背景带">
+      <template v-else>
+        <!-- Side-by-Side Batch Summary Cards -->
+        <section class="cmp-slot-cards">
+          <div class="cmp-slot-card slot-a">
+            <div class="slot-head">
+              <span class="cmp-role-tag role-a">基准批次 A</span>
+              <span
+                v-if="compareDetailA"
+                class="rc-verdict"
+                :class="'tone-' + resolveVerdictDisplay(compareDetailA.run).codeTone"
+              >
+                {{ resolveVerdictDisplay(compareDetailA.run).codeLabel }}
+              </span>
+            </div>
+            <template v-if="compareDetailA">
+              <div class="slot-title-row">
+                <div class="slot-title">{{ sanitizeDisplayText(compareDetailA.run.case_name) }}</div>
+                <span
+                  v-if="getRunNote(compareDetailA.run.run_id)"
+                  class="batch-note-pill"
+                  title="点击在左侧列表或单批次页可修改备注"
+                >
+                  🏷 {{ getRunNote(compareDetailA.run.run_id) }}
+                </span>
+              </div>
+              <div class="slot-meta">
+                批次编号: <span class="mono">{{ compareDetailA.run.run_id }}</span> ·
+                {{ formatFullDateTime(compareDetailA.run.start_epoch_ms) }}
+              </div>
+              <div class="slot-meta">
+                施测扰动: {{ summarizePerturbations(compareDetailA.stepLogs) }}
+              </div>
+            </template>
+            <div v-else class="slot-empty">尚未选择基准批次 A（请在左侧列表勾选或点击 A）</div>
+          </div>
+
+          <div class="cmp-slot-card slot-b">
+            <div class="slot-head">
+              <span class="cmp-role-tag role-b">对比批次 B</span>
+              <span
+                v-if="compareDetailB"
+                class="rc-verdict"
+                :class="'tone-' + resolveVerdictDisplay(compareDetailB.run).codeTone"
+              >
+                {{ resolveVerdictDisplay(compareDetailB.run).codeLabel }}
+              </span>
+            </div>
+            <template v-if="compareDetailB">
+              <div class="slot-title-row">
+                <div class="slot-title">{{ sanitizeDisplayText(compareDetailB.run.case_name) }}</div>
+                <span
+                  v-if="getRunNote(compareDetailB.run.run_id)"
+                  class="batch-note-pill"
+                  title="点击在左侧列表或单批次页可修改备注"
+                >
+                  🏷 {{ getRunNote(compareDetailB.run.run_id) }}
+                </span>
+              </div>
+              <div class="slot-meta">
+                批次编号: <span class="mono">{{ compareDetailB.run.run_id }}</span> ·
+                {{ formatFullDateTime(compareDetailB.run.start_epoch_ms) }}
+              </div>
+              <div class="slot-meta">
+                施测扰动: {{ summarizePerturbations(compareDetailB.stepLogs) }}
+              </div>
+            </template>
+            <div v-else class="slot-empty">尚未选择对比批次 B（请在左侧列表勾选或点击 B）</div>
+          </div>
+        </section>
+
+        <!-- Side-by-Side Overview & 3-Layer Progressive Verdict Comparison Table -->
+        <section class="panel-card">
+          <div class="sec-hdr">
+            <strong>测试概况与三层递进判定结论对比</strong>
+          </div>
+          <div class="tbl-wrap">
+            <table class="rep-table cmp-table">
+              <thead>
+                <tr>
+                  <th style="width: 210px">对比维度</th>
+                  <th>基准批次 A</th>
+                  <th>对比批次 B</th>
+                  <th style="width: 190px">差异 / 对比说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="dim-col">测试用例名称</td>
+                  <td>{{ compareDetailA ? sanitizeDisplayText(compareDetailA.run.case_name) : '-' }}</td>
+                  <td>{{ compareDetailB ? sanitizeDisplayText(compareDetailB.run.case_name) : '-' }}</td>
+                  <td>
+                    <span v-if="compareDetailA && compareDetailB">
+                      {{
+                        compareDetailA.run.case_name === compareDetailB.run.case_name
+                          ? '同一用例跨批次回归'
+                          : '不同测试场景对照'
+                      }}
+                    </span>
+                    <span v-else>-</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="dim-col">批次备注标签</td>
+                  <td>
+                    <span v-if="compareDetailA && getRunNote(compareDetailA.run.run_id)" class="batch-note-pill">
+                      🏷 {{ getRunNote(compareDetailA.run.run_id) }}
+                    </span>
+                    <span v-else class="text-dim">无备注</span>
+                  </td>
+                  <td>
+                    <span v-if="compareDetailB && getRunNote(compareDetailB.run.run_id)" class="batch-note-pill">
+                      🏷 {{ getRunNote(compareDetailB.run.run_id) }}
+                    </span>
+                    <span v-else class="text-dim">无备注</span>
+                  </td>
+                  <td class="text-dim">实验方案 / 施测工况标注</td>
+                </tr>
+                <tr>
+                  <td class="dim-col">开始执行时间</td>
+                  <td class="mono">{{ compareDetailA ? formatFullDateTime(compareDetailA.run.start_epoch_ms) : '-' }}</td>
+                  <td class="mono">{{ compareDetailB ? formatFullDateTime(compareDetailB.run.start_epoch_ms) : '-' }}</td>
+                  <td class="text-dim">运行批次时间戳</td>
+                </tr>
+                <tr>
+                  <td class="dim-col">总执行耗时</td>
+                  <td class="mono">{{ compareDetailA ? `${(compareDetailA.run.duration_ms / 1000).toFixed(2)} s` : '-' }}</td>
+                  <td class="mono">{{ compareDetailB ? `${(compareDetailB.run.duration_ms / 1000).toFixed(2)} s` : '-' }}</td>
+                  <td class="mono">{{ compareDurationDiffText }}</td>
+                </tr>
+                <tr>
+                  <td class="dim-col">步骤执行通过率</td>
+                  <td class="mono">{{ formatPassRateCell(compareDetailA?.run.passed_steps, compareDetailA?.run.total_steps) }}</td>
+                  <td class="mono">{{ formatPassRateCell(compareDetailB?.run.passed_steps, compareDetailB?.run.total_steps) }}</td>
+                  <td class="mono">{{ formatPassRateDiff(compareDetailA?.run.passed_steps, compareDetailA?.run.total_steps, compareDetailB?.run.passed_steps, compareDetailB?.run.total_steps) }}</td>
+                </tr>
+                <tr>
+                  <td class="dim-col">业务断言通过率</td>
+                  <td class="mono">{{ formatPassRateCell(compareDetailA?.run.passed_assertions, compareDetailA?.run.total_assertions) }}</td>
+                  <td class="mono">{{ formatPassRateCell(compareDetailB?.run.passed_assertions, compareDetailB?.run.total_assertions) }}</td>
+                  <td class="mono">{{ formatPassRateDiff(compareDetailA?.run.passed_assertions, compareDetailA?.run.total_assertions, compareDetailB?.run.passed_assertions, compareDetailB?.run.total_assertions) }}</td>
+                </tr>
+                <tr>
+                  <td class="dim-col">参测受控节点</td>
+                  <td>{{ compareNodesTextA }}</td>
+                  <td>{{ compareNodesTextB }}</td>
+                  <td class="text-dim">受控节点参与范围</td>
+                </tr>
+                <tr v-for="idx in [0, 1, 2]" :key="'layer-cmp-' + idx" class="layer-cmp-row">
+                  <td class="dim-col">{{ compareVerdictStepsA[idx]?.title || `第 ${idx + 1} 层判定` }}</td>
+                  <td>
+                    <template v-if="compareDetailA && compareVerdictStepsA[idx]">
+                      <span class="layer-badge" :class="'lb-' + compareVerdictStepsA[idx].status">
+                        {{ compareVerdictStepsA[idx].badgeText }}
+                      </span>
+                      <div class="cmp-layer-sub">{{ compareVerdictStepsA[idx].detailText }}</div>
+                    </template>
+                    <span v-else>-</span>
+                  </td>
+                  <td>
+                    <template v-if="compareDetailB && compareVerdictStepsB[idx]">
+                      <span class="layer-badge" :class="'lb-' + compareVerdictStepsB[idx].status">
+                        {{ compareVerdictStepsB[idx].badgeText }}
+                      </span>
+                      <div class="cmp-layer-sub">{{ compareVerdictStepsB[idx].detailText }}</div>
+                    </template>
+                    <span v-else>-</span>
+                  </td>
+                  <td>
+                    <span
+                      v-if="compareDetailA && compareDetailB && compareVerdictStepsA[idx] && compareVerdictStepsB[idx]"
+                      :class="
+                        compareVerdictStepsA[idx].badgeText === compareVerdictStepsB[idx].badgeText
+                          ? 'delta-neutral'
+                          : 'delta-changed'
+                      "
+                    >
+                      {{
+                        compareVerdictStepsA[idx].badgeText === compareVerdictStepsB[idx].badgeText
+                          ? '层级结论一致'
+                          : `${compareVerdictStepsA[idx].badgeText} → ${compareVerdictStepsB[idx].badgeText}`
+                      }}
+                    </span>
+                    <span v-else>-</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Quantitative Computed Metrics Alignment Table -->
+        <section class="panel-card">
+          <div class="sec-hdr">
+            <strong>核心定量评估指标对齐对比表（Δ = 对比批次 B − 基准批次 A）</strong>
+          </div>
+          <div class="tbl-wrap">
+            <table class="rep-table cmp-table">
+              <thead>
+                <tr>
+                  <th>指标名称</th>
+                  <th style="width: 78px">单位</th>
+                  <th style="width: 155px">参考考核标准</th>
+                  <th style="width: 135px">基准批次 A</th>
+                  <th style="width: 135px">对比批次 B</th>
+                  <th style="width: 145px">差值 (Δ = B - A)</th>
+                  <th style="width: 135px">变化幅度 (%)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in alignedCompareMetrics" :key="row.key">
+                  <td class="dim-col">{{ row.displayName }}</td>
+                  <td class="mono">{{ row.unit || '-' }}</td>
+                  <td>
+                    <span class="bench-chip">{{ row.benchmarkLabel }}</span>
+                  </td>
+                  <td class="mono">{{ row.valAText }}</td>
+                  <td class="mono">{{ row.valBText }}</td>
+                  <td class="mono" :class="row.deltaClass">{{ row.deltaText }}</td>
+                  <td class="mono" :class="row.deltaClass">{{ row.pctText }}</td>
+                </tr>
+                <tr v-if="alignedCompareMetrics.length === 0">
+                  <td colspan="7" class="empty-td">
+                    当前所选两个测试批次均未包含专项定量评估指标（如航迹融合定位误差 RMSE/MAE 或故障接管恢复耗时），可选择协同搜探或故障接管类正式业务批次进行定量指标比对。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </template>
+    </main>
+
+    <!-- RIGHT PANE MODE 2: Single-Batch 3-Tier Pyramid Formal Evaluation Report -->
+    <main class="report-main" v-else-if="displayRunSummary">
+      <!-- ==================== 【第一层：测试验收结论总览区】 ==================== -->
+      <section class="tier-overview-block">
+        <!-- 1.1 Report Header Card -->
+        <div class="summary-bar">
+          <div class="sum-left">
+            <div class="title-row">
+              <span class="tier-pill">第一层 · 验收结论总览</span>
+              <span v-if="isLiveMode" class="live-tag">
+                {{ store.activeRun.running ? '● 实时采集中' : '实时运行快照' }}
+              </span>
+              <h2 class="rep-title">{{ sanitizeDisplayText(displayRunSummary.case_name) }}</h2>
+
+              <!-- Header Batch Remark Pill / Add Button -->
+              <span
+                v-if="getRunNote(displayRunSummary.run_id) && !(editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header')"
+                class="batch-note-pill hdr-note-pill"
+                title="点击编辑当前批次的实验方案或工况备注"
+                @click="startEditRunNote(displayRunSummary.run_id, 'header')"
+              >
+                🏷 {{ getRunNote(displayRunSummary.run_id) }} ✎
+              </span>
+              <button
+                v-else-if="!(editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header')"
+                type="button"
+                class="hdr-add-note-btn"
+                title="为当前批次添加方案/工况备注标签（如：方案一·艇端融合、20%丢包弱网）"
+                @click="startEditRunNote(displayRunSummary.run_id, 'header')"
+              >
+                + 备注
+              </button>
+            </div>
+
+            <!-- Inline Header Note Editor -->
+            <div
+              v-if="editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header'"
+              class="hdr-note-editor"
+            >
+              <div class="hdr-note-input-row">
+                <input
+                  v-model="editingNoteDraft"
+                  type="text"
+                  class="note-inline-input hdr-input"
+                  placeholder="输入当前批次备注（如：方案一·艇端融合 / 20%丢包弱网）..."
+                  maxlength="40"
+                  @keydown.enter.prevent="commitRunNote(displayRunSummary.run_id)"
+                  @keydown.esc.prevent="cancelEditRunNote"
+                />
+                <button
+                  type="button"
+                  class="note-act-btn save"
+                  @click="commitRunNote(displayRunSummary.run_id)"
+                >
+                  保存备注
+                </button>
+                <button
+                  v-if="getRunNote(displayRunSummary.run_id)"
+                  type="button"
+                  class="note-act-btn clear"
+                  @click="clearRunNote(displayRunSummary.run_id)"
+                >
+                  清除
+                </button>
+                <button type="button" class="note-act-btn" @click="cancelEditRunNote">
+                  取消
+                </button>
+              </div>
+              <div class="hdr-note-presets">
+                <span class="preset-hint">快捷标签：</span>
+                <button
+                  v-for="preset in BATCH_NOTE_PRESETS"
+                  :key="preset"
+                  type="button"
+                  class="preset-chip"
+                  @click="editingNoteDraft = preset"
+                >
+                  {{ preset }}
+                </button>
+              </div>
+            </div>
+
+            <div class="rep-meta-grid">
+              <span>
+                批次编号: <strong class="mono">{{ displayRunSummary.run_id }}</strong>
+              </span>
+              <span>
+                开始时间: <strong class="mono">{{ formatFullDateTime(displayRunSummary.start_epoch_ms) }}</strong>
+              </span>
+              <span>
+                总执行耗时: <strong class="mono">{{ (displayDurationMs / 1000).toFixed(2) }} s</strong>
+              </span>
+              <span>
+                步骤 / 断言:
+                <strong class="mono">
+                  {{ displayRunSummary.passed_steps }}/{{ displayRunSummary.total_steps }}
+                </strong>
+                ·
+                <strong class="mono">
+                  {{ displayRunSummary.passed_assertions }}/{{ displayRunSummary.total_assertions }}
+                </strong>
+              </span>
+            </div>
+
+            <div class="rep-context-rows">
+              <div class="ctx-item">
+                <span class="ctx-label">参测节点统计</span>
+                <span class="ctx-val">{{ participatingNodesSummary }}</span>
+              </div>
+              <div class="ctx-item">
+                <span class="ctx-label">施测扰动概况</span>
+                <span class="ctx-val">{{ perturbationSummary }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sum-right">
+            <div class="verdict-stack">
+              <span class="cat-badge" :class="'cat-' + currentVerdictInfo.categoryTone">
+                {{ currentVerdictInfo.categoryLabel }}
+              </span>
+              <span
+                class="big-verdict"
+                :class="'tone-' + currentVerdictInfo.codeTone"
+                :title="verdictTooltipText"
+              >
+                {{ currentVerdictInfo.codeLabel }}
+              </span>
+            </div>
+
+            <div class="export-btns">
+              <button
+                class="exp-btn"
+                @click="handleExportMarkdown"
+                title="导出包含三层递进判定结论、定量评估指标对标、分阶段业务核查与时序记录的评定报告"
+              >
+                导出评定报告 (.md)
+              </button>
+              <button
+                class="exp-btn"
+                @click="handleExportCsv"
+                :disabled="displaySamples.length === 0"
+                title="导出带 UTF-8 BOM 的多节点原始采样序列 CSV 文件"
+              >
+                导出采样数据 (.csv)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 1.2 三层递进判定路径条 -->
+        <div class="verdict-pyramid-strip">
+          <template v-for="(step, idx) in threeLayerVerdictSteps" :key="step.layer">
+            <div class="verdict-layer-card" :class="'vlc-' + step.status">
+              <div class="vlc-top">
+                <span class="vlc-title">{{ step.title }}</span>
+                <span class="layer-badge" :class="'lb-' + step.status">{{ step.badgeText }}</span>
+              </div>
+              <div class="vlc-detail">{{ sanitizeDisplayText(step.detailText) }}</div>
+            </div>
+            <div v-if="idx < threeLayerVerdictSteps.length - 1" class="vlc-arrow" aria-hidden="true">
+              →
+            </div>
+          </template>
+        </div>
+
+        <!-- 1.3 失败/违约根因置顶提示框 (Rendered ONLY when verdict is not PASS / PASS_ON_TIME and not RUNNING) -->
+        <div
+          v-if="failureRootCause"
+          class="root-cause-callout"
+          :class="'rc-tone-' + failureRootCause.tone"
+        >
+          <div class="rc-callout-hdr">
+            <span class="rc-callout-badge">{{ failureRootCause.badge }}</span>
+            <strong>{{ failureRootCause.headline }}</strong>
+          </div>
+          <div class="rc-callout-meta">
+            <span>所属阶段：<strong>{{ failureRootCause.stage }}</strong></span>
+            <span>关联节点：<strong>{{ failureRootCause.node }}</strong></span>
+            <span>触发核查项：<strong>{{ failureRootCause.checkItem }}</strong></span>
+          </div>
+          <div class="rc-callout-detail">{{ failureRootCause.detail }}</div>
+        </div>
+
+        <!-- 1.4 定量评估参考基线配置条 & 核心定量评估指标对标卡 (Preserving .metrics-grid .metric-card, .mc-name, .mc-val) -->
+        <div class="baseline-toolbar-row">
+          <div class="bl-summary-left">
+            <span class="bl-summary-title">定量评估对标口径：</span>
+            <span v-if="benchmarkConfig.enabled" class="bl-summary-chip enabled">
+              可配置参考基线已启用（RMSE ≤ {{ benchmarkConfig.rmseMaxM }}m · MAE ≤ {{ benchmarkConfig.maeMaxM }}m · 检出 ≤ {{ benchmarkConfig.detectMaxMs }}ms · 恢复 ≤ {{ benchmarkConfig.recoveryMaxMs }}ms）
+            </span>
+            <span v-else class="bl-summary-chip disabled">
+              参考基线对标已关闭（仅展示实测客观统计值）
+            </span>
+          </div>
+
+          <div class="bl-popover-anchor" @click.stop>
+            <button
+              type="button"
+              class="baseline-cfg-btn"
+              :class="{ active: showBaselinePopover }"
+              title="自定义或开关定量评估指标的参考基线阈值（实时更新指标卡片与导出报告）"
+              @click="showBaselinePopover = !showBaselinePopover"
+            >
+              ⚙ 基线阈值
+            </button>
+
+            <div v-if="showBaselinePopover" class="baseline-popover">
+              <div class="bl-pop-hdr">
+                <strong>定量评估参考基线设置</strong>
+                <button
+                  type="button"
+                  class="bl-pop-close"
+                  title="关闭弹窗"
+                  @click="showBaselinePopover = false"
+                >
+                  ×
+                </button>
+              </div>
+              <p class="bl-pop-note">
+                参考基线用于辅助标识定量指标对标状态并同步写入导出报告，不修改任何原始采样与底层业务断言结论。
+              </p>
+
+              <label class="bl-toggle-row">
+                <input
+                  type="checkbox"
+                  v-model="benchmarkConfig.enabled"
+                  @change="handleBenchmarkConfigChange"
+                />
+                <span>显示参考基线对标</span>
+              </label>
+
+              <div class="bl-fields-grid" :class="{ muted: !benchmarkConfig.enabled }">
+                <label class="bl-field">
+                  <span>RMSE 参考基线 (m)</span>
+                  <input
+                    type="number"
+                    min="0.5"
+                    step="0.5"
+                    :disabled="!benchmarkConfig.enabled"
+                    v-model.number="benchmarkConfig.rmseMaxM"
+                    @change="handleBenchmarkConfigChange"
+                  />
+                </label>
+                <label class="bl-field">
+                  <span>MAE 参考基线 (m)</span>
+                  <input
+                    type="number"
+                    min="0.5"
+                    step="0.5"
+                    :disabled="!benchmarkConfig.enabled"
+                    v-model.number="benchmarkConfig.maeMaxM"
+                    @change="handleBenchmarkConfigChange"
+                  />
+                </label>
+                <label class="bl-field">
+                  <span>峰值误差基线 (m)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    :disabled="!benchmarkConfig.enabled"
+                    v-model.number="benchmarkConfig.peakErrorMaxM"
+                    @change="handleBenchmarkConfigChange"
+                  />
+                </label>
+                <label class="bl-field">
+                  <span>故障检出时限 (ms)</span>
+                  <input
+                    type="number"
+                    min="100"
+                    step="100"
+                    :disabled="!benchmarkConfig.enabled"
+                    v-model.number="benchmarkConfig.detectMaxMs"
+                    @change="handleBenchmarkConfigChange"
+                  />
+                </label>
+                <label class="bl-field bl-field-wide">
+                  <span>替补接管恢复时限 (ms)</span>
+                  <input
+                    type="number"
+                    min="200"
+                    step="500"
+                    :disabled="!benchmarkConfig.enabled"
+                    v-model.number="benchmarkConfig.recoveryMaxMs"
+                    @change="handleBenchmarkConfigChange"
+                  />
+                </label>
+              </div>
+
+              <div class="bl-pop-actions">
+                <button type="button" class="aux-btn" @click="resetBenchmarkToDefaults">
+                  恢复默认
+                </button>
+                <button
+                  type="button"
+                  class="aux-btn primary-outline"
+                  @click="showBaselinePopover = false"
+                >
+                  完成
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="metrics-grid" v-if="enrichedComputedMetrics.length > 0">
+          <div
+            v-for="(item, idx) in enrichedComputedMetrics"
+            :key="item.raw.metric_name + '-' + idx"
+            class="metric-card"
+            :class="[metricCardTone(item.raw.metric_name), 'mc-bench-' + item.benchmark.tone]"
+            :title="sanitizeDisplayText(item.raw.detail)"
+          >
+            <div class="mc-top-row">
+              <div class="mc-name">{{ sanitizeDisplayText(item.raw.metric_name) }}</div>
+              <span class="mc-compliance-badge" :class="'mcb-' + item.benchmark.tone">
+                {{ item.benchmark.statusText }}
+              </span>
+            </div>
+            <div class="mc-val-row">
+              <span class="mc-val">{{ formatMetricVal(item.raw.metric_value) }}</span>
+              <span class="mc-unit" v-if="item.raw.unit">{{ item.raw.unit }}</span>
+            </div>
+            <div class="mc-bench-row">
+              <span class="mc-bench-pill">
+                {{ item.benchmark.benchmarkLabel }} · {{ item.benchmark.statusText }}
+              </span>
+            </div>
+            <div class="mc-detail">{{ cleanUiText(item.raw.detail || '自动配对统计指标') }}</div>
+          </div>
+        </div>
+        <div class="live-metrics-hint" v-else-if="isLiveMode && store.activeRun.running">
+          测试正在运行中：执行阶段结束后中心节点将自动配对汇总航迹融合定位误差（RMSE / MAE）以及故障检出与替补接管恢复耗时指标。
+        </div>
+      </section>
+
+      <!-- ==================== 【第二层：分标签过程证据分析区】 ==================== -->
+      <section class="panel-card evidence-section">
+        <div class="evidence-tabs-bar">
+          <div class="evidence-tabs-left">
+            <span class="tier-pill">第二层 · 过程证据分析</span>
+            <div class="evidence-tab-list" role="tablist">
+              <button
+                class="evidence-tab"
+                :class="{ active: activeEvidenceTab === 'curve' }"
+                @click="activeEvidenceTab = 'curve'"
+              >
+                核心业务与状态曲线
+              </button>
+              <button
+                class="evidence-tab"
+                :class="{ active: activeEvidenceTab === 'swimlane' }"
+                @click="activeEvidenceTab = 'swimlane'"
+              >
+                跨节点执行泳道复盘
+              </button>
+              <button
+                class="evidence-tab"
+                :class="{ active: activeEvidenceTab === 'resource' }"
+                @click="activeEvidenceTab = 'resource'"
+              >
+                节点容器资源开销
+                <span v-if="resourceMetricSeries.length > 0" class="tab-mini-cnt">
+                  {{ resourceNodeStats.length }}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Controls shown when Sub-tab 1 (Curve) is active -->
+          <div class="chart-controls" v-if="activeEvidenceTab === 'curve'">
+            <label class="evt-chk" title="根据步骤日志在横轴标注关键事件虚线与故障持续区间浅色背景带">
               <input type="checkbox" v-model="showEventAnnotations" />
               <span>事件与故障区间标注</span>
             </label>
-          </div>
 
-          <div class="chart-controls">
-            <!-- Live Rolling Window Selector -->
             <div class="seg-group" v-if="isLiveMode">
               <button
                 class="seg-btn"
@@ -185,7 +981,6 @@
               </button>
             </div>
 
-            <!-- 3-Mode Scale Switcher -->
             <div class="seg-group">
               <button
                 class="seg-btn"
@@ -209,287 +1004,685 @@
                 左右双纵轴
               </button>
             </div>
+
+            <button
+              type="button"
+              class="chart-exp-btn"
+              :disabled="plottedLines.length === 0"
+              title="导出带标题与图例的 2x 高清白底论文插图 PNG"
+              @click="handleExportCurvePng"
+            >
+              ⬇ 导出曲线 (.png)
+            </button>
           </div>
         </div>
 
-        <!-- Series Legend & Checkbox Toggles -->
-        <div class="series-bar" v-if="displayMetricSeries.length > 0">
-          <div class="series-toggles">
-            <label
-              v-for="(s, idx) in displayMetricSeries"
-              :key="seriesKey(s)"
-              class="series-chk"
-              :class="{ derived: s.node_name === '中心评估指标' }"
-              :style="{ borderColor: enabledSeries[seriesKey(s)] ? seriesColor(idx) : 'var(--border-light)' }"
-            >
-              <input type="checkbox" v-model="enabledSeries[seriesKey(s)]" />
-              <span :style="{ color: seriesColor(idx) }">
-                [{{ s.node_name }}] {{ shortMetricName(s.metric_path) }} ({{ s.sample_count }})
+        <!-- Sub-tab 1: 核心业务与状态曲线 (Default Active) -->
+        <div v-if="activeEvidenceTab === 'curve'" class="evidence-pane">
+          <div class="series-bar" v-if="displayMetricSeries.length > 0">
+            <div class="series-quick-bar">
+              <span class="sq-label">
+                已选曲线 {{ activeCheckedSeriesCount }}/{{ displayMetricSeries.length }}（默认智能聚焦核心代表指标）：
               </span>
-              <span
-                v-if="scaleMode === 'dual' && enabledSeries[seriesKey(s)]"
-                class="axis-pill"
-                :class="resolvedSeriesAxisMap[seriesKey(s)] === 'right' ? 'ax-right' : 'ax-left'"
-                title="点击可手动切换该指标绑定的左/右纵轴"
-                @click.prevent.stop="flipSeriesAxis(seriesKey(s))"
+              <div class="sq-actions">
+                <button
+                  v-if="zoomRangeMs"
+                  type="button"
+                  class="zoom-reset-btn"
+                  title="点击或双击曲线图恢复全时段显示"
+                  @click="resetCurveZoom"
+                >
+                  🔍 已局部放大 [{{ (zoomRangeMs.startMs / 1000).toFixed(1) }}s ~ {{ (zoomRangeMs.endMs / 1000).toFixed(1) }}s] · 重置全时段
+                </button>
+                <span v-else class="curve-interact-hint">
+                  悬停十字读数 · 横向框选放大时段
+                </span>
+                <button class="quick-filter-btn" @click="applyCoreSeriesPreset">
+                  仅看核心指标
+                </button>
+                <button class="quick-filter-btn" @click="applyAllBusinessSeriesPreset">
+                  全选业务指标
+                </button>
+              </div>
+            </div>
+
+            <div class="series-toggles">
+              <label
+                v-for="(s, idx) in displayMetricSeries"
+                :key="seriesKey(s)"
+                class="series-chk"
+                :class="{
+                  checked: Boolean(enabledSeries[seriesKey(s)]),
+                  derived: s.node_name === '中心评估指标'
+                }"
+                :style="{
+                  borderColor: enabledSeries[seriesKey(s)] ? seriesColor(idx) : 'var(--border-light)'
+                }"
               >
-                [{{ resolvedSeriesAxisMap[seriesKey(s)] === 'right' ? '右轴' : '左轴' }}]
-              </span>
-            </label>
+                <input
+                  type="checkbox"
+                  v-model="enabledSeries[seriesKey(s)]"
+                  @change="onManualSeriesToggle"
+                />
+                <span
+                  class="series-swatch"
+                  :style="{ background: enabledSeries[seriesKey(s)] ? seriesColor(idx) : '#CBD5E1' }"
+                ></span>
+                <span class="series-lbl-txt">
+                  [{{ sanitizeDisplayText(s.node_name) }}] {{ shortMetricDisplayName(s.metric_path) }}
+                  <em v-if="inferMetricUnit(s.metric_path)" class="unit-hint">
+                    ({{ inferMetricUnit(s.metric_path) }})
+                  </em>
+                  <span class="cnt-txt">· {{ s.sample_count }}</span>
+                </span>
+                <span
+                  v-if="scaleMode === 'dual' && enabledSeries[seriesKey(s)]"
+                  class="axis-pill"
+                  :class="resolvedSeriesAxisMap[seriesKey(s)] === 'right' ? 'ax-right' : 'ax-left'"
+                  title="点击手动切换该曲线绑定的左/右纵轴"
+                  @click.prevent.stop="flipSeriesAxis(seriesKey(s))"
+                >
+                  [{{ resolvedSeriesAxisMap[seriesKey(s)] === 'right' ? '右轴' : '左轴' }}]
+                </span>
+              </label>
+            </div>
           </div>
-        </div>
 
-        <div class="chart-box" v-if="plottedLines.length > 0">
-          <svg :viewBox="`0 0 ${SVG_W} ${SVG_H}`" class="curve-svg">
-            <!-- Horizontal Grid Lines -->
-            <line
-              v-for="(tk, gi) in yGridTicks"
-              :key="'gy-' + gi"
-              :x1="PLOT_LEFT"
-              :y1="tk.y"
-              :x2="PLOT_RIGHT"
-              :y2="tk.y"
-              stroke="#033B5E"
-              stroke-dasharray="3,3"
-            />
+          <div class="chart-box" v-if="plottedLines.length > 0 || zoomRangeMs !== null">
+            <div class="svg-stage-wrap">
+              <svg
+                ref="curveSvgRef"
+                :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
+                preserveAspectRatio="none"
+                class="curve-svg"
+                :style="{ height: SVG_H + 'px' }"
+                @mousemove="onCurveSvgMouseMove"
+                @mouseleave="onCurveSvgMouseLeave"
+                @mousedown="onCurveSvgMouseDown"
+                @dblclick="resetCurveZoom"
+              >
+                <defs>
+                  <clipPath id="main-curve-plot-clip">
+                    <rect :x="PLOT_LEFT" :y="PLOT_TOP" :width="PLOT_W" :height="PLOT_H" />
+                  </clipPath>
+                </defs>
 
-            <!-- Fault Injection Active Duration Background Bands -->
-            <template v-if="showEventAnnotations">
-              <g v-for="(fb, fi) in renderedFaultBands" :key="'fb-' + fi">
+                <!-- Clean White Plot Background -->
                 <rect
-                  :x="fb.x1"
+                  :x="PLOT_LEFT"
                   :y="PLOT_TOP"
-                  :width="Math.max(3, fb.x2 - fb.x1)"
+                  :width="PLOT_W"
                   :height="PLOT_H"
-                  fill="rgba(255, 92, 51, 0.16)"
-                  stroke="rgba(255, 118, 75, 0.42)"
-                  stroke-width="1"
-                  stroke-dasharray="3,2"
-                >
-                  <title>{{ fb.tooltip }}</title>
-                </rect>
-                <text
-                  v-if="fb.x2 - fb.x1 >= 52"
-                  :x="(fb.x1 + fb.x2) / 2"
-                  :y="PLOT_BOTTOM - 6"
-                  text-anchor="middle"
-                  font-size="9.5"
-                  fill="#FF9F7A"
-                >
-                  {{ fb.bandLabel }}
-                </text>
-              </g>
-            </template>
+                  fill="#FFFFFF"
+                />
 
-            <!-- Axes Spines -->
-            <line :x1="PLOT_LEFT" :y1="PLOT_TOP" :x2="PLOT_LEFT" :y2="PLOT_BOTTOM" stroke="#28648A" stroke-width="1.2" />
-            <line :x1="PLOT_LEFT" :y1="PLOT_BOTTOM" :x2="PLOT_RIGHT" :y2="PLOT_BOTTOM" stroke="#28648A" stroke-width="1.2" />
-            <line
-              v-if="scaleMode === 'dual'"
-              :x1="PLOT_RIGHT"
-              :y1="PLOT_TOP"
-              :x2="PLOT_RIGHT"
-              :y2="PLOT_BOTTOM"
-              stroke="#8A6D28"
-              stroke-width="1.2"
-            />
+              <!-- Horizontal Grid Lines -->
+              <line
+                v-for="(tk, gi) in yGridTicks"
+                :key="'gy-' + gi"
+                :x1="PLOT_LEFT"
+                :y1="tk.y"
+                :x2="PLOT_RIGHT"
+                :y2="tk.y"
+                stroke="#E2E8F0"
+                stroke-dasharray="3,3"
+              />
 
-            <!-- Left Y-Axis Header & Tick Values -->
-            <text :x="PLOT_LEFT - 6" :y="PLOT_TOP - 8" text-anchor="end" font-size="10" font-weight="700" fill="#7AB8E0">
-              {{ leftAxisHeader }}
-            </text>
-            <text
-              v-for="(tk, li) in yGridTicks"
-              :key="'ly-' + li"
-              :x="PLOT_LEFT - 6"
-              :y="tk.y + 3.5"
-              text-anchor="end"
-              font-size="10"
-              fill="#7AB8E0"
-            >
-              {{ tk.leftLabel }}
-            </text>
+              <!-- Fault Injection Active Duration Background Bands -->
+              <template v-if="showEventAnnotations">
+                <g v-for="(fb, fi) in renderedFaultBands" :key="'fb-' + fi">
+                  <rect
+                    :x="fb.x1"
+                    :y="PLOT_TOP"
+                    :width="Math.max(3, fb.x2 - fb.x1)"
+                    :height="PLOT_H"
+                    fill="rgba(220, 38, 38, 0.08)"
+                    stroke="rgba(220, 38, 38, 0.36)"
+                    stroke-width="1"
+                    stroke-dasharray="3,2"
+                  >
+                    <title>{{ fb.tooltip }}</title>
+                  </rect>
+                  <text
+                    v-if="fb.x2 - fb.x1 >= 56"
+                    :x="(fb.x1 + fb.x2) / 2"
+                    :y="PLOT_BOTTOM - 7"
+                    text-anchor="middle"
+                    font-size="9.5"
+                    font-weight="600"
+                    fill="#B91C1C"
+                  >
+                    {{ fb.bandLabel }}
+                  </text>
+                </g>
+              </template>
 
-            <!-- Right Y-Axis Header & Tick Values (Dual-Axis Mode) -->
-            <template v-if="scaleMode === 'dual'">
-              <text :x="PLOT_RIGHT + 6" :y="PLOT_TOP - 8" text-anchor="start" font-size="10" font-weight="700" fill="#FFD166">
-                右轴
+              <!-- Axes Spines -->
+              <line
+                :x1="PLOT_LEFT"
+                :y1="PLOT_TOP"
+                :x2="PLOT_LEFT"
+                :y2="PLOT_BOTTOM"
+                stroke="#CBD5E1"
+                stroke-width="1.2"
+              />
+              <line
+                :x1="PLOT_LEFT"
+                :y1="PLOT_BOTTOM"
+                :x2="PLOT_RIGHT"
+                :y2="PLOT_BOTTOM"
+                stroke="#CBD5E1"
+                stroke-width="1.2"
+              />
+              <line
+                v-if="scaleMode === 'dual'"
+                :x1="PLOT_RIGHT"
+                :y1="PLOT_TOP"
+                :x2="PLOT_RIGHT"
+                :y2="PLOT_BOTTOM"
+                stroke="#CBD5E1"
+                stroke-width="1.2"
+              />
+
+              <!-- Left Y-Axis Physical Unit Header & Tick Values -->
+              <text
+                :x="PLOT_LEFT - 6"
+                :y="PLOT_TOP - 8"
+                text-anchor="end"
+                font-size="10.5"
+                font-weight="700"
+                fill="#1D6FE2"
+              >
+                {{ leftAxisHeader }}
               </text>
               <text
-                v-for="(tk, ri) in yGridTicks"
-                :key="'ry-' + ri"
-                :x="PLOT_RIGHT + 6"
+                v-for="(tk, li) in yGridTicks"
+                :key="'ly-' + li"
+                :x="PLOT_LEFT - 6"
                 :y="tk.y + 3.5"
-                text-anchor="start"
+                text-anchor="end"
                 font-size="10"
-                fill="#FFD166"
+                fill="#475569"
               >
-                {{ tk.rightLabel }}
+                {{ tk.leftLabel }}
               </text>
-            </template>
 
-            <!-- X-Axis Elapsed Time Ticks -->
-            <text
-              v-for="(xt, xi) in xTicks"
-              :key="'xt-' + xi"
-              :x="xt.x"
-              :y="PLOT_BOTTOM + 16"
-              :text-anchor="xt.anchor"
-              font-size="10"
-              fill="#7AB8E0"
-            >
-              {{ xt.label }}
-            </text>
+              <!-- Right Y-Axis Physical Unit Header & Tick Values (Dual-Axis Mode) -->
+              <template v-if="scaleMode === 'dual'">
+                <text
+                  :x="PLOT_RIGHT + 6"
+                  :y="PLOT_TOP - 8"
+                  text-anchor="start"
+                  font-size="10.5"
+                  font-weight="700"
+                  fill="#B45309"
+                >
+                  {{ rightAxisHeader }}
+                </text>
+                <text
+                  v-for="(tk, ri) in yGridTicks"
+                  :key="'ry-' + ri"
+                  :x="PLOT_RIGHT + 6"
+                  :y="tk.y + 3.5"
+                  text-anchor="start"
+                  font-size="10"
+                  fill="#475569"
+                >
+                  {{ tk.rightLabel }}
+                </text>
+              </template>
 
-            <!-- Key Event Vertical Dashed Markers & Top Staggered Labels -->
-            <template v-if="showEventAnnotations">
-              <g v-for="(ev, ei) in renderedEventMarkers" :key="'ev-' + ei">
-                <title>{{ ev.tooltip }}</title>
+              <!-- X-Axis Elapsed Time Ticks -->
+              <text
+                v-for="(xt, xi) in xTicks"
+                :key="'xt-' + xi"
+                :x="xt.x"
+                :y="PLOT_BOTTOM + 16"
+                :text-anchor="xt.anchor"
+                font-size="10"
+                fill="#475569"
+              >
+                {{ xt.label }}
+              </text>
+
+              <!-- Key Event Vertical Dashed Markers & Top Staggered Labels -->
+              <template v-if="showEventAnnotations">
+                <g v-for="(ev, ei) in renderedEventMarkers" :key="'ev-' + ei">
+                  <title>{{ ev.tooltip }}</title>
+                  <line
+                    :x1="ev.cx"
+                    :y1="ev.labelY + 4"
+                    :x2="ev.cx"
+                    :y2="PLOT_BOTTOM"
+                    :stroke="ev.color"
+                    stroke-width="1.2"
+                    stroke-dasharray="4,3"
+                    opacity="0.82"
+                  />
+                  <circle :cx="ev.cx" :cy="PLOT_TOP" r="2.6" :fill="ev.color" />
+                  <text
+                    :x="ev.textX"
+                    :y="ev.labelY"
+                    :text-anchor="ev.anchor"
+                    font-size="9.5"
+                    font-weight="600"
+                    :fill="ev.color"
+                  >
+                    {{ ev.label }}
+                  </text>
+                </g>
+              </template>
+
+              <!-- Metric Polylines & Hoverable Data Points -->
+              <g clip-path="url(#main-curve-plot-clip)">
+                <g v-for="ln in plottedLines" :key="ln.key">
+                  <polyline
+                    :points="ln.pointsAttr"
+                    fill="none"
+                    :stroke="ln.color"
+                    stroke-width="2"
+                    stroke-linejoin="round"
+                  />
+                  <circle
+                    v-for="(pt, pi) in ln.dots"
+                    :key="pi"
+                    :cx="pt.cx"
+                    :cy="pt.cy"
+                    r="2.6"
+                    :fill="ln.color"
+                  >
+                    <title>{{ pt.tooltip }}</title>
+                  </circle>
+                </g>
+              </g>
+
+              <!-- Drag-to-Zoom Selection Band -->
+              <rect
+                v-if="dragZoom.active && Math.abs(dragZoom.currentPlotX - dragZoom.startPlotX) >= 4"
+                class="zoom-select-band"
+                :x="Math.min(dragZoom.startPlotX, dragZoom.currentPlotX)"
+                :y="PLOT_TOP"
+                :width="Math.abs(dragZoom.currentPlotX - dragZoom.startPlotX)"
+                :height="PLOT_H"
+                fill="rgba(29, 111, 226, 0.14)"
+                stroke="#1D6FE2"
+                stroke-width="1.2"
+                stroke-dasharray="4,2"
+              />
+
+              <!-- Multi-Series Hover Crosshair Guide Line & Active Point Highlights -->
+              <g
+                v-if="hoverCrosshair && !dragZoom.active"
+                class="crosshair-overlay-g"
+                pointer-events="none"
+              >
                 <line
-                  :x1="ev.cx"
-                  :y1="ev.labelY + 4"
-                  :x2="ev.cx"
+                  class="crosshair-line"
+                  :x1="hoverCrosshair.plotX"
+                  :y1="PLOT_TOP"
+                  :x2="hoverCrosshair.plotX"
                   :y2="PLOT_BOTTOM"
-                  :stroke="ev.color"
+                  stroke="#334155"
                   stroke-width="1.2"
                   stroke-dasharray="4,3"
-                  opacity="0.86"
+                  opacity="0.85"
                 />
-                <circle :cx="ev.cx" :cy="PLOT_TOP" r="2.6" :fill="ev.color" />
-                <text
-                  :x="ev.textX"
-                  :y="ev.labelY"
-                  :text-anchor="ev.anchor"
-                  font-size="9.5"
-                  font-weight="600"
-                  :fill="ev.color"
-                >
-                  {{ ev.label }}
-                </text>
+                <g v-for="item in hoverCrosshair.readouts" :key="'ch-pt-' + item.key">
+                  <circle
+                    v-if="item.cx !== null && item.cy !== null"
+                    :cx="item.cx"
+                    :cy="item.cy"
+                    r="5.2"
+                    fill="#FFFFFF"
+                    :stroke="item.color"
+                    stroke-width="2.2"
+                  />
+                </g>
               </g>
-            </template>
+              </svg>
 
-            <!-- Metric Polylines & Hoverable Data Points -->
-            <g v-for="ln in plottedLines" :key="ln.key">
-              <polyline
-                :points="ln.pointsAttr"
-                fill="none"
-                :stroke="ln.color"
-                stroke-width="2"
-                stroke-linejoin="round"
-              />
-              <circle
-                v-for="(pt, pi) in ln.dots"
-                :key="pi"
-                :cx="pt.cx"
-                :cy="pt.cy"
-                r="2.6"
-                :fill="ln.color"
+              <!-- Floating HTML Crosshair Readout Card -->
+              <div
+                v-if="hoverCrosshair && !dragZoom.active && hoverCrosshair.readouts.length > 0"
+                class="curve-crosshair-card"
+                :style="hoverCrosshair.cardStyle"
               >
-                <title>{{ pt.tooltip }}</title>
-              </circle>
-            </g>
-          </svg>
+                <div class="ch-card-hdr">
+                  <strong>t = {{ (hoverCrosshair.elapsedMs / 1000).toFixed(2) }} s</strong>
+                  <span>实测读数</span>
+                </div>
+                <div class="ch-card-list">
+                  <div v-for="item in hoverCrosshair.readouts" :key="'ch-row-' + item.key" class="ch-row">
+                    <span class="ch-dot" :style="{ background: item.color }"></span>
+                    <span class="ch-name">{{ item.label }}</span>
+                    <strong class="ch-val mono">{{ item.valueText }}</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <PaneSplitter
+              direction="horizontal"
+              title="上下拖拽调节观测指标曲线图高度（双击恢复默认高度）"
+              @drag-start="onCurveHeightSplitStart"
+              @drag-move="onCurveHeightSplitMove"
+              @reset="resetCurveChartHeight"
+            />
+          </div>
+          <div class="empty-chart" v-else>
+            {{
+              isLiveMode && store.activeRun.running
+                ? '正在等待各受控节点上报周期采样数据...'
+                : '当前批次暂无数值型采样曲线，或尚未勾选任何展示指标'
+            }}
+          </div>
         </div>
-        <div class="empty-chart" v-else>
-          {{
-            isLiveMode && store.activeRun.running
-              ? '正在等待各受控节点上报周期采样批次 (WebSocket 10089 sample_batch)...'
-              : '该次测试未采集数值型曲线或尚未勾选任何曲线指标'
-          }}
+
+        <!-- Sub-tab 2: 跨节点执行泳道复盘 -->
+        <div v-else-if="activeEvidenceTab === 'swimlane'" class="evidence-pane swimlane-pane">
+          <MultiNodeSwimlaneTimeline
+            mode="runtime"
+            :step-logs="displayStepLogs"
+            :assertions="displayAssertions"
+            :run-summary="displayRunSummary"
+            :duration-ms="displayDurationMs"
+          />
+        </div>
+
+        <!-- Sub-tab 3: 节点容器资源开销 -->
+        <div v-else-if="activeEvidenceTab === 'resource'" class="evidence-pane resource-pane">
+          <template v-if="resourceNodeStats.length > 0">
+            <div class="res-sub-title">
+              <strong>各参测节点容器 CPU 与内存峰值 / 均值统计表</strong>
+              <span class="res-sub-hint">自动聚合运行期采集的业务容器与节点主机 CPU（%）及内存（MB / %）开销</span>
+            </div>
+
+            <div class="tbl-wrap">
+              <table class="rep-table">
+                <thead>
+                  <tr>
+                    <th>参测受控节点</th>
+                    <th>监控口径</th>
+                    <th>CPU 均值 (%)</th>
+                    <th>CPU 峰值 (%)</th>
+                    <th>内存均值</th>
+                    <th>内存峰值</th>
+                    <th>采样点数</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="st in resourceNodeStats" :key="st.nodeName">
+                    <td class="dim-col">{{ sanitizeDisplayText(st.nodeName) }}</td>
+                    <td>
+                      <span class="scope-tag">{{ st.scopeLabel }}</span>
+                    </td>
+                    <td class="mono">{{ st.cpuAvgText }}</td>
+                    <td class="mono"><strong>{{ st.cpuMaxText }}</strong></td>
+                    <td class="mono">{{ st.memAvgText }}</td>
+                    <td class="mono"><strong>{{ st.memMaxText }}</strong></td>
+                    <td class="mono">{{ st.sampleCount }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Dedicated Dual-Axis Resource Overhead SVG Curve (Left: CPU %, Right: Memory MB) -->
+            <div class="res-chart-block" v-if="resourcePlottedLines.length > 0">
+              <div class="res-chart-hdr">
+                <strong>容器与节点资源开销双轴时序曲线（左轴：CPU 占用率 % · 右轴：内存开销 MB）</strong>
+                <div class="res-legend-list">
+                  <label
+                    v-for="(rs, rIdx) in resourceChartSeries"
+                    :key="seriesKey(rs)"
+                    class="series-chk"
+                    :class="{ checked: Boolean(enabledResourceSeries[seriesKey(rs)]) }"
+                  >
+                    <input type="checkbox" v-model="enabledResourceSeries[seriesKey(rs)]" />
+                    <span
+                      class="series-swatch"
+                      :style="{
+                        background: enabledResourceSeries[seriesKey(rs)]
+                          ? seriesColor(rIdx)
+                          : '#CBD5E1'
+                      }"
+                    ></span>
+                    <span class="series-lbl-txt">
+                      [{{ sanitizeDisplayText(rs.node_name) }}] {{ shortMetricDisplayName(rs.metric_path) }}
+                      <em class="unit-hint">({{ isMemoryMbPath(rs.metric_path) ? '右轴 MB' : '左轴 %' }})</em>
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="chart-box">
+                <svg :viewBox="`0 0 ${SVG_W} ${RES_SVG_H}`" class="resource-svg">
+                  <rect
+                    :x="PLOT_LEFT"
+                    :y="RES_PLOT_TOP"
+                    :width="PLOT_W"
+                    :height="RES_PLOT_H"
+                    fill="#FFFFFF"
+                  />
+                  <line
+                    v-for="(tk, gi) in resourceYGridTicks"
+                    :key="'rgy-' + gi"
+                    :x1="PLOT_LEFT"
+                    :y1="tk.y"
+                    :x2="PLOT_RIGHT"
+                    :y2="tk.y"
+                    stroke="#E2E8F0"
+                    stroke-dasharray="3,3"
+                  />
+                  <line :x1="PLOT_LEFT" :y1="RES_PLOT_TOP" :x2="PLOT_LEFT" :y2="RES_PLOT_BOTTOM" stroke="#CBD5E1" stroke-width="1.2" />
+                  <line :x1="PLOT_LEFT" :y1="RES_PLOT_BOTTOM" :x2="PLOT_RIGHT" :y2="RES_PLOT_BOTTOM" stroke="#CBD5E1" stroke-width="1.2" />
+                  <line :x1="PLOT_RIGHT" :y1="RES_PLOT_TOP" :x2="PLOT_RIGHT" :y2="RES_PLOT_BOTTOM" stroke="#CBD5E1" stroke-width="1.2" />
+
+                  <text :x="PLOT_LEFT - 6" :y="RES_PLOT_TOP - 8" text-anchor="end" font-size="10.5" font-weight="700" fill="#1D6FE2">
+                    CPU 占用率 (%)
+                  </text>
+                  <text
+                    v-for="(tk, li) in resourceYGridTicks"
+                    :key="'rly-' + li"
+                    :x="PLOT_LEFT - 6"
+                    :y="tk.y + 3.5"
+                    text-anchor="end"
+                    font-size="10"
+                    fill="#475569"
+                  >
+                    {{ tk.leftLabel }}
+                  </text>
+
+                  <text :x="PLOT_RIGHT + 6" :y="RES_PLOT_TOP - 8" text-anchor="start" font-size="10.5" font-weight="700" fill="#0D9488">
+                    内存开销 (MB)
+                  </text>
+                  <text
+                    v-for="(tk, ri) in resourceYGridTicks"
+                    :key="'rry-' + ri"
+                    :x="PLOT_RIGHT + 6"
+                    :y="tk.y + 3.5"
+                    text-anchor="start"
+                    font-size="10"
+                    fill="#475569"
+                  >
+                    {{ tk.rightLabel }}
+                  </text>
+
+                  <text
+                    v-for="(xt, xi) in xTicks"
+                    :key="'rxt-' + xi"
+                    :x="xt.x"
+                    :y="RES_PLOT_BOTTOM + 16"
+                    :text-anchor="xt.anchor"
+                    font-size="10"
+                    fill="#475569"
+                  >
+                    {{ xt.label }}
+                  </text>
+
+                  <g v-for="ln in resourcePlottedLines" :key="'rln-' + ln.key">
+                    <polyline
+                      :points="ln.pointsAttr"
+                      fill="none"
+                      :stroke="ln.color"
+                      stroke-width="2"
+                      :stroke-dasharray="ln.isMem ? '5,3' : undefined"
+                      stroke-linejoin="round"
+                    />
+                    <circle
+                      v-for="(pt, pi) in ln.dots"
+                      :key="pi"
+                      :cx="pt.cx"
+                      :cy="pt.cy"
+                      r="2.4"
+                      :fill="ln.color"
+                    >
+                      <title>{{ pt.tooltip }}</title>
+                    </circle>
+                  </g>
+                </svg>
+              </div>
+            </div>
+          </template>
+
+          <div v-else class="empty-chart">
+            该测试运行批次未采集受控节点容器或主机的 CPU / 内存资源开销采样项。
+          </div>
         </div>
       </section>
 
-      <!-- 4. Assertion Results Table -->
-      <section class="detail-table-card">
+      <!-- ==================== 【第三层：分阶段核查清单】 ==================== -->
+      <section class="panel-card checklist-section">
         <div class="sec-hdr">
-          <strong>断言检查与测试结果判定明细 ({{ displayAssertions.length }})</strong>
+          <div class="hdr-left">
+            <span class="tier-pill">第三层 · 分阶段核查清单</span>
+            <strong>三阶段执行与业务状态断言核查清单</strong>
+          </div>
+          <label class="raw-debug-toggle">
+            <input type="checkbox" v-model="showRawDebugDetails" />
+            <span>显示底层路径与原始求值明细</span>
+          </label>
         </div>
-        <div class="tbl-scroll">
-          <table class="rep-table">
-            <thead>
-              <tr>
-                <th>阶段</th>
-                <th>断言编号</th>
-                <th>判定模式</th>
-                <th>断言表达式</th>
-                <th>实测值</th>
-                <th>期望值</th>
-                <th>耗时 (ms)</th>
-                <th>结果与判定说明</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(a, i) in displayAssertions" :key="i">
-                <td>{{ a.stage }}</td>
-                <td class="mono">{{ a.assertion_id }}</td>
-                <td><span class="mode-tag">{{ modeText(a.mode) }}</span></td>
-                <td class="mono">{{ a.expression }}</td>
-                <td class="mono">{{ a.actual_value }}</td>
-                <td class="mono">{{ a.expected_value }}</td>
-                <td class="mono">{{ (a.elapsed_ms || 0).toFixed(1) }}</td>
-                <td :class="a.passed ? 'ok-txt' : 'err-txt'">
-                  {{ a.passed ? '✓ ' : '✗ ' }}{{ a.detail }}
-                </td>
-              </tr>
-              <tr v-if="displayAssertions.length === 0">
-                <td colspan="8" class="empty-td">暂无断言判定记录</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
 
-      <!-- 5. Step Execution Duration Logs Table -->
-      <section class="detail-table-card">
-        <div class="sec-hdr">
-          <strong>多节点步骤执行与命令耗时记录 ({{ displayStepLogs.length }})</strong>
-        </div>
-        <div class="tbl-scroll">
-          <table class="rep-table">
-            <thead>
-              <tr>
-                <th>阶段</th>
-                <th>步骤编号</th>
-                <th>受控节点</th>
-                <th>动作类型</th>
-                <th>目标资源路径 / 操作</th>
-                <th>相对时刻 (s)</th>
-                <th>执行耗时 (ms)</th>
-                <th>执行结果说明</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(s, i) in displayStepLogs" :key="i">
-                <td>{{ s.stage }}</td>
-                <td class="mono">{{ s.step_id }}</td>
-                <td>{{ s.node_name }}</td>
-                <td><span class="mode-tag">{{ s.action_type }}</span></td>
-                <td class="mono">{{ s.target_path || s.step_name }}</td>
-                <td class="mono">{{ relativeStepSec(s.start_epoch_ms) }}</td>
-                <td class="mono">{{ (s.duration_ms || 0).toFixed(2) }}</td>
-                <td :class="s.ok ? 'ok-txt' : 'err-txt'">
-                  {{ s.ok ? '✓ ' : '✗ ' }}{{ s.message }}
-                </td>
-              </tr>
-              <tr v-if="displayStepLogs.length === 0">
-                <td colspan="8" class="empty-td">暂无步骤执行日志</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="stage-cards-stack">
+          <div
+            v-for="stg in stageChecklists"
+            :key="stg.stageName"
+            class="stage-check-card"
+            :class="{
+              'has-failure': stg.failureCount > 0,
+              'all-passed': stg.failureCount === 0 && stg.totalCount > 0,
+              'is-empty': stg.totalCount === 0
+            }"
+          >
+            <button
+              type="button"
+              class="stage-card-hdr"
+              @click="toggleStageCard(stg.stageName)"
+            >
+              <div class="stg-hdr-left">
+                <span class="stg-chevron">{{ isStageExpanded(stg) ? '▾' : '▸' }}</span>
+                <span class="stg-status-dot" :class="stg.failureCount > 0 ? 'dot-fail' : stg.totalCount > 0 ? 'dot-pass' : 'dot-idle'"></span>
+                <strong class="stg-title">{{ stg.stageName }}</strong>
+                <span class="stg-summary-txt">{{ stg.summaryText }}</span>
+              </div>
+              <div class="stg-hdr-right">
+                <span v-if="stg.failureCount > 0" class="stg-pill pill-fail">
+                  {{ stg.failureCount }} 项未达标
+                </span>
+                <span v-else-if="stg.totalCount > 0" class="stg-pill pill-pass">
+                  100% 通过
+                </span>
+                <span v-else class="stg-pill pill-idle">无记录</span>
+              </div>
+            </button>
+
+            <div v-if="isStageExpanded(stg)" class="stage-card-body">
+              <!-- Stage Assertions Checklist -->
+              <div v-if="stg.assertions.length > 0" class="chk-sub-group">
+                <div class="chk-group-title">
+                  业务状态断言核查（{{ stg.passedAssertionCount }}/{{ stg.assertions.length }} 项通过）
+                </div>
+                <div class="chk-items-list">
+                  <div
+                    v-for="(a, ai) in stg.assertions"
+                    :key="a.assertion_id + '-' + ai"
+                    class="chk-row"
+                    :class="{ 'row-failed': !a.passed }"
+                  >
+                    <div class="chk-row-main">
+                      <span class="chk-state-badge" :class="a.passed ? 'st-ok' : 'st-err'">
+                        {{ a.passed ? '通过' : '未达标' }}
+                      </span>
+                      <span class="mode-tag">{{ modeText(a.mode) }}</span>
+                      <span class="chk-expr-human">
+                        {{ formatHumanAssertionExpression(a.expression) }}
+                      </span>
+                      <span class="chk-eval-human" :class="a.passed ? 'ok-txt' : 'err-txt'">
+                        {{ cleanUiText(formatHumanAssertionDetail(a)) }}
+                      </span>
+                      <span class="chk-dur mono">{{ (a.elapsed_ms || 0).toFixed(1) }} ms</span>
+                    </div>
+                    <div v-if="showRawDebugDetails" class="chk-raw-box mono">
+                      <div>ID: {{ a.assertion_id }} | 模式: {{ a.mode }} | 原始实测: {{ a.actual_value || '-' }} | 原始期望: {{ a.expected_value || '-' }}</div>
+                      <div>表达式: {{ a.expression }}</div>
+                      <div>原始求值明细: {{ a.detail }}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Stage Execution Steps Checklist -->
+              <div v-if="stg.steps.length > 0" class="chk-sub-group">
+                <div class="chk-group-title">
+                  节点施测与协同控制操作（{{ stg.passedStepCount }}/{{ stg.steps.length }} 步完成）
+                </div>
+                <div class="chk-items-list">
+                  <div
+                    v-for="(s, si) in stg.steps"
+                    :key="s.step_id + '-' + si"
+                    class="chk-row"
+                    :class="{ 'row-failed': !s.ok }"
+                  >
+                    <div class="chk-row-main">
+                      <span class="chk-state-badge" :class="s.ok ? 'st-ok' : 'st-err'">
+                        {{ s.ok ? '完成' : '失败' }}
+                      </span>
+                      <span class="chk-time mono">{{ relativeStepSec(s.start_epoch_ms) }}</span>
+                      <span class="chk-node-tag">{{ sanitizeDisplayText(s.node_name || '中心控制端') }}</span>
+                      <span class="chk-expr-human">{{ formatHumanStepTitle(s) }}</span>
+                      <span class="chk-eval-human" :class="s.ok ? 'ok-sub-txt' : 'err-txt'">
+                        {{ formatHumanStepMessage(s) }}
+                      </span>
+                      <span class="chk-dur mono">{{ (s.duration_ms || 0).toFixed(1) }} ms</span>
+                    </div>
+                    <div v-if="showRawDebugDetails" class="chk-raw-box mono">
+                      <div>步骤编号: {{ s.step_id }} | 动作类型: {{ s.action_type }} | 目标路径: {{ s.target_path || '-' }}</div>
+                      <div>原始返回消息: {{ s.message }}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="stg.totalCount === 0" class="chk-empty-row">
+                该阶段无施测操作与断言核查记录。
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </main>
 
     <div class="empty-main" v-else>
-      请从左侧选择实时运行监控或一条历史测试运行记录以查看报告与多节点采样曲线
+      请从左侧「测试运行批次」列表中选择一条测试批次记录或实时运行任务查看评定报告
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
+import { fetchRunDetail } from '@/services/centerApi'
+import MultiNodeSwimlaneTimeline from '@/components/common/MultiNodeSwimlaneTimeline.vue'
 import type {
   MetricSeriesMeta,
   MetricSamplePoint,
@@ -501,45 +1694,444 @@ import type {
 import {
   resolveVerdictDisplay,
   exportRunReportMarkdown,
-  exportRunSamplesCsv
+  exportRunSamplesCsv,
+  exportBatchComparisonMarkdown
 } from '@/utils/reportExporter'
+import {
+  sanitizeDisplayText,
+  shortMetricDisplayName,
+  inferMetricUnit,
+  isResourceOverheadMetric,
+  seriesKeyOf,
+  buildSmartDefaultSeriesMap,
+  formatHumanAssertionExpression,
+  formatHumanAssertionDetail,
+  extractParticipatingNodes,
+  summarizePerturbations,
+  buildThreeLayerVerdictSteps,
+  matchMetricBenchmark,
+  isFormalBusinessRun,
+  DEFAULT_BENCHMARK_CONFIG,
+  loadBenchmarkConfig,
+  saveBenchmarkConfig,
+  type BenchmarkThresholdConfig
+} from '@/utils/displayFormatters'
+import { pushToast } from '@/utils/uxFeedback'
+import PaneSplitter from '@/components/common/PaneSplitter.vue'
+import { usePersistedPaneSize } from '@/utils/resizableLayout'
 
 const SVG_W = 920
-const SVG_H = 262
-const PLOT_LEFT = 64
-const PLOT_RIGHT = 852
+const PLOT_LEFT = 72
+const PLOT_RIGHT = 846
 const PLOT_TOP = 42
-const PLOT_BOTTOM = 228
 const PLOT_W = PLOT_RIGHT - PLOT_LEFT
-const PLOT_H = PLOT_BOTTOM - PLOT_TOP
+
+const RES_SVG_H = 226
+const RES_PLOT_TOP = 30
+const RES_PLOT_BOTTOM = 194
+const RES_PLOT_H = RES_PLOT_BOTTOM - RES_PLOT_TOP
 
 type ScaleMode = 'raw' | 'normalized' | 'dual'
+type BatchCategory = 'formal' | 'all'
+type EvidenceTab = 'curve' | 'swimlane' | 'resource'
+
+interface LoadedRunDetailBundle {
+  run: TestRunSummary
+  computedMetrics: ComputedMetricRecord[]
+  stepLogs: StepLogRecord[]
+  assertions: AssertionResultRecord[]
+  metricSeries: MetricSeriesMeta[]
+  sampleCount: number
+}
 
 const store = useTestPlatformStore()
+
+// High-contrast light-theme line palette
 const palette = [
-  '#4DCAD2',
-  '#00E676',
-  '#FFA500',
-  '#FF6B8B',
-  '#A78BFA',
-  '#38BDF8',
-  '#F4D03F',
-  '#FB7185',
-  '#34D399'
+  '#1D6FE2',
+  '#16A34A',
+  '#D97706',
+  '#DC2626',
+  '#7C3AED',
+  '#0D9488',
+  '#2563EB',
+  '#EA580C'
 ]
+
+const batchCategory = ref<BatchCategory>('formal')
+const batchSearchQuery = ref('')
+const verdictFilter = ref<'all' | 'pass' | 'abnormal'>('all')
+const groupByCase = ref(false)
+const caseGroupExpandedOverrides = ref<Record<string, boolean>>({})
+
+const RUN_NOTES_STORAGE_KEY = 'thesis.runNotes'
+const BATCH_NOTE_PRESETS = [
+  '方案一·艇端融合',
+  '方案二·岸基融合',
+  '常态基线对照',
+  '20%丢包弱网',
+  '断连替补接管'
+]
+
+function loadRunNotesFromStorage(): Record<string, string> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return {}
+    const raw = window.localStorage.getItem(RUN_NOTES_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object') {
+      const clean: Record<string, string> = {}
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string' && v.trim()) clean[k] = v.trim()
+      }
+      return clean
+    }
+    return {}
+  } catch {
+    return {}
+  }
+}
+
+const runNotes = ref<Record<string, string>>(loadRunNotesFromStorage())
+const editingNoteRunId = ref('')
+const editingNoteDraft = ref('')
+const editingNoteContext = ref<'sidebar' | 'header'>('sidebar')
+
+function persistRunNotes() {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(RUN_NOTES_STORAGE_KEY, JSON.stringify(runNotes.value))
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getRunNote(runId?: string): string {
+  if (!runId) return ''
+  return runNotes.value[runId] || ''
+}
+
+function startEditRunNote(runId: string, context: 'sidebar' | 'header') {
+  editingNoteRunId.value = runId
+  editingNoteDraft.value = getRunNote(runId)
+  editingNoteContext.value = context
+}
+
+function cancelEditRunNote() {
+  editingNoteRunId.value = ''
+  editingNoteDraft.value = ''
+}
+
+function commitRunNote(runId: string) {
+  const trimmed = editingNoteDraft.value.trim()
+  const next = { ...runNotes.value }
+  if (trimmed) {
+    next[runId] = trimmed
+    pushToast({
+      title: '已保存批次备注标签',
+      detail: `${runId} → ${trimmed}`,
+      tone: 'success',
+      durationMs: 2400
+    })
+  } else {
+    delete next[runId]
+  }
+  runNotes.value = next
+  persistRunNotes()
+  cancelEditRunNote()
+}
+
+function clearRunNote(runId: string) {
+  const next = { ...runNotes.value }
+  delete next[runId]
+  runNotes.value = next
+  persistRunNotes()
+  cancelEditRunNote()
+}
+
+const showBaselinePopover = ref(false)
+const benchmarkConfig = reactive<BenchmarkThresholdConfig>(loadBenchmarkConfig())
+
+function sanitizePositiveCfgField(val: number, fallback: number): number {
+  return Number.isFinite(val) && val > 0 ? Number(val) : fallback
+}
+
+function handleBenchmarkConfigChange() {
+  benchmarkConfig.rmseMaxM = sanitizePositiveCfgField(
+    benchmarkConfig.rmseMaxM,
+    DEFAULT_BENCHMARK_CONFIG.rmseMaxM
+  )
+  benchmarkConfig.maeMaxM = sanitizePositiveCfgField(
+    benchmarkConfig.maeMaxM,
+    DEFAULT_BENCHMARK_CONFIG.maeMaxM
+  )
+  benchmarkConfig.peakErrorMaxM = sanitizePositiveCfgField(
+    benchmarkConfig.peakErrorMaxM,
+    DEFAULT_BENCHMARK_CONFIG.peakErrorMaxM
+  )
+  benchmarkConfig.detectMaxMs = sanitizePositiveCfgField(
+    benchmarkConfig.detectMaxMs,
+    DEFAULT_BENCHMARK_CONFIG.detectMaxMs
+  )
+  benchmarkConfig.recoveryMaxMs = sanitizePositiveCfgField(
+    benchmarkConfig.recoveryMaxMs,
+    DEFAULT_BENCHMARK_CONFIG.recoveryMaxMs
+  )
+  saveBenchmarkConfig({ ...benchmarkConfig })
+}
+
+function resetBenchmarkToDefaults() {
+  Object.assign(benchmarkConfig, DEFAULT_BENCHMARK_CONFIG)
+  saveBenchmarkConfig({ ...benchmarkConfig })
+  pushToast({
+    title: '已恢复默认参考基线阈值',
+    detail: 'RMSE ≤ 25m · MAE ≤ 20m · 检出 ≤ 5000ms · 恢复 ≤ 20000ms',
+    tone: 'info',
+    durationMs: 2600
+  })
+}
+
+const curveSvgRef = ref<SVGSVGElement | null>(null)
+const zoomRangeMs = ref<{ startMs: number; endMs: number } | null>(null)
+const hoverPlotX = ref<number | null>(null)
+const dragZoom = reactive({
+  active: false,
+  startPlotX: 0,
+  currentPlotX: 0
+})
+
+const showRunsSidebar = ref(true)
+const reportsViewRef = ref<HTMLElement | null>(null)
+
+const {
+  size: runsSidebarWidth,
+  setSize: setRunsSidebarWidth,
+  resetSize: resetRunsSidebarWidth
+} = usePersistedPaneSize('layout.step4.sidebarWidth', 268, 200, 560)
+
+const {
+  size: curveChartHeight,
+  setSize: setCurveChartHeight,
+  resetSize: resetCurveChartHeight
+} = usePersistedPaneSize('layout.step4.curveHeight', 264, 190, 620)
+
+const SVG_H = computed(() => Math.round(curveChartHeight.value))
+const PLOT_BOTTOM = computed(() => SVG_H.value - 36)
+const PLOT_H = computed(() => Math.max(80, PLOT_BOTTOM.value - PLOT_TOP))
+
+let sidebarSplitOrigin = 268
+function onSidebarSplitStart() {
+  sidebarSplitOrigin = runsSidebarWidth.value
+}
+function onSidebarSplitMove(offsetPx: number) {
+  const w = reportsViewRef.value?.clientWidth || 1440
+  setRunsSidebarWidth(sidebarSplitOrigin + offsetPx, Math.max(240, w - 480))
+}
+
+let curveHeightOrigin = 264
+function onCurveHeightSplitStart() {
+  curveHeightOrigin = curveChartHeight.value
+}
+function onCurveHeightSplitMove(offsetPx: number) {
+  setCurveChartHeight(curveHeightOrigin + offsetPx)
+}
+const isCompareMode = ref(false)
+const compareRunIdA = ref('')
+const compareRunIdB = ref('')
+const compareLoading = ref(false)
+const compareDetailCache = reactive<Record<string, LoadedRunDetailBundle>>({})
+
+const activeEvidenceTab = ref<EvidenceTab>('curve')
+const showRawDebugDetails = ref(false)
+const stageExpandedOverrides = ref<Record<string, boolean>>({})
 
 const scaleMode = ref<ScaleMode>('dual')
 const showEventAnnotations = ref(true)
 const liveWindowSec = ref<number>(30)
 const enabledSeries = ref<Record<string, boolean>>({})
+const userManuallyToggledSeries = ref(false)
 const manualAxisOverrides = ref<Record<string, 'left' | 'right'>>({})
+const enabledResourceSeries = ref<Record<string, boolean>>({})
+
 const nowTickMs = ref(Date.now())
 let liveClockTimer: ReturnType<typeof setInterval> | null = null
+
+const KNOWN_FORMAL_CASE_KEYWORDS = [
+  '八节点集群基线连通性',
+  '七节点无故障协同搜探',
+  '2号无人艇断连失能与3号无人艇自主替补接管',
+  '基础服务动态卸载容错与在线热重载',
+  '中继浮标与领航艇并发弱网延迟丢包',
+  '相对时间窗口约束与后台事件触发协同守卫'
+]
+
+function isGuaranteedFormalRun(r: TestRunSummary): boolean {
+  if (isFormalBusinessRun(r)) return true
+  const name = (r.case_name || '').trim()
+  const rid = (r.run_id || '').trim()
+  if (/tc0[1-6]/i.test(name) || /tc0[1-6]/i.test(rid)) return true
+  return KNOWN_FORMAL_CASE_KEYWORDS.some(kw => name.includes(kw))
+}
+
+const formalFilteredRuns = computed(() =>
+  store.runHistory.filter(r => isGuaranteedFormalRun(r))
+)
+
+const formalRunsCountLabel = computed(() =>
+  formalFilteredRuns.value.length > 0
+    ? formalFilteredRuns.value.length
+    : store.runHistory.length
+)
+
+const visibleRunList = computed<TestRunSummary[]>(() => {
+  if (batchCategory.value === 'all') return store.runHistory
+  // Automatic fallback to all runHistory if formal list is empty
+  return formalFilteredRuns.value.length > 0 ? formalFilteredRuns.value : store.runHistory
+})
+
+function isRunPassVerdict(r: TestRunSummary): boolean {
+  const v = (r.verdict || '').toUpperCase()
+  const code = (r.verdict_code || '').toUpperCase()
+  const cat = (r.verdict_category || '').toUpperCase()
+  if (cat === 'TEST_SYSTEM_EXCEPTION' || v === 'FAIL' || v === 'ENV_ERROR' || v === 'CANCELLED') {
+    return false
+  }
+  if (code === 'FAIL_TIMEOUT_LATE' || code === 'FAIL_FUNCTIONAL') {
+    return false
+  }
+  return v === 'PASS' || code === 'PASS_ON_TIME'
+}
+
+const filteredRunList = computed<TestRunSummary[]>(() => {
+  const kw = batchSearchQuery.value.trim().toLowerCase()
+  const vf = verdictFilter.value
+  return visibleRunList.value.filter((r) => {
+    if (vf === 'pass' && !isRunPassVerdict(r)) return false
+    if (vf === 'abnormal' && isRunPassVerdict(r)) return false
+    if (!kw) return true
+    const caseClean = sanitizeDisplayText(r.case_name || '').toLowerCase()
+    const caseRaw = (r.case_name || '').toLowerCase()
+    const runIdStr = (r.run_id || '').toLowerCase()
+    const noteStr = getRunNote(r.run_id).toLowerCase()
+    const verdictLbl = resolveVerdictDisplay(r).codeLabel.toLowerCase()
+    return (
+      caseClean.includes(kw) ||
+      caseRaw.includes(kw) ||
+      runIdStr.includes(kw) ||
+      noteStr.includes(kw) ||
+      verdictLbl.includes(kw)
+    )
+  })
+})
+
+interface RenderedRunSection {
+  isGroup: boolean
+  groupKey: string
+  caseTitle: string
+  passCount: number
+  totalCount: number
+  expanded: boolean
+  runs: TestRunSummary[]
+}
+
+const renderedRunSections = computed<RenderedRunSection[]>(() => {
+  const list = filteredRunList.value
+  if (!groupByCase.value) {
+    return [
+      {
+        isGroup: false,
+        groupKey: '__flat__',
+        caseTitle: '',
+        passCount: 0,
+        totalCount: list.length,
+        expanded: true,
+        runs: list
+      }
+    ]
+  }
+
+  const map = new Map<string, TestRunSummary[]>()
+  for (const r of list) {
+    const title = sanitizeDisplayText(r.case_name || '未命名测试用例')
+    const arr = map.get(title)
+    if (arr) arr.push(r)
+    else map.set(title, [r])
+  }
+
+  const entries = Array.from(map.entries())
+  return entries.map(([caseTitle, runs], idx) => {
+    const passCount = runs.filter(r => isRunPassVerdict(r)).length
+    const hasActiveRun = runs.some(
+      r =>
+        (!isCompareMode.value && !isLiveMode.value && store.selectedReportRunId === r.run_id) ||
+        (isCompareMode.value && (compareRunIdA.value === r.run_id || compareRunIdB.value === r.run_id))
+    )
+    const manual = caseGroupExpandedOverrides.value[caseTitle]
+    const expanded = manual !== undefined ? manual : hasActiveRun || idx === 0
+    return {
+      isGroup: true,
+      groupKey: caseTitle,
+      caseTitle,
+      passCount,
+      totalCount: runs.length,
+      expanded,
+      runs
+    }
+  })
+})
+
+function toggleCaseGroup(groupKey: string) {
+  const sec = renderedRunSections.value.find(s => s.groupKey === groupKey)
+  const cur = sec ? sec.expanded : true
+  caseGroupExpandedOverrides.value = {
+    ...caseGroupExpandedOverrides.value,
+    [groupKey]: !cur
+  }
+}
+
+watch(
+  () => store.selectedReportRunId,
+  (selId) => {
+    if (!selId || !groupByCase.value) return
+    const target = store.runHistory.find(r => r.run_id === selId)
+    if (!target) return
+    const key = sanitizeDisplayText(target.case_name || '未命名测试用例')
+    if (caseGroupExpandedOverrides.value[key] === false) {
+      caseGroupExpandedOverrides.value = {
+        ...caseGroupExpandedOverrides.value,
+        [key]: true
+      }
+    }
+  }
+)
+
+function handleGlobalWindowClick() {
+  if (showBaselinePopover.value) {
+    showBaselinePopover.value = false
+  }
+}
+
+function handleGlobalWindowMouseUp() {
+  if (!dragZoom.active) return
+  const x1 = Math.min(dragZoom.startPlotX, dragZoom.currentPlotX)
+  const x2 = Math.max(dragZoom.startPlotX, dragZoom.currentPlotX)
+  dragZoom.active = false
+  if (x2 - x1 >= 10) {
+    const t1 = Math.round(plotXToElapsedMs(x1))
+    const t2 = Math.round(plotXToElapsedMs(x2))
+    if (t2 - t1 >= 150) {
+      zoomRangeMs.value = { startMs: t1, endMs: t2 }
+    }
+  }
+}
 
 onMounted(() => {
   if (store.activeRun.running) {
     store.switchToLiveMonitor()
   }
+  window.addEventListener('click', handleGlobalWindowClick)
+  window.addEventListener('mouseup', handleGlobalWindowMouseUp)
   liveClockTimer = setInterval(() => {
     if (store.activeRun.running) {
       nowTickMs.value = Date.now()
@@ -548,6 +2140,8 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('click', handleGlobalWindowClick)
+  window.removeEventListener('mouseup', handleGlobalWindowMouseUp)
   if (liveClockTimer) {
     clearInterval(liveClockTimer)
     liveClockTimer = null
@@ -558,10 +2152,257 @@ watch(
   () => store.activeRun.running,
   (running) => {
     if (running) {
+      isCompareMode.value = false
       store.switchToLiveMonitor()
     }
   }
 )
+
+function handleSelectLiveCard() {
+  isCompareMode.value = false
+  store.switchToLiveMonitor()
+}
+
+function enterLiveMonitorConsole() {
+  isCompareMode.value = false
+  store.switchToLiveMonitor()
+  store.activeTab = 'monitor'
+}
+
+function handleRunCardClick(runId: string) {
+  if (isCompareMode.value) {
+    toggleCompareCandidate(runId)
+    return
+  }
+  store.selectReportRun(runId)
+}
+
+function initDefaultComparePair() {
+  const list = visibleRunList.value
+  if (list.length === 0) {
+    compareRunIdA.value = ''
+    compareRunIdB.value = ''
+    return
+  }
+  if (list.length === 1) {
+    compareRunIdA.value = list[0].run_id
+    compareRunIdB.value = ''
+    return
+  }
+  compareRunIdA.value = list[0].run_id
+  compareRunIdB.value = list[1].run_id
+}
+
+function toggleCompareMode() {
+  isCompareMode.value = !isCompareMode.value
+  if (isCompareMode.value) {
+    const validIds = new Set(visibleRunList.value.map(r => r.run_id))
+    if (!validIds.has(compareRunIdA.value) || !validIds.has(compareRunIdB.value) || compareRunIdA.value === compareRunIdB.value) {
+      initDefaultComparePair()
+    }
+  }
+}
+
+function toggleCompareCandidate(runId: string) {
+  if (compareRunIdA.value === runId) {
+    compareRunIdA.value = ''
+    return
+  }
+  if (compareRunIdB.value === runId) {
+    compareRunIdB.value = ''
+    return
+  }
+  if (!compareRunIdA.value) {
+    compareRunIdA.value = runId
+  } else if (!compareRunIdB.value) {
+    compareRunIdB.value = runId
+  } else {
+    compareRunIdB.value = runId
+  }
+}
+
+function assignCompareSlot(slot: 'A' | 'B', runId: string) {
+  if (slot === 'A') {
+    if (compareRunIdB.value === runId) compareRunIdB.value = compareRunIdA.value
+    compareRunIdA.value = runId
+  } else {
+    if (compareRunIdA.value === runId) compareRunIdA.value = compareRunIdB.value
+    compareRunIdB.value = runId
+  }
+}
+
+function swapCompareBatches() {
+  const tmp = compareRunIdA.value
+  compareRunIdA.value = compareRunIdB.value
+  compareRunIdB.value = tmp
+}
+
+async function ensureCompareRunLoaded(runId: string) {
+  if (!runId || compareDetailCache[runId]) return
+  const detail = await fetchRunDetail(store.centerHost, runId)
+  if (detail && detail.run) {
+    const series: MetricSeriesMeta[] = Array.isArray(detail.metric_series) ? detail.metric_series : []
+    const totalSamples = series.reduce((acc, s) => acc + (Number(s.sample_count) || 0), 0)
+    compareDetailCache[runId] = {
+      run: detail.run,
+      computedMetrics: Array.isArray(detail.computed_metrics) ? detail.computed_metrics : [],
+      stepLogs: Array.isArray(detail.step_logs) ? detail.step_logs : [],
+      assertions: Array.isArray(detail.assertion_results) ? detail.assertion_results : [],
+      metricSeries: series,
+      sampleCount: totalSamples
+    }
+  }
+}
+
+watch(
+  [isCompareMode, compareRunIdA, compareRunIdB],
+  async ([cmpOn, idA, idB]) => {
+    if (!cmpOn) return
+    const tasks: Promise<void>[] = []
+    if (idA && !compareDetailCache[idA]) tasks.push(ensureCompareRunLoaded(idA))
+    if (idB && !compareDetailCache[idB]) tasks.push(ensureCompareRunLoaded(idB))
+    if (tasks.length === 0) return
+    compareLoading.value = true
+    try {
+      await Promise.all(tasks)
+    } catch (err) {
+      console.warn('Load comparison batch detail failed:', err)
+    } finally {
+      compareLoading.value = false
+    }
+  },
+  { immediate: true }
+)
+
+const compareDetailA = computed<LoadedRunDetailBundle | null>(() =>
+  compareRunIdA.value ? compareDetailCache[compareRunIdA.value] || null : null
+)
+
+const compareDetailB = computed<LoadedRunDetailBundle | null>(() =>
+  compareRunIdB.value ? compareDetailCache[compareRunIdB.value] || null : null
+)
+
+const compareVerdictStepsA = computed(() =>
+  compareDetailA.value
+    ? buildThreeLayerVerdictSteps(compareDetailA.value.run, compareDetailA.value.sampleCount)
+    : []
+)
+
+const compareVerdictStepsB = computed(() =>
+  compareDetailB.value
+    ? buildThreeLayerVerdictSteps(compareDetailB.value.run, compareDetailB.value.sampleCount)
+    : []
+)
+
+const compareNodesTextA = computed(() => {
+  if (!compareDetailA.value) return '-'
+  const nodes = extractParticipatingNodes(compareDetailA.value.stepLogs, compareDetailA.value.metricSeries)
+  return nodes.length > 0 ? `${nodes.length} 个（${nodes.map(n => sanitizeDisplayText(n)).join('、')}）` : '无记录'
+})
+
+const compareNodesTextB = computed(() => {
+  if (!compareDetailB.value) return '-'
+  const nodes = extractParticipatingNodes(compareDetailB.value.stepLogs, compareDetailB.value.metricSeries)
+  return nodes.length > 0 ? `${nodes.length} 个（${nodes.map(n => sanitizeDisplayText(n)).join('、')}）` : '无记录'
+})
+
+const compareDurationDiffText = computed(() => {
+  if (!compareDetailA.value || !compareDetailB.value) return '-'
+  const aSec = (compareDetailA.value.run.duration_ms || 0) / 1000
+  const bSec = (compareDetailB.value.run.duration_ms || 0) / 1000
+  const diff = bSec - aSec
+  const sign = diff > 0 ? '+' : ''
+  const pct = aSec > 0 ? ` (${sign}${((diff / aSec) * 100).toFixed(1)}%)` : ''
+  return `Δ = ${sign}${diff.toFixed(2)} s${pct}`
+})
+
+function formatPassRateCell(passed?: number, total?: number): string {
+  if (passed === undefined || total === undefined) return '-'
+  if (total <= 0) return `0/0 (100.0%)`
+  return `${passed}/${total} (${((passed / total) * 100).toFixed(1)}%)`
+}
+
+function formatPassRateDiff(pA?: number, tA?: number, pB?: number, tB?: number): string {
+  if (pA === undefined || tA === undefined || pB === undefined || tB === undefined) return '-'
+  const rA = tA > 0 ? (pA / tA) * 100 : 100
+  const rB = tB > 0 ? (pB / tB) * 100 : 100
+  const diff = rB - rA
+  if (Math.abs(diff) < 0.05) return '通过率持平 (0.0%)'
+  const sign = diff > 0 ? '+' : ''
+  return `Δ = ${sign}${diff.toFixed(1)} 个百分点`
+}
+
+const alignedCompareMetrics = computed(() => {
+  const listA = compareDetailA.value?.computedMetrics || []
+  const listB = compareDetailB.value?.computedMetrics || []
+  const mapA = new Map<string, ComputedMetricRecord>()
+  const mapB = new Map<string, ComputedMetricRecord>()
+  const orderedNames: string[] = []
+
+  for (const m of listA) {
+    if (!mapA.has(m.metric_name)) {
+      mapA.set(m.metric_name, m)
+      orderedNames.push(m.metric_name)
+    }
+  }
+  for (const m of listB) {
+    if (!mapB.has(m.metric_name)) {
+      mapB.set(m.metric_name, m)
+      if (!mapA.has(m.metric_name)) orderedNames.push(m.metric_name)
+    }
+  }
+
+  return orderedNames.map((name) => {
+    const recA = mapA.get(name)
+    const recB = mapB.get(name)
+    const unit = recB?.unit || recA?.unit || ''
+    const refVal = recB?.metric_value ?? recA?.metric_value ?? 0
+    const bm = matchMetricBenchmark(name, refVal, unit, benchmarkConfig)
+
+    const hasA = recA !== undefined && Number.isFinite(recA.metric_value)
+    const hasB = recB !== undefined && Number.isFinite(recB.metric_value)
+
+    let deltaText = '-'
+    let pctText = '-'
+    let deltaClass = 'delta-neutral'
+
+    if (hasA && hasB) {
+      const vA = recA!.metric_value
+      const vB = recB!.metric_value
+      const delta = vB - vA
+      const sign = delta > 0 ? '+' : ''
+      deltaText = `${sign}${formatMetricVal(delta)} ${unit}`.trim()
+
+      if (Math.abs(vA) > 1e-9) {
+        const pct = (delta / Math.abs(vA)) * 100
+        pctText = `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`
+      } else {
+        pctText = Math.abs(delta) < 1e-9 ? '0.0%' : '—'
+      }
+
+      const lowerIsBetter =
+        name.includes('RMSE') ||
+        name.includes('MAE') ||
+        name.includes('误差') ||
+        name.includes('耗时')
+      if (Math.abs(delta) >= 1e-6 && lowerIsBetter) {
+        deltaClass = delta < 0 ? 'delta-better' : 'delta-worse'
+      }
+    }
+
+    return {
+      key: name,
+      displayName: sanitizeDisplayText(name),
+      unit,
+      benchmarkLabel: bm.benchmarkLabel,
+      valAText: hasA ? formatMetricVal(recA!.metric_value) : '未采集',
+      valBText: hasB ? formatMetricVal(recB!.metric_value) : '未采集',
+      deltaText,
+      pctText,
+      deltaClass
+    }
+  })
+})
 
 const hasLiveRunContext = computed(() =>
   Boolean(store.activeRun.run_id && (store.activeRun.running || store.liveSamples.length > 0))
@@ -634,6 +2475,40 @@ const displayComputedMetrics = computed<ComputedMetricRecord[]>(() =>
   isLiveMode.value ? [] : store.reportComputedMetrics
 )
 
+const participatingNodes = computed(() =>
+  extractParticipatingNodes(displayStepLogs.value, displayMetricSeries.value).map(n =>
+    sanitizeDisplayText(n)
+  )
+)
+
+const participatingNodesSummary = computed(() => {
+  const list = participatingNodes.value
+  if (list.length === 0) return '参测节点统计待上报'
+  return `参测节点 ${list.length} 个（${list.join('、')}）`
+})
+
+const perturbationSummary = computed(() =>
+  summarizePerturbations(displayStepLogs.value)
+)
+
+const threeLayerVerdictSteps = computed(() => {
+  if (!displayRunSummary.value) return []
+  return buildThreeLayerVerdictSteps(
+    {
+      ...displayRunSummary.value,
+      running: isLiveMode.value && Boolean(store.activeRun.running)
+    },
+    displaySamples.value.length
+  )
+})
+
+const enrichedComputedMetrics = computed(() =>
+  displayComputedMetrics.value.map((m) => ({
+    raw: m,
+    benchmark: matchMetricBenchmark(m.metric_name, m.metric_value, m.unit, benchmarkConfig)
+  }))
+)
+
 const currentVerdictInfo = computed(() =>
   resolveVerdictDisplay(displayRunSummary.value || { verdict: 'UNKNOWN' })
 )
@@ -641,50 +2516,188 @@ const currentVerdictInfo = computed(() =>
 const verdictTooltipText = computed(() => {
   const r = displayRunSummary.value
   if (!r) return ''
-  const parts = [`verdict: ${r.verdict}`]
-  if (r.verdict_category) parts.push(`category: ${r.verdict_category}`)
-  if (r.verdict_code) parts.push(`code: ${r.verdict_code}`)
+  const parts = [`结论: ${r.verdict}`]
+  if (r.verdict_category) parts.push(`类别: ${r.verdict_category}`)
+  if (r.verdict_code) parts.push(`判定码: ${r.verdict_code}`)
   return parts.join(' | ')
 })
 
+function cleanUiText(raw: string | null | undefined): string {
+  if (!raw) return ''
+  let txt = sanitizeDisplayText(raw)
+    .replace(/^[✓✗×]\s*/, '')
+    .replace(/复合条件(?:满足|不满足)\s*[:：]\s*/g, '')
+    .replace(/\(+\s*条件满足\s*\(([^()]+)\)\s*\)+/g, '$1')
+    .replace(/条件满足\s*\(([^()]+)\)/g, '$1')
+    .replace(/\(+\s*条件(?:不满足|未满足)\s*\(([^()]+)\)\s*\)+/g, '未满足: $1')
+    .replace(/条件(?:不满足|未满足)\s*\(([^()]+)\)/g, '未满足: $1')
+
+  txt = txt.replace(/\/root\/([^/\s]+)\/([^\s,;)]+)/g, (_m, node, rest) => {
+    const segs = String(rest).split('/').filter(Boolean)
+    const leaf = (segs[segs.length - 1] || rest).replace('.#rowCount', ' 行数')
+    return `${sanitizeDisplayText(node)}·${sanitizeDisplayText(leaf)}`
+  })
+  return txt.replace(/\s*&&\s*/g, '；').trim()
+}
+
+// Root Cause Top Callout (only rendered when verdict is not PASS_ON_TIME / PASS and not currently RUNNING)
+const failureRootCause = computed(() => {
+  const r = displayRunSummary.value
+  if (!r) return null
+  const v = (r.verdict || '').toUpperCase()
+  const code = (r.verdict_code || '').toUpperCase()
+  const cat = (r.verdict_category || '').toUpperCase()
+  const isRunning = (isLiveMode.value && Boolean(store.activeRun.running)) || v === 'RUNNING'
+  if (isRunning) return null
+
+  const isCleanPass =
+    (v === 'PASS' || code === 'PASS_ON_TIME') &&
+    v !== 'FAIL' &&
+    v !== 'ENV_ERROR' &&
+    v !== 'CANCELLED' &&
+    code !== 'FAIL_TIMEOUT_LATE' &&
+    code !== 'FAIL_FUNCTIONAL'
+  if (isCleanPass) return null
+
+  const isAmberWarn =
+    code === 'FAIL_TIMEOUT_LATE' ||
+    cat === 'TEST_SYSTEM_EXCEPTION' ||
+    v === 'ENV_ERROR' ||
+    v === 'CANCELLED'
+
+  const firstFailedStep = displayStepLogs.value.find(s => !s.ok)
+  const firstFailedAssertion = displayAssertions.value.find(a => !a.passed)
+
+  if (firstFailedStep && (!firstFailedAssertion || firstFailedStep.stage === '环境准备')) {
+    return {
+      tone: isAmberWarn ? 'amber' : 'red',
+      badge: cat === 'TEST_SYSTEM_EXCEPTION' || v === 'ENV_ERROR' ? '施测/环境异常根因' : '步骤执行失败根因',
+      headline: `${firstFailedStep.stage || '测试执行'}阶段节点操作未成功完成`,
+      stage: firstFailedStep.stage || '测试执行',
+      node: sanitizeDisplayText(firstFailedStep.node_name || '中心控制端'),
+      checkItem: formatHumanStepTitle(firstFailedStep),
+      detail: formatHumanStepMessage(firstFailedStep)
+    }
+  }
+
+  if (firstFailedAssertion) {
+    const exprHuman = formatHumanAssertionExpression(firstFailedAssertion.expression)
+    const nodeGuess = exprHuman.includes('：')
+      ? exprHuman.split('：')[0]
+      : exprHuman.includes(' · ')
+        ? exprHuman.split(' · ')[0]
+        : '跨节点业务核查'
+    return {
+      tone: isAmberWarn ? 'amber' : 'red',
+      badge: code === 'FAIL_TIMEOUT_LATE' ? '响应时效违约根因' : '业务核查未达标根因',
+      headline:
+        code === 'FAIL_TIMEOUT_LATE'
+          ? '被测业务在扩展观察期内恢复，但超出规定考核响应时限'
+          : '被测业务功能或状态断言未满足考核指标要求',
+      stage: firstFailedAssertion.stage || '测试执行',
+      node: nodeGuess,
+      checkItem: exprHuman,
+      detail: cleanUiText(formatHumanAssertionDetail(firstFailedAssertion))
+    }
+  }
+
+  if (firstFailedStep) {
+    return {
+      tone: isAmberWarn ? 'amber' : 'red',
+      badge: '步骤异常根因',
+      headline: `${firstFailedStep.stage || '测试执行'}阶段步骤执行异常`,
+      stage: firstFailedStep.stage || '测试执行',
+      node: sanitizeDisplayText(firstFailedStep.node_name || '中心控制端'),
+      checkItem: formatHumanStepTitle(firstFailedStep),
+      detail: formatHumanStepMessage(firstFailedStep)
+    }
+  }
+
+  return {
+    tone: isAmberWarn ? 'amber' : 'red',
+    badge: isAmberWarn ? '运行异常或违约提示' : '评定未通过根因',
+    headline: currentVerdictInfo.value.codeLabel,
+    stage: isLiveMode.value ? (store.activeRun.current_stage || '测试执行') : '全流程综合评定',
+    node: participatingNodes.value[0] || '中心编排控制端',
+    checkItem: currentVerdictInfo.value.categoryLabel,
+    detail: cleanUiText(r.summary || '本次运行未能按考核要求完成全部判定项，请核查分阶段清单。')
+  }
+})
+
 function seriesKey(s: { node_name: string; metric_path: string }): string {
-  return `${s.node_name}::${s.metric_path}`
+  return seriesKeyOf(s)
 }
 
 function seriesColor(idx: number): string {
   return palette[idx % palette.length]
 }
 
-function shortMetricName(path: string): string {
-  const parts = path.split('/')
-  return parts.slice(-2).join('/')
-}
-
-// Reset manual overrides only when switching to a different run_id, and auto-enable newly discovered series
+// CRITICAL Smart Default Checkbox Strategy (At most 2~3 core series; NEVER set all to true; NEVER mix MB & CPU %)
 const activeDisplayRunId = computed(() => displayRunSummary.value?.run_id || '')
 
 watch(activeDisplayRunId, () => {
-  enabledSeries.value = {}
+  userManuallyToggledSeries.value = false
   manualAxisOverrides.value = {}
+  stageExpandedOverrides.value = {}
+  zoomRangeMs.value = null
+  hoverPlotX.value = null
+  dragZoom.active = false
+  enabledSeries.value = buildSmartDefaultSeriesMap(displayMetricSeries.value)
+})
+
+watch(liveWindowSec, () => {
+  zoomRangeMs.value = null
 })
 
 watch(
   displayMetricSeries,
   (list) => {
-    const next = { ...enabledSeries.value }
-    let changed = false
+    if (!userManuallyToggledSeries.value) {
+      enabledSeries.value = buildSmartDefaultSeriesMap(list)
+      return
+    }
+    const next: Record<string, boolean> = {}
+    let anyChecked = false
     for (const s of list) {
       const k = seriesKey(s)
-      if (next[k] === undefined) {
-        next[k] = true
-        changed = true
-      }
+      const val = Boolean(enabledSeries.value[k])
+      next[k] = val
+      if (val) anyChecked = true
     }
-    if (changed) {
-      enabledSeries.value = next
-    }
+    enabledSeries.value = anyChecked ? next : buildSmartDefaultSeriesMap(list)
   },
   { immediate: true, deep: true }
+)
+
+function onManualSeriesToggle() {
+  userManuallyToggledSeries.value = true
+}
+
+function applyCoreSeriesPreset() {
+  userManuallyToggledSeries.value = false
+  manualAxisOverrides.value = {}
+  enabledSeries.value = buildSmartDefaultSeriesMap(displayMetricSeries.value)
+}
+
+function applyAllBusinessSeriesPreset() {
+  userManuallyToggledSeries.value = true
+  const next: Record<string, boolean> = {}
+  let count = 0
+  for (const s of displayMetricSeries.value) {
+    const isBiz = !isResourceOverheadMetric(s.metric_path)
+    next[seriesKey(s)] = isBiz
+    if (isBiz) count++
+  }
+  // Fallback if a run only sampled host/container metrics
+  if (count === 0) {
+    enabledSeries.value = buildSmartDefaultSeriesMap(displayMetricSeries.value)
+    return
+  }
+  enabledSeries.value = next
+}
+
+const activeCheckedSeriesCount = computed(() =>
+  displayMetricSeries.value.filter(s => Boolean(enabledSeries.value[seriesKey(s)])).length
 )
 
 function flipSeriesAxis(key: string) {
@@ -715,8 +2728,7 @@ const baseRunStartMs = computed(() => {
   return Number.isFinite(earliest) ? earliest : 0
 })
 
-// X-Axis Time Window [xMinMs, xMaxMs] supporting live rolling window
-const xWindow = computed(() => {
+const fullXWindow = computed(() => {
   let maxSampleMs = 1000
   for (const s of numericSamples.value) {
     if (s.elapsed_run_ms > maxSampleMs) maxSampleMs = s.elapsed_run_ms
@@ -743,12 +2755,19 @@ const xWindow = computed(() => {
   return { minMs: 0, maxMs: Math.max(1000, maxSampleMs) }
 })
 
-// Group visible numeric points by series key
-const visiblePointsBySeries = computed(() => {
-  const { minMs, maxMs } = xWindow.value
+const xWindow = computed(() => {
+  if (zoomRangeMs.value) {
+    return {
+      minMs: zoomRangeMs.value.startMs,
+      maxMs: Math.max(zoomRangeMs.value.startMs + 150, zoomRangeMs.value.endMs)
+    }
+  }
+  return fullXWindow.value
+})
+
+const allNumericPointsBySeries = computed(() => {
   const map = new Map<string, MetricSamplePoint[]>()
   for (const s of numericSamples.value) {
-    if (s.elapsed_run_ms < minMs || s.elapsed_run_ms > maxMs) continue
     const k = seriesKey(s)
     if (!enabledSeries.value[k]) continue
     const arr = map.get(k)
@@ -758,7 +2777,30 @@ const visiblePointsBySeries = computed(() => {
   return map
 })
 
-// Per-series min/max stats for normalization & automatic dual-axis scale grouping
+const visiblePointsBySeries = computed(() => {
+  const { minMs, maxMs } = xWindow.value
+  const map = new Map<string, MetricSamplePoint[]>()
+  for (const [k, allPts] of allNumericPointsBySeries.value.entries()) {
+    const inWin = allPts.filter(p => p.elapsed_run_ms >= minMs && p.elapsed_run_ms <= maxMs)
+    if (inWin.length > 0) {
+      map.set(k, inWin)
+    } else if (zoomRangeMs.value && allPts.length > 0) {
+      // Include flanking boundary samples when zoomed between two timestamps so continuous polylines remain visible
+      let prevPt: MetricSamplePoint | null = null
+      let nextPt: MetricSamplePoint | null = null
+      for (const p of allPts) {
+        if (p.elapsed_run_ms < minMs) prevPt = p
+        else if (p.elapsed_run_ms > maxMs && !nextPt) nextPt = p
+      }
+      const fallback: MetricSamplePoint[] = []
+      if (prevPt) fallback.push(prevPt)
+      if (nextPt) fallback.push(nextPt)
+      if (fallback.length > 0) map.set(k, fallback)
+    }
+  }
+  return map
+})
+
 const seriesStatsMap = computed(() => {
   const stats = new Map<string, { min: number; max: number; absMax: number }>()
   for (const [k, pts] of visiblePointsBySeries.value.entries()) {
@@ -780,21 +2822,33 @@ const seriesStatsMap = computed(() => {
   return stats
 })
 
-// Automatic Dual-Axis Assignment:
-// Primary rule: absMax > 100 -> 'left' (coordinates / latency ms), absMax <= 100 -> 'right' (error m / CPU % / 0-1 status).
-// Secondary fallback: if all enabled series are <= 100 and mix > 1.5 with boolean <= 1.5, split > 1.5 left & <= 1.5 right.
+// Unit-aware & scale-aware Automatic Dual-Axis Assignment
 const resolvedSeriesAxisMap = computed<Record<string, 'left' | 'right'>>(() => {
   const out: Record<string, 'left' | 'right'> = {}
+  const enabledMeta = displayMetricSeries.value.filter(s => Boolean(enabledSeries.value[seriesKey(s)]))
+  const distinctUnits: string[] = []
+  for (const s of enabledMeta) {
+    const u = inferMetricUnit(s.metric_path)
+    if (!distinctUnits.includes(u)) distinctUnits.push(u)
+  }
+
   const entries = Array.from(seriesStatsMap.value.entries())
   const hasLarge = entries.some(([, st]) => st.absMax > 100)
   const hasSmall = entries.some(([, st]) => st.absMax <= 100)
   const hasMid = entries.some(([, st]) => st.absMax > 1.5 && st.absMax <= 100)
   const hasBool = entries.some(([, st]) => st.absMax <= 1.5)
 
+  const primaryUnit = distinctUnits[0] ?? ''
+
   for (const s of displayMetricSeries.value) {
     const k = seriesKey(s)
     if (manualAxisOverrides.value[k]) {
       out[k] = manualAxisOverrides.value[k]
+      continue
+    }
+    if (distinctUnits.length >= 2) {
+      const u = inferMetricUnit(s.metric_path)
+      out[k] = u === primaryUnit ? 'left' : 'right'
       continue
     }
     const st = seriesStatsMap.value.get(k)
@@ -807,7 +2861,7 @@ const resolvedSeriesAxisMap = computed<Record<string, 'left' | 'right'>>(() => {
     } else if (!hasLarge && hasMid && hasBool) {
       out[k] = st.absMax > 1.5 ? 'left' : 'right'
     } else {
-      out[k] = st.absMax > 100 ? 'left' : 'right'
+      out[k] = 'left'
     }
   }
   return out
@@ -853,7 +2907,7 @@ const dualAxisBounds = computed(() => {
   }
 
   return {
-    left: padBounds(lMin, lMax, 500),
+    left: padBounds(lMin, lMax, 100),
     hasLeft: Number.isFinite(lMin),
     right: padBounds(rMin, rMax, 10),
     hasRight: Number.isFinite(rMin)
@@ -867,16 +2921,45 @@ function fmtAxisNum(v: number): string {
   return v.toFixed(2)
 }
 
+const activeAxisUnits = computed(() => {
+  const leftUnits: string[] = []
+  const rightUnits: string[] = []
+  const allUnits: string[] = []
+
+  for (const s of displayMetricSeries.value) {
+    const k = seriesKey(s)
+    if (!enabledSeries.value[k]) continue
+    const u = inferMetricUnit(s.metric_path)
+    if (u && !allUnits.includes(u)) allUnits.push(u)
+    const side = resolvedSeriesAxisMap.value[k] || 'left'
+    if (side === 'right') {
+      if (u && !rightUnits.includes(u)) rightUnits.push(u)
+    } else {
+      if (u && !leftUnits.includes(u)) leftUnits.push(u)
+    }
+  }
+  return { leftUnits, rightUnits, allUnits }
+})
+
 const leftAxisHeader = computed(() => {
   if (scaleMode.value === 'normalized') return '归一化 [0~1]'
-  if (scaleMode.value === 'dual') return '左轴'
-  return '数值'
+  if (scaleMode.value === 'dual') {
+    const u = activeAxisUnits.value.leftUnits.join(' / ')
+    return u ? `左轴 (${u})` : '左轴'
+  }
+  const u = activeAxisUnits.value.allUnits.join(' / ')
+  return u ? `数值 (${u})` : '数值'
+})
+
+const rightAxisHeader = computed(() => {
+  const u = activeAxisUnits.value.rightUnits.join(' / ')
+  return u ? `右轴 (${u})` : '右轴'
 })
 
 const yGridTicks = computed(() => {
   const ratios = [1, 0.75, 0.5, 0.25, 0]
   return ratios.map((r) => {
-    const y = Math.round((PLOT_BOTTOM - r * PLOT_H) * 10) / 10
+    const y = Math.round((PLOT_BOTTOM.value - r * PLOT_H.value) * 10) / 10
     if (scaleMode.value === 'normalized') {
       return { y, leftLabel: r.toFixed(2), rightLabel: '' }
     }
@@ -915,64 +2998,430 @@ function elapsedToX(ms: number): number {
   return PLOT_LEFT + Math.max(0, Math.min(1, ratio)) * PLOT_W
 }
 
+function elapsedToXUnclamped(ms: number): number {
+  const { minMs, maxMs } = xWindow.value
+  const span = Math.max(1, maxMs - minMs)
+  const ratio = (ms - minMs) / span
+  return PLOT_LEFT + ratio * PLOT_W
+}
+
+function plotXToElapsedMs(plotX: number): number {
+  const { minMs, maxMs } = xWindow.value
+  const ratio = Math.max(0, Math.min(1, (plotX - PLOT_LEFT) / PLOT_W))
+  return minMs + ratio * Math.max(1, maxMs - minMs)
+}
+
+function valueToPlotY(
+  v: number,
+  seriesK: string,
+  mode: ScaleMode,
+  rawB: { min: number; max: number },
+  dualB: { left: { min: number; max: number }; right: { min: number; max: number } }
+): number {
+  const st = seriesStatsMap.value.get(seriesK) || { min: 0, max: 1, absMax: 1 }
+  const axisSide = resolvedSeriesAxisMap.value[seriesK] || 'left'
+  let normRatio = 0.5
+  if (mode === 'normalized') {
+    const span = st.max - st.min
+    if (Math.abs(span) < 1e-6) {
+      normRatio = v === 0 ? 0.08 : v === 1 ? 0.92 : 0.5
+    } else {
+      normRatio = 0.05 + ((v - st.min) / span) * 0.9
+    }
+  } else if (mode === 'raw') {
+    const span = rawB.max - rawB.min || 1
+    normRatio = (v - rawB.min) / span
+  } else {
+    const b = axisSide === 'right' ? dualB.right : dualB.left
+    const span = b.max - b.min || 1
+    normRatio = (v - b.min) / span
+  }
+  const clamped = Math.max(0, Math.min(1, normRatio))
+  return Math.round((PLOT_BOTTOM.value - clamped * PLOT_H.value) * 10) / 10
+}
+
+function clientEventToSvgX(ev: MouseEvent): number | null {
+  const svg = curveSvgRef.value
+  if (!svg) return null
+  const rect = svg.getBoundingClientRect()
+  if (rect.width <= 0) return null
+  return ((ev.clientX - rect.left) / rect.width) * SVG_W
+}
+
+function onCurveSvgMouseMove(ev: MouseEvent) {
+  const svgX = clientEventToSvgX(ev)
+  if (svgX === null) return
+  const clampedPlotX = Math.max(PLOT_LEFT, Math.min(PLOT_RIGHT, svgX))
+  if (dragZoom.active) {
+    dragZoom.currentPlotX = clampedPlotX
+    hoverPlotX.value = clampedPlotX
+    return
+  }
+  if (svgX < PLOT_LEFT - 4 || svgX > PLOT_RIGHT + 4) {
+    hoverPlotX.value = null
+    return
+  }
+  hoverPlotX.value = clampedPlotX
+}
+
+function onCurveSvgMouseLeave() {
+  if (!dragZoom.active) {
+    hoverPlotX.value = null
+  }
+}
+
+function onCurveSvgMouseDown(ev: MouseEvent) {
+  if (ev.button !== 0) return
+  const svgX = clientEventToSvgX(ev)
+  if (svgX === null || svgX < PLOT_LEFT || svgX > PLOT_RIGHT) return
+  ev.preventDefault()
+  const clamped = Math.max(PLOT_LEFT, Math.min(PLOT_RIGHT, svgX))
+  dragZoom.active = true
+  dragZoom.startPlotX = clamped
+  dragZoom.currentPlotX = clamped
+}
+
+function resetCurveZoom() {
+  zoomRangeMs.value = null
+  dragZoom.active = false
+}
+
+const hoverCrosshair = computed(() => {
+  if (hoverPlotX.value === null) return null
+  const plotX = hoverPlotX.value
+  const elapsedMs = plotXToElapsedMs(plotX)
+  const { minMs, maxMs } = xWindow.value
+  const mode = scaleMode.value
+  const rawB = rawBounds.value
+  const dualB = dualAxisBounds.value
+
+  interface CrosshairReadoutRow {
+    key: string
+    color: string
+    label: string
+    valueText: string
+    cx: number | null
+    cy: number | null
+  }
+
+  const readouts: CrosshairReadoutRow[] = []
+  displayMetricSeries.value.forEach((meta, idx) => {
+    const k = seriesKey(meta)
+    if (!enabledSeries.value[k]) return
+    const allPts = allNumericPointsBySeries.value.get(k)
+    if (!allPts || allPts.length === 0) return
+
+    // Binary or linear search for nearest sample timestamp
+    let best = allPts[0]
+    let bestDist = Math.abs(best.elapsed_run_ms - elapsedMs)
+    for (let i = 1; i < allPts.length; i++) {
+      const d = Math.abs(allPts[i].elapsed_run_ms - elapsedMs)
+      if (d < bestDist) {
+        best = allPts[i]
+        bestDist = d
+      }
+    }
+
+    const v = Number(best.numeric_value)
+    const unit = inferMetricUnit(meta.metric_path)
+    const formattedNum = Number.isInteger(v) ? String(v) : Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2)
+    const valueText = unit ? `${formattedNum} ${unit}` : formattedNum
+
+    const inWindow = best.elapsed_run_ms >= minMs && best.elapsed_run_ms <= maxMs
+    const cx = inWindow ? Math.round(elapsedToX(best.elapsed_run_ms) * 10) / 10 : null
+    const cy = inWindow ? valueToPlotY(v, k, mode, rawB, dualB) : null
+
+    readouts.push({
+      key: k,
+      color: seriesColor(idx),
+      label: `[${sanitizeDisplayText(meta.node_name)}] ${shortMetricDisplayName(meta.metric_path)}`,
+      valueText,
+      cx,
+      cy
+    })
+  })
+
+  const xPct = (plotX / SVG_W) * 100
+  const isRightHalf = plotX > (PLOT_LEFT + PLOT_RIGHT) / 2
+  const cardStyle: Record<string, string> = isRightHalf
+    ? { right: `calc(${(100 - xPct).toFixed(2)}% + 12px)`, top: '14px' }
+    : { left: `calc(${xPct.toFixed(2)}% + 12px)`, top: '14px' }
+
+  return {
+    plotX: Math.round(plotX * 10) / 10,
+    elapsedMs,
+    readouts,
+    cardStyle
+  }
+})
+
 const plottedLines = computed(() => {
   const mode = scaleMode.value
   const rawB = rawBounds.value
   const dualB = dualAxisBounds.value
+  const { minMs, maxMs } = xWindow.value
 
   return displayMetricSeries.value
     .map((meta, idx) => {
       const k = seriesKey(meta)
       if (!enabledSeries.value[k]) return null
-      const pts = visiblePointsBySeries.value.get(k)
-      if (!pts || pts.length === 0) return null
+      const allPts = allNumericPointsBySeries.value.get(k)
+      if (!allPts || allPts.length === 0) return null
 
-      // Downsample slightly only if a single series exceeds 600 points in view so SVG stays 60fps
-      const stride = pts.length > 600 ? Math.ceil(pts.length / 600) : 1
-      const sampledPts = stride === 1 ? pts : pts.filter((_, i) => i % stride === 0 || i === pts.length - 1)
+      // Build polyline segment list: points inside [minMs, maxMs] plus 1 flanking point on each side if zoomed
+      let prevFlank: MetricSamplePoint | null = null
+      let nextFlank: MetricSamplePoint | null = null
+      const inWindowPts: MetricSamplePoint[] = []
+      for (const p of allPts) {
+        if (p.elapsed_run_ms < minMs) {
+          prevFlank = p
+        } else if (p.elapsed_run_ms > maxMs) {
+          if (!nextFlank) nextFlank = p
+        } else {
+          inWindowPts.push(p)
+        }
+      }
+
+      const linePts: MetricSamplePoint[] = []
+      if (zoomRangeMs.value && prevFlank) linePts.push(prevFlank)
+      linePts.push(...inWindowPts)
+      if (zoomRangeMs.value && nextFlank) linePts.push(nextFlank)
+      if (linePts.length === 0) return null
+
+      const stride = linePts.length > 600 ? Math.ceil(linePts.length / 600) : 1
+      const sampledLinePts =
+        stride === 1 ? linePts : linePts.filter((_, i) => i % stride === 0 || i === linePts.length - 1)
       const st = seriesStatsMap.value.get(k) || { min: 0, max: 1, absMax: 1 }
       const axisSide = resolvedSeriesAxisMap.value[k] || 'left'
+      const unit = inferMetricUnit(meta.metric_path)
 
-      const dots = sampledPts.map((p) => {
+      const polyCoords = sampledLinePts.map((p) => {
+        const v = Number(p.numeric_value)
+        const cx = Math.round(elapsedToXUnclamped(p.elapsed_run_ms) * 10) / 10
+        const cy = valueToPlotY(v, k, mode, rawB, dualB)
+        return { p, v, cx, cy }
+      })
+
+      const dots = polyCoords
+        .filter(item => item.p.elapsed_run_ms >= minMs && item.p.elapsed_run_ms <= maxMs)
+        .map(({ p, v, cx, cy }) => {
+          const axisNote = mode === 'dual' ? ` [${axisSide === 'right' ? '右轴' : '左轴'}]` : ''
+          const unitStr = unit ? ` ${unit}` : ''
+          const normNote =
+            mode === 'normalized' && Math.abs(st.max - st.min) >= 1e-6
+              ? ` (归一化 ${((v - st.min) / (st.max - st.min)).toFixed(2)})`
+              : ''
+
+          return {
+            cx,
+            cy,
+            tooltip: `[${sanitizeDisplayText(meta.node_name)}] ${shortMetricDisplayName(meta.metric_path)}${axisNote} @ ${(
+              p.elapsed_run_ms / 1000
+            ).toFixed(2)}s = ${v}${unitStr}${normNote}`
+          }
+        })
+
+      return {
+        key: k,
+        color: seriesColor(idx),
+        pointsAttr: polyCoords.map(d => `${d.cx},${d.cy}`).join(' '),
+        dots
+      }
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null)
+})
+
+// ==================== Sub-tab 3: Node Container Resource Overhead ====================
+const resourceMetricSeries = computed(() =>
+  displayMetricSeries.value.filter(s => isResourceOverheadMetric(s.metric_path))
+)
+
+function isMemoryMbPath(metricPath: string): boolean {
+  return inferMetricUnit(metricPath) === 'MB'
+}
+
+function isCpuPath(metricPath: string): boolean {
+  return metricPath.includes('CPU')
+}
+
+const resourceChartSeries = computed(() =>
+  resourceMetricSeries.value.filter(s => isCpuPath(s.metric_path) || isMemoryMbPath(s.metric_path))
+)
+
+watch(
+  resourceChartSeries,
+  (list) => {
+    const next: Record<string, boolean> = {}
+    // Default check up to 2 CPU series + 2 Memory MB series so both axes render cleanly
+    const cpuList = list.filter(s => isCpuPath(s.metric_path))
+    const memList = list.filter(s => isMemoryMbPath(s.metric_path))
+    const defaultPicked = new Set<string>([
+      ...cpuList.slice(0, 2).map(s => seriesKey(s)),
+      ...memList.slice(0, 2).map(s => seriesKey(s))
+    ])
+    for (const s of list) {
+      const k = seriesKey(s)
+      next[k] = enabledResourceSeries.value[k] !== undefined
+        ? enabledResourceSeries.value[k]
+        : defaultPicked.has(k)
+    }
+    enabledResourceSeries.value = next
+  },
+  { immediate: true }
+)
+
+const resourceNodeStats = computed(() => {
+  const resSamples = numericSamples.value.filter(s => isResourceOverheadMetric(s.metric_path))
+  if (resSamples.length === 0) return []
+
+  interface Bucket {
+    containerCpu: number[]
+    hostCpu: number[]
+    containerMemMb: number[]
+    hostMemPct: number[]
+    availMemMb: number[]
+  }
+
+  const byNode = new Map<string, Bucket>()
+  for (const s of resSamples) {
+    const val = Number(s.numeric_value)
+    if (!Number.isFinite(val)) continue
+    let b = byNode.get(s.node_name)
+    if (!b) {
+      b = { containerCpu: [], hostCpu: [], containerMemMb: [], hostMemPct: [], availMemMb: [] }
+      byNode.set(s.node_name, b)
+    }
+    const p = s.metric_path
+    if (p.includes('容器CPU')) b.containerCpu.push(val)
+    else if (p.includes('主机CPU')) b.hostCpu.push(val)
+    else if (p.includes('容器内存')) b.containerMemMb.push(val)
+    else if (p.includes('主机内存')) b.hostMemPct.push(val)
+    else if (p.includes('可用内存')) b.availMemMb.push(val)
+  }
+
+  const avgOf = (arr: number[]) => arr.reduce((a, c) => a + c, 0) / arr.length
+  const maxOf = (arr: number[]) => Math.max(...arr)
+
+  return Array.from(byNode.entries()).map(([nodeName, b]) => {
+    const useContCpu = b.containerCpu.length > 0
+    const cpuArr = useContCpu ? b.containerCpu : b.hostCpu
+    const useContMem = b.containerMemMb.length > 0
+
+    let memAvgText = '-'
+    let memMaxText = '-'
+    if (useContMem) {
+      memAvgText = `${avgOf(b.containerMemMb).toFixed(1)} MB`
+      memMaxText = `${maxOf(b.containerMemMb).toFixed(1)} MB`
+    } else if (b.hostMemPct.length > 0) {
+      memAvgText = `${avgOf(b.hostMemPct).toFixed(1)} %`
+      memMaxText = `${maxOf(b.hostMemPct).toFixed(1)} %`
+    } else if (b.availMemMb.length > 0) {
+      memAvgText = `可用 ${avgOf(b.availMemMb).toFixed(0)} MB`
+      memMaxText = `可用 ${maxOf(b.availMemMb).toFixed(0)} MB`
+    }
+
+    const totalPts = Math.max(
+      cpuArr.length,
+      b.containerMemMb.length,
+      b.hostMemPct.length,
+      b.availMemMb.length
+    )
+
+    return {
+      nodeName,
+      scopeLabel: useContCpu || useContMem ? '业务容器级' : '节点主机级',
+      cpuAvgText: cpuArr.length > 0 ? `${avgOf(cpuArr).toFixed(2)} %` : '-',
+      cpuMaxText: cpuArr.length > 0 ? `${maxOf(cpuArr).toFixed(2)} %` : '-',
+      memAvgText,
+      memMaxText,
+      sampleCount: totalPts
+    }
+  })
+})
+
+const resourceDualBounds = computed(() => {
+  const { minMs, maxMs } = xWindow.value
+  let cpuMin = 0
+  let cpuMax = -Infinity
+  let memMin = Infinity
+  let memMax = -Infinity
+
+  for (const s of numericSamples.value) {
+    if (s.elapsed_run_ms < minMs || s.elapsed_run_ms > maxMs) continue
+    const k = seriesKey(s)
+    if (!enabledResourceSeries.value[k]) continue
+    const v = Number(s.numeric_value)
+    if (isMemoryMbPath(s.metric_path)) {
+      if (v < memMin) memMin = v
+      if (v > memMax) memMax = v
+    } else if (isCpuPath(s.metric_path)) {
+      if (v < cpuMin) cpuMin = v
+      if (v > cpuMax) cpuMax = v
+    }
+  }
+
+  return {
+    cpu: padBounds(cpuMin, Number.isFinite(cpuMax) ? Math.max(5, cpuMax) : 20, 20),
+    hasCpu: Number.isFinite(cpuMax),
+    mem: padBounds(memMin, memMax, 256),
+    hasMem: Number.isFinite(memMax)
+  }
+})
+
+const resourceYGridTicks = computed(() => {
+  const ratios = [1, 0.75, 0.5, 0.25, 0]
+  const rb = resourceDualBounds.value
+  return ratios.map((r) => {
+    const y = Math.round((RES_PLOT_BOTTOM - r * RES_PLOT_H) * 10) / 10
+    const lVal = Math.max(0, rb.cpu.min + r * (rb.cpu.max - rb.cpu.min))
+    const rVal = Math.max(0, rb.mem.min + r * (rb.mem.max - rb.mem.min))
+    return {
+      y,
+      leftLabel: rb.hasCpu ? fmtAxisNum(lVal) : '-',
+      rightLabel: rb.hasMem ? fmtAxisNum(rVal) : '-'
+    }
+  })
+})
+
+const resourcePlottedLines = computed(() => {
+  const { minMs, maxMs } = xWindow.value
+  const rb = resourceDualBounds.value
+
+  return resourceChartSeries.value
+    .map((meta, idx) => {
+      const k = seriesKey(meta)
+      if (!enabledResourceSeries.value[k]) return null
+      const isMem = isMemoryMbPath(meta.metric_path)
+      const pts = numericSamples.value.filter(
+        p =>
+          p.node_name === meta.node_name &&
+          p.metric_path === meta.metric_path &&
+          p.elapsed_run_ms >= minMs &&
+          p.elapsed_run_ms <= maxMs
+      )
+      if (pts.length === 0) return null
+
+      const bounds = isMem ? rb.mem : rb.cpu
+      const span = bounds.max - bounds.min || 1
+      const unit = isMem ? 'MB' : '%'
+
+      const dots = pts.map((p) => {
         const v = Number(p.numeric_value)
         const cx = Math.round(elapsedToX(p.elapsed_run_ms) * 10) / 10
-        let normRatio = 0.5
-
-        if (mode === 'normalized') {
-          const span = st.max - st.min
-          if (Math.abs(span) < 1e-6) {
-            normRatio = v === 0 ? 0.08 : v === 1 ? 0.92 : 0.5
-          } else {
-            normRatio = 0.05 + ((v - st.min) / span) * 0.9
-          }
-        } else if (mode === 'raw') {
-          const span = rawB.max - rawB.min || 1
-          normRatio = (v - rawB.min) / span
-        } else {
-          const b = axisSide === 'right' ? dualB.right : dualB.left
-          const span = b.max - b.min || 1
-          normRatio = (v - b.min) / span
-        }
-
-        const clamped = Math.max(0, Math.min(1, normRatio))
-        const cy = Math.round((PLOT_BOTTOM - clamped * PLOT_H) * 10) / 10
-        const axisNote = mode === 'dual' ? ` [${axisSide === 'right' ? '右轴' : '左轴'}]` : ''
-        const normNote =
-          mode === 'normalized' && Math.abs(st.max - st.min) >= 1e-6
-            ? ` (归一化 ${((v - st.min) / (st.max - st.min)).toFixed(2)})`
-            : ''
-
+        const ratio = Math.max(0, Math.min(1, (v - bounds.min) / span))
+        const cy = Math.round((RES_PLOT_BOTTOM - ratio * RES_PLOT_H) * 10) / 10
         return {
           cx,
           cy,
-          tooltip: `[${meta.node_name}] ${shortMetricName(meta.metric_path)}${axisNote} @ ${(
+          tooltip: `[${sanitizeDisplayText(meta.node_name)}] ${shortMetricDisplayName(meta.metric_path)} @ ${(
             p.elapsed_run_ms / 1000
-          ).toFixed(2)}s = ${v}${normNote}`
+          ).toFixed(2)}s = ${v.toFixed(2)} ${unit}`
         }
       })
 
       return {
         key: k,
+        isMem,
         color: seriesColor(idx),
         pointsAttr: dots.map(d => `${d.cx},${d.cy}`).join(' '),
         dots
@@ -981,7 +3430,7 @@ const plottedLines = computed(() => {
     .filter((item): item is NonNullable<typeof item> => item !== null)
 })
 
-// Identify Fault Injection Steps & Compute Active Fault Duration Background Bands
+// ==================== Event Markers & Fault Active Bands ====================
 function isFaultInjectionLog(s: StepLogRecord): boolean {
   if (s.action_type === 'fault') return true
   const tp = s.target_path || ''
@@ -997,7 +3446,6 @@ function isFaultInjectionLog(s: StepLogRecord): boolean {
 }
 
 function inferFaultDurationMs(s: StepLogRecord, startElapsedMs: number): number {
-  // 1. Parse output_json or args JSON
   if (s.output_json) {
     try {
       const obj = JSON.parse(s.output_json)
@@ -1010,20 +3458,18 @@ function inferFaultDurationMs(s: StepLogRecord, startElapsedMs: number): number 
     if (mOut) return Number(mOut[1])
   }
 
-  // 2. Parse message for duration_ms or Xms
-  const mMsg = (s.message || '').match(/(?:持续|duration_ms|时长)[^\d]{0,8}(\d+)\s*ms/i) ||
+  const mMsg =
+    (s.message || '').match(/(?:持续|duration_ms|时长)[^\d]{0,8}(\d+)\s*ms/i) ||
     (s.message || '').match(/(\d{3,6})\s*ms/)
   if (mMsg && Number(mMsg[1]) >= 400) {
     return Number(mMsg[1])
   }
 
-  // 3. Look up step_id in loaded flowGraph
   const fnode = store.flowGraph.nodes.find(n => n.id === s.step_id)
   if (fnode?.spec?.args?.duration_ms && Number(fnode.spec.args.duration_ms) > 0) {
     return Number(fnode.spec.args.duration_ms)
   }
 
-  // 4. Inspect sampled 当前激活故障数 on the same node to detect exact 1 -> 0 transition
   const faultCountSamples = numericSamples.value.filter(
     p =>
       p.node_name === s.node_name &&
@@ -1065,7 +3511,6 @@ const faultIntervals = computed<FaultInterval[]>(() => {
     let endMs = startMs + plannedDur
     let recoveredByTimer = true
 
-    // Cap if a subsequent explicit clear-fault or cleanup step occurred earlier
     for (let j = idx + 1; j < logs.length; j++) {
       const nxt = logs[j]
       const isClear =
@@ -1087,11 +3532,13 @@ const faultIntervals = computed<FaultInterval[]>(() => {
 
     out.push({
       stepId: s.step_id,
-      nodeName: s.node_name,
+      nodeName: sanitizeDisplayText(s.node_name),
       startMs,
       endMs,
       recoveredByTimer,
-      summary: s.target_path ? s.target_path.split('/').pop() || s.step_name : s.step_name
+      summary: sanitizeDisplayText(
+        s.target_path ? s.target_path.split('/').pop() || s.step_name : s.step_name
+      )
     })
   })
 
@@ -1135,76 +3582,78 @@ const renderedEventMarkers = computed(() => {
     const tMs = Math.max(0, (s.start_epoch_ms || s.end_epoch_ms) - baseStart)
     const tp = s.target_path || ''
     const sn = s.step_name || ''
-    const shortNode = (s.node_name || '').replace('无人艇', '艇').replace('无人机', '机').replace('节点', '')
+    const shortNode = sanitizeDisplayText(s.node_name || '')
+      .replace('无人艇', '艇')
+      .replace('无人机', '机')
+      .replace('节点', '')
 
     if (isFaultInjectionLog(s)) {
       rawMarkers.push({
         elapsedMs: tMs,
-        label: `注入网卡故障(${shortNode || s.step_id})`,
-        color: '#FF6B6B',
-        tooltip: `[${s.step_id}] ${s.node_name} · ${tp || sn} @ ${(tMs / 1000).toFixed(2)}s\n${s.message}`
+        label: `故障注入(${shortNode || s.step_id})`,
+        color: '#DC2626',
+        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} · ${sanitizeDisplayText(tp || sn)} @ ${(tMs / 1000).toFixed(2)}s`
       })
     } else if (s.action_type === 'event_triggered') {
       rawMarkers.push({
         elapsedMs: tMs,
         label: `事件触发(${s.step_id})`,
-        color: '#FFD166',
-        tooltip: `[${s.step_id}] 后台事件触发 @ ${(tMs / 1000).toFixed(2)}s\n${s.message}`
+        color: '#B45309',
+        tooltip: `[${s.step_id}] 状态监听事件触发 @ ${(tMs / 1000).toFixed(2)}s\n${cleanUiText(s.message)}`
       })
     } else if (s.action_type === 'if_branch') {
       rawMarkers.push({
         elapsedMs: tMs,
         label: `条件分支(${s.step_id})`,
-        color: '#C084FC',
-        tooltip: `[${s.step_id}] 跨节点条件分支求值 @ ${(tMs / 1000).toFixed(2)}s\n${s.message}`
+        color: '#7C3AED',
+        tooltip: `[${s.step_id}] 跨节点条件分支决策 @ ${(tMs / 1000).toFixed(2)}s\n${cleanUiText(s.message)}`
       })
     } else if (tp.includes('下发协同任务') || sn.includes('协同任务')) {
       rawMarkers.push({
         elapsedMs: tMs,
         label: '下发协同任务',
-        color: '#4DCAD2',
-        tooltip: `[${s.step_id}] ${s.node_name} 下发协同任务 @ ${(tMs / 1000).toFixed(2)}s\n${s.message}`
+        color: '#1D6FE2',
+        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} 下发协同任务 @ ${(tMs / 1000).toFixed(2)}s`
       })
     } else if (tp.includes('停止基础服务')) {
       rawMarkers.push({
         elapsedMs: tMs,
         label: `卸载服务(${shortNode})`,
-        color: '#FF9F43',
-        tooltip: `[${s.step_id}] ${s.node_name} 停止基础服务 @ ${(tMs / 1000).toFixed(2)}s`
+        color: '#D97706',
+        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} 停止基础服务 @ ${(tMs / 1000).toFixed(2)}s`
       })
     } else if (tp.includes('启动基础服务')) {
       rawMarkers.push({
         elapsedMs: tMs,
         label: `恢复服务(${shortNode})`,
-        color: '#2ECC71',
-        tooltip: `[${s.step_id}] ${s.node_name} 启动基础服务 @ ${(tMs / 1000).toFixed(2)}s`
+        color: '#15803D',
+        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} 启动基础服务 @ ${(tMs / 1000).toFixed(2)}s`
       })
     } else if (tp.includes('启动仿真')) {
       rawMarkers.push({
         elapsedMs: tMs,
         label: '启动仿真引擎',
-        color: '#63B3FF',
-        tooltip: `[${s.step_id}] 启动战场物理仿真 @ ${(tMs / 1000).toFixed(2)}s`
+        color: '#0D9488',
+        tooltip: `[${s.step_id}] 启动战场物理环境仿真 @ ${(tMs / 1000).toFixed(2)}s`
       })
     } else if (s.stage === '环境清理' && !sawCleanupStart) {
       sawCleanupStart = true
       rawMarkers.push({
         elapsedMs: tMs,
-        label: '清除故障/环境清理',
-        color: '#58D68D',
+        label: '环境清理与恢复',
+        color: '#16A34A',
         tooltip: `[${s.step_id}] 进入环境清理阶段 @ ${(tMs / 1000).toFixed(2)}s`
       })
     } else if (s.stage === '测试执行' && (tp.includes('清除全部故障') || sn.includes('清除全部故障'))) {
       rawMarkers.push({
         elapsedMs: tMs,
         label: `清除故障(${shortNode})`,
-        color: '#58D68D',
-        tooltip: `[${s.step_id}] ${s.node_name} 清除全部故障 @ ${(tMs / 1000).toFixed(2)}s`
+        color: '#16A34A',
+        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} 清除全部故障 @ ${(tMs / 1000).toFixed(2)}s`
       })
     }
   }
 
-  // Add automatic fault timer expiration recovery markers when no explicit marker sits within 400ms
   for (const fb of faultIntervals.value) {
     if (!fb.recoveredByTimer) continue
     if (isLiveMode.value && store.activeRun.running && fb.endMs >= displayDurationMs.value - 150) continue
@@ -1213,7 +3662,7 @@ const renderedEventMarkers = computed(() => {
       rawMarkers.push({
         elapsedMs: fb.endMs,
         label: '故障超时自动恢复',
-        color: '#58D68D',
+        color: '#15803D',
         tooltip: `[${fb.stepId}] ${fb.nodeName} 单调时钟到期自动清除故障 @ ${(fb.endMs / 1000).toFixed(2)}s`
       })
     }
@@ -1223,7 +3672,6 @@ const renderedEventMarkers = computed(() => {
     .filter(m => m.elapsedMs >= minMs && m.elapsedMs <= maxMs)
     .sort((a, b) => a.elapsedMs - b.elapsedMs)
 
-  // Stagger top labels across 3 rows so nearby event labels never overlap
   const rowLastRightX = [-999, -999, -999]
   return visible.map((m) => {
     const cx = Math.round(elapsedToX(m.elapsedMs) * 10) / 10
@@ -1263,8 +3711,111 @@ const renderedEventMarkers = computed(() => {
   })
 })
 
+// ==================== Tier 3: Stage-by-Stage Checklist ====================
+interface StageChecklistGroup {
+  stageName: string
+  steps: StepLogRecord[]
+  assertions: AssertionResultRecord[]
+  passedStepCount: number
+  passedAssertionCount: number
+  failureCount: number
+  totalCount: number
+  durationSecText: string
+  summaryText: string
+}
+
+const stageChecklists = computed<StageChecklistGroup[]>(() => {
+  const canonical = ['环境准备', '测试执行', '环境清理']
+  return canonical.map((stageName) => {
+    const steps = displayStepLogs.value.filter(s => {
+      const st = s.stage || '测试执行'
+      if (stageName === '测试执行' && !canonical.includes(st)) return true
+      return st === stageName
+    })
+    const assertions = displayAssertions.value.filter(a => {
+      const st = a.stage || '测试执行'
+      if (stageName === '测试执行' && !canonical.includes(st)) return true
+      return st === stageName
+    })
+
+    const passedStepCount = steps.filter(s => s.ok).length
+    const passedAssertionCount = assertions.filter(a => a.passed).length
+    const failedSteps = steps.length - passedStepCount
+    const failedAssertions = assertions.length - passedAssertionCount
+    const failureCount = failedSteps + failedAssertions
+    const totalCount = steps.length + assertions.length
+
+    let minStart = Infinity
+    let maxEnd = -Infinity
+    let sumDur = 0
+    for (const s of steps) {
+      sumDur += s.duration_ms || 0
+      if (s.start_epoch_ms > 0 && s.start_epoch_ms < minStart) minStart = s.start_epoch_ms
+      const end = s.end_epoch_ms || s.start_epoch_ms + (s.duration_ms || 0)
+      if (end > maxEnd) maxEnd = end
+    }
+    const spanMs =
+      Number.isFinite(minStart) && maxEnd >= minStart ? Math.max(sumDur, maxEnd - minStart) : sumDur
+    const durationSecText = `${(spanMs / 1000).toFixed(1)}s`
+
+    let summaryText = '无施测操作或核查记录'
+    if (totalCount > 0 && failureCount === 0) {
+      summaryText = `${steps.length} 项操作与 ${assertions.length} 项核查全部通过 · 耗时 ${durationSecText}`
+    } else if (failureCount > 0) {
+      summaryText = `检出 ${failureCount} 项未达标（共 ${steps.length} 项操作、${assertions.length} 项核查） · 耗时 ${durationSecText}`
+    }
+
+    return {
+      stageName,
+      steps,
+      assertions,
+      passedStepCount,
+      passedAssertionCount,
+      failureCount,
+      totalCount,
+      durationSecText,
+      summaryText
+    }
+  })
+})
+
+function isStageExpanded(stg: StageChecklistGroup): boolean {
+  const manual = stageExpandedOverrides.value[stg.stageName]
+  if (manual !== undefined) return manual
+  if (stg.failureCount > 0) return true
+  if (stg.stageName === '测试执行') return true
+  return false
+}
+
+function toggleStageCard(stageName: string) {
+  const group = stageChecklists.value.find(g => g.stageName === stageName)
+  const cur = group ? isStageExpanded(group) : false
+  stageExpandedOverrides.value = {
+    ...stageExpandedOverrides.value,
+    [stageName]: !cur
+  }
+}
+
+function formatHumanStepTitle(s: StepLogRecord): string {
+  const rawName = (s.step_name || '').trim()
+  if (rawName && !rawName.startsWith('/root/')) {
+    return cleanUiText(rawName.replace(/^调用:\s*/, ''))
+  }
+  if (s.target_path) {
+    const segs = s.target_path.split('/').filter(Boolean)
+    return cleanUiText(segs[segs.length - 1] || s.target_path)
+  }
+  return cleanUiText(s.step_id)
+}
+
+function formatHumanStepMessage(s: StepLogRecord): string {
+  const cleaned = cleanUiText(s.message)
+  if (cleaned) return cleaned
+  return s.ok ? '操作执行完成' : '操作执行失败'
+}
+
 function metricCardTone(name: string): string {
-  if (name.includes('RMSE') || name.includes('误差')) return 'mc-accuracy'
+  if (name.includes('RMSE') || name.includes('MAE') || name.includes('误差')) return 'mc-accuracy'
   if (name.includes('故障') || name.includes('恢复') || name.includes('接管')) return 'mc-recovery'
   return 'mc-general'
 }
@@ -1277,19 +3828,27 @@ function formatMetricVal(v: number): string {
 
 function modeText(m: string): string {
   if (m === 'within') return '限时响应'
-  if (m === 'hold') return '持续稳定'
-  return '即时比对'
+  if (m === 'hold') return '持续保持'
+  return '即时核查'
 }
 
-function formatDateTime(ms: number): string {
+function formatShortDateTime(ms: number): string {
   if (!ms) return '-'
   const d = new Date(ms)
-  return d.toLocaleTimeString('zh-CN', { hour12: false })
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+function formatFullDateTime(ms: number): string {
+  if (!ms) return '-'
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 function relativeStepSec(stepStartEpochMs: number): string {
   const base = baseRunStartMs.value
-  if (!base || !stepStartEpochMs || stepStartEpochMs < base) return '0.00s'
+  if (!base || !stepStartEpochMs || stepStartEpochMs < base) return '+0.00s'
   return `+${((stepStartEpochMs - base) / 1000).toFixed(2)}s`
 }
 
@@ -1303,15 +3862,226 @@ function handleExportMarkdown() {
     computedMetrics: displayComputedMetrics.value,
     assertions: displayAssertions.value,
     stepLogs: displayStepLogs.value,
-    sampleCount: displaySamples.value.length
+    sampleCount: displaySamples.value.length,
+    metricSeries: displayMetricSeries.value,
+    batchRemark: getRunNote(displayRunSummary.value.run_id),
+    benchmarkConfig: { ...benchmarkConfig }
   })
-  store.statusBanner = `已导出结构化 Markdown 测试报告: ${fname}`
+  store.statusBanner = `已导出正式测试评定报告: ${fname}`
 }
 
 function handleExportCsv() {
   if (!displayRunSummary.value) return
   const fname = exportRunSamplesCsv(displayRunSummary.value.run_id, displaySamples.value)
   store.statusBanner = `已导出 UTF-8 BOM 采样时间序列 CSV (${displaySamples.value.length} 行): ${fname}`
+}
+
+function handleExportCompareMarkdown() {
+  if (!compareDetailA.value || !compareDetailB.value) return
+  const fname = exportBatchComparisonMarkdown({
+    batchA: {
+      ...compareDetailA.value,
+      remark: getRunNote(compareDetailA.value.run.run_id)
+    },
+    batchB: {
+      ...compareDetailB.value,
+      remark: getRunNote(compareDetailB.value.run.run_id)
+    },
+    benchmarkConfig: { ...benchmarkConfig }
+  })
+  store.statusBanner = `已导出跨批次对比评定报告: ${fname}`
+}
+
+async function handleExportCurvePng() {
+  const svgEl = curveSvgRef.value
+  const run = displayRunSummary.value
+  if (!svgEl || !run) return
+
+  try {
+    const svgH = SVG_H.value
+    const cloned = svgEl.cloneNode(true) as SVGSVGElement
+    cloned.querySelectorAll('.crosshair-overlay-g, .zoom-select-band').forEach(el => el.remove())
+    cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    cloned.setAttribute('width', String(SVG_W))
+    cloned.setAttribute('height', String(svgH))
+    cloned.setAttribute('preserveAspectRatio', 'none')
+    cloned.style.width = `${SVG_W}px`
+    cloned.style.height = `${svgH}px`
+    cloned.style.fontFamily = "'PingFang SC', 'Microsoft YaHei', 'Inter', sans-serif"
+
+    const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+    bgRect.setAttribute('x', '0')
+    bgRect.setAttribute('y', '0')
+    bgRect.setAttribute('width', String(SVG_W))
+    bgRect.setAttribute('height', String(svgH))
+    bgRect.setAttribute('fill', '#FFFFFF')
+    cloned.insertBefore(bgRect, cloned.firstChild)
+
+    const svgXml = new XMLSerializer().serializeToString(cloned)
+    const svgDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgXml)
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = (e) => reject(e)
+      image.src = svgDataUrl
+    })
+
+    // Collect checked legend items
+    const legendItems = displayMetricSeries.value
+      .map((meta, idx) => {
+        const k = seriesKey(meta)
+        if (!enabledSeries.value[k]) return null
+        const u = inferMetricUnit(meta.metric_path)
+        const axisSuffix =
+          scaleMode.value === 'dual'
+            ? ` [${resolvedSeriesAxisMap.value[k] === 'right' ? '右轴' : '左轴'}]`
+            : ''
+        return {
+          color: seriesColor(idx),
+          text: `[${sanitizeDisplayText(meta.node_name)}] ${shortMetricDisplayName(meta.metric_path)}${
+            u ? ` (${u})` : ''
+          }${axisSuffix}`
+        }
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+
+    const measureCanvas = document.createElement('canvas')
+    const mCtx = measureCanvas.getContext('2d')!
+    const fontStack = "'PingFang SC', 'Microsoft YaHei', 'Inter', sans-serif"
+    mCtx.font = `500 11.5px ${fontStack}`
+
+    const maxLegendRowW = SVG_W - 56
+    const legendRows: Array<Array<{ color: string; text: string; width: number }>> = []
+    let currentRow: Array<{ color: string; text: string; width: number }> = []
+    let currentRowW = 0
+
+    for (const item of legendItems) {
+      const itemW = Math.ceil(mCtx.measureText(item.text).width) + 28
+      if (currentRow.length > 0 && currentRowW + itemW > maxLegendRowW) {
+        legendRows.push(currentRow)
+        currentRow = [{ ...item, width: itemW }]
+        currentRowW = itemW
+      } else {
+        currentRow.push({ ...item, width: itemW })
+        currentRowW += itemW
+      }
+    }
+    if (currentRow.length > 0) legendRows.push(currentRow)
+
+    const headerTopH = 54
+    const legendAreaH = legendRows.length > 0 ? legendRows.length * 20 + 8 : 6
+    const headerH = headerTopH + legendAreaH
+    const totalW = SVG_W
+    const totalH = headerH + svgH + 10
+    const dpr = 2
+
+    const canvas = document.createElement('canvas')
+    canvas.width = totalW * dpr
+    canvas.height = totalH * dpr
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas 2D context unavailable')
+    ctx.scale(dpr, dpr)
+
+    // Pure white thesis-ready background
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, totalW, totalH)
+
+    // Title & Batch metadata
+    const caseTitle = sanitizeDisplayText(run.case_name || '测试运行曲线')
+    const remark = getRunNote(run.run_id)
+    const modeLabel =
+      scaleMode.value === 'dual'
+        ? '左右双纵轴'
+        : scaleMode.value === 'normalized'
+          ? '0~1 归一化对比'
+          : '原始数值'
+    const { minMs, maxMs } = xWindow.value
+
+    ctx.fillStyle = '#0F172A'
+    ctx.font = `700 15px ${fontStack}`
+    ctx.fillText(
+      `${caseTitle}${remark ? ` [${remark}]` : ''} — 核心业务与状态时序曲线`,
+      24,
+      24
+    )
+
+    ctx.fillStyle = '#475569'
+    ctx.font = `400 11.5px ${fontStack}`
+    ctx.fillText(
+      `运行批次: ${run.run_id}   ·   观测时段: ${(minMs / 1000).toFixed(1)}s ~ ${(maxMs / 1000).toFixed(
+        1
+      )}s   ·   纵轴模式: ${modeLabel}`,
+      24,
+      43
+    )
+
+    // Legend rows
+    let ly = 62
+    ctx.font = `500 11.5px ${fontStack}`
+    for (const row of legendRows) {
+      let lx = 24
+      for (const item of row) {
+        ctx.strokeStyle = item.color
+        ctx.lineWidth = 2.4
+        ctx.beginPath()
+        ctx.moveTo(lx, ly - 4)
+        ctx.lineTo(lx + 14, ly - 4)
+        ctx.stroke()
+
+        ctx.fillStyle = item.color
+        ctx.beginPath()
+        ctx.arc(lx + 7, ly - 4, 2.8, 0, Math.PI * 2)
+        ctx.fill()
+
+        ctx.fillStyle = '#1E293B'
+        ctx.fillText(item.text, lx + 19, ly)
+        lx += item.width
+      }
+      ly += 20
+    }
+
+    // Subtle separator line
+    ctx.strokeStyle = '#E2E8F0'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(20, headerH - 4)
+    ctx.lineTo(totalW - 20, headerH - 4)
+    ctx.stroke()
+
+    // Draw SVG curve chart
+    ctx.drawImage(img, 0, headerH, SVG_W, svgH)
+
+    const safeId = (run.run_id || 'test_run').replace(/[^a-zA-Z0-9_-]/g, '_')
+    const filename = `${safeId}_curves.png`
+
+    const pngBlob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (!pngBlob) throw new Error('PNG Blob 生成失败')
+
+    const url = URL.createObjectURL(pngBlob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    setTimeout(() => URL.revokeObjectURL(url), 1500)
+
+    store.statusBanner = `已导出 2x 高清白底测试曲线图: ${filename}`
+    pushToast({
+      title: '已导出高清白底曲线图 (.png)',
+      detail: `${filename}（${totalW * dpr}×${totalH * dpr} px）`,
+      tone: 'success'
+    })
+  } catch (err: any) {
+    console.error('Export curve PNG failed:', err)
+    pushToast({
+      title: '曲线 PNG 导出失败',
+      detail: err?.message || '导出图像失败',
+      tone: 'error'
+    })
+  }
 }
 </script>
 
@@ -1321,19 +4091,39 @@ function handleExportCsv() {
   display: flex;
   min-height: 0;
   overflow: hidden;
+  background: var(--bg-primary);
 }
 
+/* ==================== Left Sidebar (Resizable) ==================== */
 .runs-sidebar {
-  width: 280px;
+  width: 268px;
+  min-width: 200px;
   background: var(--bg-panel);
-  border-right: 1px solid var(--border-light);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
 }
 
+.sidebar-expand-rail {
+  writing-mode: vertical-rl;
+  padding: 10px 4px;
+  background: #FFFFFF;
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  letter-spacing: 2px;
+}
+
+.sidebar-expand-rail:hover {
+  background: var(--bg-hover);
+}
+
 .side-hdr {
-  padding: 9px 12px;
+  padding: 9px 11px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -1343,43 +4133,69 @@ function handleExportCsv() {
   color: var(--text-bright);
 }
 
-.side-sub-hdr {
-  padding: 6px 12px 4px;
-  font-size: 11px;
-  color: var(--text-dim);
-  border-bottom: 1px solid rgba(3, 74, 112, 0.35);
+.side-hdr-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
+.cmp-toggle-btn,
 .mini-refresh {
-  padding: 2px 8px;
-  font-size: 11px;
-  background: var(--bg-primary);
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--bg-panel);
   border: 1px solid var(--border-light);
-  color: var(--text-primary);
-  border-radius: 3px;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: all 0.15s ease;
 }
-.mini-refresh:hover { border-color: var(--accent); color: var(--text-bright); }
+
+.cmp-toggle-btn:hover:not(:disabled),
+.mini-refresh:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.cmp-toggle-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.cmp-toggle-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .live-entry-wrap {
-  padding: 6px 6px 2px;
+  padding: 7px 7px 3px;
+  border-bottom: 1px solid var(--border);
+  background: #F8FAFC;
 }
 
 .live-run-card {
   padding: 8px 10px;
-  border: 1px solid rgba(77, 202, 210, 0.45);
+  border: 1px solid #93C5FD;
   border-radius: var(--radius);
-  background: rgba(0, 58, 96, 0.45);
+  background: #EFF6FF;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  transition: all 0.15s ease;
 }
-.live-run-card:hover { background: var(--bg-hover); }
+
+.live-run-card:hover {
+  background: #DBEAFE;
+}
+
 .live-run-card.active {
-  background: rgba(0, 78, 128, 0.72);
+  background: #DBEAFE;
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px rgba(77, 202, 210, 0.35);
+  box-shadow: 0 0 0 1px rgba(29, 111, 226, 0.2);
 }
 
 .live-dot-wrap {
@@ -1387,24 +4203,114 @@ function handleExportCsv() {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #8BE9FD;
+  color: var(--accent);
 }
 
 .live-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #4DCAD2;
+  background: var(--accent);
 }
+
 .live-dot.pulse {
-  background: #00E676;
-  box-shadow: 0 0 8px #00E676;
+  background: #16A34A;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
+}
+
+.live-jump-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.jump-monitor-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: #FFFFFF;
+  border: 1px solid #93C5FD;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.jump-monitor-btn:hover {
+  background: var(--accent);
+  color: #FFFFFF;
+  border-color: var(--accent);
+}
+
+.batch-filter-bar {
+  padding: 7px 8px 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.batch-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-secondary);
+}
+
+.batch-seg-btn {
+  padding: 4px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.batch-seg-btn:last-child {
+  border-right: none;
+}
+
+.batch-seg-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-bright);
+}
+
+.batch-seg-btn.active {
+  background: var(--bg-selected);
+  color: var(--accent);
+}
+
+.cnt-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.06);
+  color: inherit;
+}
+
+.cmp-hint-strip {
+  font-size: 11px;
+  color: var(--accent);
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  border-radius: var(--radius-sm);
+  padding: 3px 7px;
+  text-align: center;
 }
 
 .runs-list {
   flex: 1;
   overflow-y: auto;
-  padding: 6px;
+  padding: 7px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1414,11 +4320,93 @@ function handleExportCsv() {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  background: var(--bg-panel);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.run-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-light);
+}
+
+.run-card.active {
+  background: var(--bg-selected);
+  border-color: var(--accent);
+}
+
+.run-card.cmp-selected-a {
+  background: #EFF6FF;
+  border-color: #2563EB;
+}
+
+.run-card.cmp-selected-b {
+  background: #F5F3FF;
+  border-color: #7C3AED;
+}
+
+.cmp-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.cmp-chk-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.cmp-role-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.cmp-role-tag.role-a {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border: 1px solid #93C5FD;
+}
+
+.cmp-role-tag.role-b {
+  background: #EDE9FE;
+  color: #6D28D9;
+  border: 1px solid #C4B5FD;
+}
+
+.cmp-role-idle {
+  color: var(--text-dim);
+}
+
+.cmp-quick-assign {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.role-mini-btn {
+  width: 20px;
+  height: 18px;
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
   background: var(--bg-secondary);
+  color: var(--text-secondary);
   cursor: pointer;
 }
-.run-card:hover { background: var(--bg-hover); }
-.run-card.active { background: var(--bg-selected); border-color: var(--accent); }
+
+.role-mini-btn.chosen {
+  background: var(--accent);
+  color: #FFFFFF;
+  border-color: var(--accent);
+}
 
 .rc-top {
   display: flex;
@@ -1445,7 +4433,8 @@ function handleExportCsv() {
   flex-shrink: 0;
 }
 
-.rc-meta, .rc-stats {
+.rc-meta,
+.rc-stats {
   font-size: 11px;
   color: var(--text-dim);
   display: flex;
@@ -1455,120 +4444,201 @@ function handleExportCsv() {
 
 .rc-cat-mini {
   font-size: 10px;
-  color: #7AB8E0;
+  color: var(--text-secondary);
 }
 
-/* Semantic Layered Verdict Tones */
+/* Light-Theme Semantic Verdict Tones */
 .tone-pass {
-  background: rgba(0, 204, 102, 0.22);
-  color: #38F28D;
-  border: 1px solid rgba(0, 204, 102, 0.45);
-}
-.tone-fail {
-  background: rgba(220, 53, 69, 0.25);
-  color: #FF7875;
-  border: 1px solid rgba(255, 85, 85, 0.45);
-}
-.tone-late {
-  background: rgba(255, 122, 45, 0.24);
-  color: #FFA94D;
-  border: 1px solid rgba(255, 145, 65, 0.5);
-}
-.tone-warn {
-  background: rgba(250, 173, 20, 0.22);
-  color: #FFD666;
-  border: 1px solid rgba(250, 173, 20, 0.45);
-}
-.tone-running {
-  background: rgba(77, 202, 210, 0.22);
-  color: #7CE8FF;
-  border: 1px solid rgba(77, 202, 210, 0.5);
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #86EFAC;
 }
 
+.tone-fail {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #FCA5A5;
+}
+
+.tone-late {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FCD34D;
+}
+
+.tone-warn {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+}
+
+.tone-running {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border: 1px solid #93C5FD;
+}
+
+/* ==================== Main Report Pane ==================== */
 .report-main {
   flex: 1;
   overflow-y: auto;
-  padding: 12px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
+}
+
+.tier-overview-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tier-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #E6F0FD;
+  color: var(--accent);
+  border: 1px solid #BFDBFE;
+  flex-shrink: 0;
 }
 
 .summary-bar {
   background: var(--bg-panel);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 11px 15px;
+  box-shadow: var(--shadow-sm);
+  padding: 12px 15px;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 12px;
 }
 
 .sum-left {
   flex: 1;
-  min-width: 280px;
+  min-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .title-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
 }
 
 .live-tag {
   font-size: 11px;
   font-weight: 700;
-  color: #00E676;
-  background: rgba(0, 230, 118, 0.14);
-  border: 1px solid rgba(0, 230, 118, 0.4);
-  padding: 1px 7px;
+  color: #15803D;
+  background: #DCFCE7;
+  border: 1px solid #86EFAC;
+  padding: 1px 8px;
   border-radius: 10px;
 }
 
-.rep-title { font-size: 15.5px; color: var(--text-bright); margin: 0; }
-.rep-sub { font-size: 12px; color: var(--text-secondary); }
-.rep-summary-txt { font-size: 11.5px; color: var(--text-dim); margin-top: 3px; }
+.rep-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-bright);
+  margin: 0;
+}
+
+.rep-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.rep-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.rep-meta-grid strong {
+  color: var(--text-primary);
+}
+
+.rep-context-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+}
+
+.ctx-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ctx-label {
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  padding: 1px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.ctx-val {
+  color: var(--text-primary);
+  line-height: 1.45;
+}
 
 .sum-right {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
 }
 
 .verdict-stack {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .cat-badge {
-  font-size: 11px;
-  padding: 3px 8px;
+  font-size: 11.5px;
+  padding: 3px 9px;
   border-radius: var(--radius-sm);
   font-weight: 600;
 }
+
 .cat-sut {
-  background: rgba(77, 202, 210, 0.14);
-  color: #8BE9FD;
-  border: 1px solid rgba(77, 202, 210, 0.35);
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
 }
+
 .cat-sys {
-  background: rgba(255, 165, 0, 0.16);
-  color: #FFD070;
-  border: 1px solid rgba(255, 165, 0, 0.4);
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FCD34D;
 }
+
 .cat-running {
-  background: rgba(0, 230, 118, 0.14);
-  color: #69FFAB;
-  border: 1px solid rgba(0, 230, 118, 0.35);
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #86EFAC;
 }
 
 .big-verdict {
-  font-size: 13px;
+  font-size: 13.5px;
   padding: 4px 12px;
   border-radius: var(--radius);
   font-weight: 700;
@@ -1576,103 +4646,424 @@ function handleExportCsv() {
 
 .export-btns {
   display: flex;
-  gap: 6px;
+  gap: 7px;
 }
 
 .exp-btn {
   height: 30px;
   padding: 0 11px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--accent-dim);
-  color: var(--text-bright);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
   border-radius: var(--radius-sm);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: all 0.14s ease;
 }
+
 .exp-btn:hover:not(:disabled) {
   border-color: var(--accent);
-  background: var(--bg-selected);
+  color: var(--accent);
+  background: var(--bg-hover);
 }
+
 .exp-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* Quantitative Computed Metrics Cards */
-.metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 9px;
+/* ==================== 1.2 三层递进判定路径条 ==================== */
+.verdict-pyramid-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
 }
 
-.metric-card {
+.verdict-layer-card {
+  flex: 1;
   background: var(--bg-panel);
-  border: 1px solid var(--border-light);
-  border-left: 3px solid var(--accent);
+  border: 1px solid var(--border);
+  border-left: 4px solid #94A3B8;
   border-radius: var(--radius);
   padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  box-shadow: var(--shadow-sm);
 }
-.metric-card.mc-accuracy { border-left-color: #4DCAD2; }
-.metric-card.mc-recovery { border-left-color: #FFA500; }
-.metric-card.mc-general { border-left-color: #58D68D; }
 
-.mc-name {
+.verdict-layer-card.vlc-pass {
+  border-left-color: #16A34A;
+  background: #F0FDF4;
+  border-color: #BBF7D0;
+}
+
+.verdict-layer-card.vlc-fail {
+  border-left-color: #DC2626;
+  background: #FEF2F2;
+  border-color: #FECACA;
+}
+
+.verdict-layer-card.vlc-warn {
+  border-left-color: #D97706;
+  background: #FFFBEB;
+  border-color: #FDE68A;
+}
+
+.verdict-layer-card.vlc-skipped {
+  border-left-color: #94A3B8;
+  background: #F8FAFC;
+  border-color: #E2E8F0;
+}
+
+.verdict-layer-card.vlc-running {
+  border-left-color: #1D6FE2;
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+}
+
+.vlc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.vlc-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.vlc-detail {
   font-size: 11.5px;
   color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.vlc-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-dim);
+  padding: 0 2px;
+}
+
+.layer-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.layer-badge.lb-pass {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #86EFAC;
+}
+
+.layer-badge.lb-fail {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #FCA5A5;
+}
+
+.layer-badge.lb-warn {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FCD34D;
+}
+
+.layer-badge.lb-skipped {
+  background: #E2E8F0;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.layer-badge.lb-running {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border: 1px solid #93C5FD;
+}
+
+/* ==================== 1.3 失败/违约根因置顶提示框 ==================== */
+.root-cause-callout {
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.root-cause-callout.rc-tone-red {
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  border-left: 4px solid #DC2626;
+}
+
+.root-cause-callout.rc-tone-amber {
+  background: #FFFBEB;
+  border: 1px solid #FCD34D;
+  border-left: 4px solid #D97706;
+}
+
+.rc-callout-hdr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-bright);
+}
+
+.rc-callout-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background: #FFFFFF;
+  border: 1px solid currentColor;
+}
+
+.rc-tone-red .rc-callout-badge {
+  color: #B91C1C;
+}
+
+.rc-tone-amber .rc-callout-badge {
+  color: #B45309;
+}
+
+.rc-callout-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.rc-callout-meta strong {
+  color: var(--text-bright);
+}
+
+.rc-callout-detail {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* ==================== 1.4 核心定量评估指标对标卡 ==================== */
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  gap: 10px;
+}
+
+.metric-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metric-card.mc-accuracy {
+  border-left-color: #1D6FE2;
+}
+
+.metric-card.mc-recovery {
+  border-left-color: #D97706;
+}
+
+.metric-card.mc-general {
+  border-left-color: #16A34A;
+}
+
+.mc-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.mc-name {
+  font-size: 12px;
+  color: var(--text-secondary);
   font-weight: 600;
+}
+
+.mc-compliance-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.mcb-pass {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.mcb-warn {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.mcb-fail {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.mcb-neutral {
+  background: #F1F5F9;
+  color: #475569;
 }
 
 .mc-val-row {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: 5px;
 }
 
 .mc-val {
   font-family: var(--font-mono);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 800;
   color: var(--text-bright);
 }
 
 .mc-unit {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--accent);
 }
 
+.mc-bench-row {
+  display: flex;
+  align-items: center;
+}
+
+.mc-bench-pill {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  padding: 1px 7px;
+  border-radius: 4px;
+}
+
 .mc-detail {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.live-metrics-hint {
-  padding: 7px 12px;
-  background: rgba(77, 202, 210, 0.08);
-  border: 1px dashed rgba(77, 202, 210, 0.35);
+.live-metrics-hint,
+.info-banner {
+  padding: 8px 12px;
+  background: #EFF6FF;
+  border: 1px dashed #93C5FD;
   border-radius: var(--radius);
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-secondary);
 }
 
-/* Curve Card & Controls */
-.curve-card, .detail-table-card {
+/* ==================== Panel Cards & Tier 2 Evidence Tabs ==================== */
+.panel-card {
   background: var(--bg-panel);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
 }
 
-.sec-hdr {
+.evidence-tabs-bar {
   padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.evidence-tabs-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.evidence-tab-list {
+  display: inline-flex;
+  gap: 4px;
+  background: #E2E8F0;
+  padding: 3px;
+  border-radius: var(--radius);
+}
+
+.evidence-tab {
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.14s ease;
+}
+
+.evidence-tab:hover {
+  color: var(--text-bright);
+}
+
+.evidence-tab.active {
+  background: #FFFFFF;
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.tab-mini-cnt {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: #E6F0FD;
+  color: var(--accent);
+}
+
+.evidence-pane {
+  display: flex;
+  flex-direction: column;
+}
+
+.swimlane-pane {
+  padding: 10px 12px;
+}
+
+.resource-pane {
+  padding: 10px 12px;
+  gap: 12px;
+}
+
+.sec-hdr {
+  padding: 9px 12px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -1687,16 +5078,17 @@ function handleExportCsv() {
 .hdr-left {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
-.evt-chk {
+.evt-chk,
+.raw-debug-toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
-  font-weight: 400;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
 }
@@ -1713,11 +5105,11 @@ function handleExportCsv() {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
   overflow: hidden;
-  background: var(--bg-tertiary);
+  background: var(--bg-panel);
 }
 
 .seg-btn {
-  padding: 3px 10px;
+  padding: 4px 10px;
   font-size: 11.5px;
   border: none;
   border-right: 1px solid var(--border);
@@ -1725,21 +5117,68 @@ function handleExportCsv() {
   color: var(--text-secondary);
   cursor: pointer;
 }
-.seg-btn:last-child { border-right: none; }
-.seg-btn:hover { color: var(--text-bright); background: var(--bg-hover); }
+
+.seg-btn:last-child {
+  border-right: none;
+}
+
+.seg-btn:hover {
+  color: var(--text-bright);
+  background: var(--bg-hover);
+}
+
 .seg-btn.active {
-  background: var(--bg-selected);
+  background: var(--accent);
   color: #FFFFFF;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .series-bar {
-  padding: 7px 12px;
-  border-bottom: 1px solid rgba(2, 54, 86, 0.7);
-  background: rgba(0, 26, 46, 0.45);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
-.series-toggles {
+.series-quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sq-label {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.sq-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.quick-filter-btn {
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: #FFFFFF;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.quick-filter-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.series-toggles,
+.res-legend-list {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -1748,74 +5187,1205 @@ function handleExportCsv() {
 .series-chk {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  padding: 2px 8px;
+  gap: 5px;
+  font-size: 11.5px;
+  padding: 3px 9px;
   border: 1px solid var(--border-light);
-  border-radius: 12px;
-  background: var(--bg-primary);
+  border-radius: 14px;
+  background: #FFFFFF;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
+.series-chk.checked {
+  color: var(--text-bright);
+  background: #F8FAFC;
+  font-weight: 500;
+}
+
 .series-chk.derived {
-  background: rgba(77, 202, 210, 0.14);
+  background: #EFF6FF;
+}
+
+.series-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.series-lbl-txt {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.unit-hint {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
+.cnt-txt {
+  font-size: 10.5px;
+  color: var(--text-dim);
 }
 
 .axis-pill {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-  padding: 0 4px;
+  padding: 0 5px;
   border-radius: 3px;
 }
+
 .axis-pill.ax-left {
-  color: #7CE8FF;
-  background: rgba(77, 202, 210, 0.16);
+  color: #1D4ED8;
+  background: #DBEAFE;
 }
+
 .axis-pill.ax-right {
-  color: #FFD166;
-  background: rgba(255, 193, 7, 0.16);
+  color: #B45309;
+  background: #FEF3C7;
 }
 
-.chart-box { padding: 8px 10px 6px; }
-.curve-svg { width: 100%; height: 252px; display: block; }
+.chart-box {
+  padding: 8px 10px 6px;
+  background: #FFFFFF;
+}
 
-.empty-chart, .empty-tip, .empty-main {
+.curve-svg {
+  width: 100%;
+  height: 256px;
+  display: block;
+}
+
+.resource-svg {
+  width: 100%;
+  height: 222px;
+  display: block;
+}
+
+.res-sub-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-bright);
+}
+
+.res-sub-hint {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.res-chart-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.res-chart-hdr {
+  padding: 8px 10px;
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-bright);
+}
+
+.scope-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+/* ==================== Tier 3: Stage-by-Stage Checklist ==================== */
+.stage-cards-stack {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.stage-check-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #FFFFFF;
+}
+
+.stage-check-card.all-passed {
+  border-left: 3px solid #16A34A;
+}
+
+.stage-check-card.has-failure {
+  border-color: #FCA5A5;
+  border-left: 4px solid #DC2626;
+}
+
+.stage-card-hdr {
+  width: 100%;
+  padding: 9px 12px;
+  background: #F8FAFC;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.stage-check-card.has-failure .stage-card-hdr {
+  background: #FEF2F2;
+}
+
+.stage-card-hdr:hover {
+  background: var(--bg-hover);
+}
+
+.stg-hdr-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stg-chevron {
+  font-size: 12px;
+  color: var(--text-secondary);
+  width: 12px;
+}
+
+.stg-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.stg-status-dot.dot-pass {
+  background: #16A34A;
+}
+
+.stg-status-dot.dot-fail {
+  background: #DC2626;
+}
+
+.stg-status-dot.dot-idle {
+  background: #94A3B8;
+}
+
+.stg-title {
+  font-size: 13px;
+  color: var(--text-bright);
+}
+
+.stg-summary-txt {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.stg-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.stg-pill.pill-pass {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.stg-pill.pill-fail {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.stg-pill.pill-idle {
+  background: #F1F5F9;
+  color: #64748B;
+}
+
+.stage-card-body {
+  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chk-sub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chk-group-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.chk-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chk-row {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chk-row.row-failed {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+}
+
+.chk-row-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.chk-state-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.chk-state-badge.st-ok {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.chk-state-badge.st-err {
+  background: #FEE2E2;
+  color: #B91C1C;
+}
+
+.chk-time {
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.chk-node-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #F1F5F9;
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.chk-expr-human {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+.chk-eval-human {
+  flex: 1;
+  min-width: 160px;
+}
+
+.chk-dur {
+  color: var(--text-dim);
+  margin-left: auto;
+}
+
+.chk-raw-box {
+  padding: 6px 8px;
+  background: #F8FAFC;
+  border: 1px dashed var(--border-light);
+  border-radius: 4px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.chk-empty-row {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-align: center;
+  padding: 8px;
+}
+
+/* ==================== Cross-Batch Comparison Mode ==================== */
+.cmp-header-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  padding: 12px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cmp-hdr-right {
+  display: flex;
+  gap: 8px;
+}
+
+.aux-btn {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: #FFFFFF;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.aux-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.aux-btn.primary-outline {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.aux-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cmp-slot-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.cmp-slot-card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-shadow: var(--shadow-sm);
+}
+
+.cmp-slot-card.slot-a {
+  border-top: 3px solid #2563EB;
+}
+
+.cmp-slot-card.slot-b {
+  border-top: 3px solid #7C3AED;
+}
+
+.slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.slot-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.slot-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.slot-empty {
+  font-size: 12px;
+  color: var(--text-dim);
+  padding: 10px 0;
+}
+
+.tbl-wrap {
+  overflow-x: auto;
+}
+
+.rep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.rep-table th {
+  background: var(--bg-grid-header);
+  color: var(--text-bright);
+  text-align: left;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.rep-table td {
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.rep-table tbody tr:nth-child(even) {
+  background: var(--bg-grid-row-alt);
+}
+
+.dim-col {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+.cmp-layer-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.bench-chip {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #F1F5F9;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.delta-better {
+  color: #15803D;
+  font-weight: 700;
+}
+
+.delta-worse {
+  color: #B91C1C;
+  font-weight: 700;
+}
+
+.delta-changed {
+  color: #B45309;
+  font-weight: 600;
+}
+
+.delta-neutral {
+  color: var(--text-secondary);
+}
+
+.empty-chart,
+.empty-tip,
+.empty-main {
   padding: 28px;
   text-align: center;
   color: var(--text-dim);
   font-size: 13px;
 }
-.empty-main { flex: 1; display: flex; align-items: center; justify-content: center; }
 
-.tbl-scroll { max-height: 240px; overflow: auto; }
-.rep-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.rep-table th {
-  position: sticky;
-  top: 0;
-  background: var(--bg-grid-header);
-  color: var(--text-bright);
-  text-align: left;
-  padding: 6px 10px;
+.empty-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.rep-table td {
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--border);
-}
+
 .empty-td {
   text-align: center;
   color: var(--text-dim);
-  padding: 14px !important;
+  padding: 16px !important;
 }
 
-.mono { font-family: var(--font-mono); font-size: 11.5px; }
+.mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
 .mode-tag {
   padding: 1px 6px;
   border-radius: 3px;
-  background: var(--bg-secondary);
+  background: #EFF6FF;
   color: var(--accent);
+  border: 1px solid #BFDBFE;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.ok-txt {
+  color: #15803D;
+  font-weight: 500;
+}
+
+.ok-sub-txt {
+  color: var(--text-secondary);
+}
+
+.err-txt {
+  color: #B91C1C;
+  font-weight: 600;
+}
+
+/* ==================== Step 4 UX Upgrades: Batch Search, Filter, Grouping & Remarks ==================== */
+.batch-search-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.batch-search-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 24px 0 8px;
+  font-size: 11.5px;
+  color: var(--text-primary);
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.batch-search-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+.batch-search-clear {
+  position: absolute;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: #E2E8F0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.batch-search-clear:hover {
+  background: #CBD5E1;
+  color: var(--text-bright);
+}
+
+.batch-subfilter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.verdict-filter-pills {
+  display: inline-flex;
+  gap: 3px;
+  flex: 1;
+}
+
+.vf-pill {
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.vf-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.vf-pill.active {
+  background: #E6F0FD;
+  border-color: #93C5FD;
+  color: var(--accent);
+}
+
+.group-toggle-btn {
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.group-toggle-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.group-toggle-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.case-group-hdr {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #F1F5F9;
+  color: var(--text-bright);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+}
+
+.case-group-hdr:hover {
+  background: #E2E8F0;
+}
+
+.cg-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cg-chevron {
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.cg-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-pass-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.group-pass-pill.gp-all {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #86EFAC;
+}
+
+.group-pass-pill.gp-partial {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.run-card.in-group {
+  margin-left: 8px;
+  border-left: 2px solid #93C5FD;
+}
+
+.rc-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 3px 0 4px;
+}
+
+.batch-note-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #3730A3;
+  background: #EEF2FF;
+  border: 1px solid #C7D2FE;
+  border-radius: 10px;
+  cursor: pointer;
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-note-pill:hover {
+  background: #E0E7FF;
+  border-color: #818CF8;
+}
+
+.hdr-note-pill {
+  max-width: 260px;
+  font-size: 11.5px;
+  padding: 2px 9px;
+}
+
+.add-note-mini-btn,
+.hdr-add-note-btn {
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: #F8FAFC;
+  border: 1px dashed var(--border-light);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.hdr-add-note-btn {
+  font-size: 11.5px;
+  padding: 2px 9px;
+  color: var(--accent);
+  border-color: #93C5FD;
+  background: #EFF6FF;
+}
+
+.add-note-mini-btn:hover,
+.hdr-add-note-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: #EFF6FF;
+}
+
+.rc-id-short {
+  font-size: 10px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+
+.note-inline-box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.note-inline-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--text-bright);
+  background: #FFFFFF;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  outline: none;
+}
+
+.note-inline-input.hdr-input {
+  height: 28px;
+  font-size: 12px;
+  max-width: 340px;
+}
+
+.note-act-btn {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.note-act-btn.save {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.note-act-btn.clear {
+  color: #B91C1C;
+  border-color: #FCA5A5;
+  background: #FEF2F2;
+}
+
+.hdr-note-editor {
+  padding: 8px 10px;
+  background: #F8FAFC;
+  border: 1px solid #BFDBFE;
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hdr-note-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hdr-note-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.preset-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.preset-chip {
+  padding: 1px 8px;
+  font-size: 11px;
+  color: #3730A3;
+  background: #EEF2FF;
+  border: 1px solid #C7D2FE;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.preset-chip:hover {
+  background: #E0E7FF;
+}
+
+.slot-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ==================== Tier 1 Configurable Reference Baseline Toolbar & Popover ==================== */
+.baseline-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 11px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.bl-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.bl-summary-title {
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.bl-summary-chip {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.bl-summary-chip.enabled {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.bl-summary-chip.disabled {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.bl-popover-anchor {
+  position: relative;
+}
+
+.baseline-cfg-btn {
+  height: 27px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.baseline-cfg-btn:hover,
+.baseline-cfg-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #EFF6FF;
+}
+
+.baseline-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 356px;
+  padding: 12px 14px;
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.bl-pop-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text-bright);
+}
+
+.bl-pop-close {
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  color: var(--text-dim);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.bl-pop-close:hover {
+  color: var(--text-bright);
+}
+
+.bl-pop-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  background: #F8FAFC;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+
+.bl-toggle-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-bright);
+  cursor: pointer;
+}
+
+.bl-fields-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.bl-fields-grid.muted {
+  opacity: 0.5;
+}
+
+.bl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.bl-field-wide {
+  grid-column: span 2;
+}
+
+.bl-field input {
+  height: 28px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-bright);
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.bl-field input:focus {
+  border-color: var(--accent);
+}
+
+.bl-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+/* ==================== Tier 2 Interactive Crosshair, Drag-Zoom & PNG Export ==================== */
+.chart-exp-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: #FFFFFF;
+  border: 1px solid #93C5FD;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.chart-exp-btn:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #FFFFFF;
+}
+
+.chart-exp-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.zoom-reset-btn {
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1D4ED8;
+  background: #DBEAFE;
+  border: 1px solid #60A5FA;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.zoom-reset-btn:hover {
+  background: #BFDBFE;
+}
+
+.curve-interact-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+}
+
+.svg-stage-wrap {
+  position: relative;
+  width: 100%;
+  user-select: none;
+}
+
+.svg-stage-wrap .curve-svg {
+  cursor: crosshair;
+}
+
+.curve-crosshair-card {
+  position: absolute;
+  z-index: 25;
+  min-width: 210px;
+  max-width: 310px;
+  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #CBD5E1;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ch-card-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #E2E8F0;
+  font-size: 11.5px;
+  color: var(--text-bright);
+}
+
+.ch-card-hdr span {
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.ch-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
 }
-.ok-txt { color: var(--color-online); }
-.err-txt { color: #FF7070; }
+
+.ch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.ch-name {
+  flex: 1;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ch-val {
+  color: var(--text-bright);
+  flex-shrink: 0;
+}
 </style>

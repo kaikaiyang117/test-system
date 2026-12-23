@@ -1,7 +1,7 @@
 import type { ResourceNodeType, CommandParamSpec } from '@/types/tree'
 
 export type PlatformType = 'RPI' | 'SIM' | 'VIS'
-export type WorkspaceTab = 'topology' | 'editor' | 'reports'
+export type WorkspaceTab = 'topology' | 'editor' | 'monitor' | 'reports'
 
 export interface HostMetrics {
   cpu_percent?: number
@@ -250,4 +250,14 @@ export interface ResourcePathSuggestion {
   dataType?: string
   paramDefs?: CommandParamSpec[]
   params?: Record<string, string>
+}
+
+export interface SwimlaneTimelineProps {
+  mode: 'plan' | 'runtime'
+  flowGraph?: FlowGraphSpec | null
+  stepLogs?: StepLogRecord[]
+  assertions?: AssertionResultRecord[]
+  activeRun?: ActiveRunState | null
+  runSummary?: TestRunSummary | null
+  durationMs?: number
 }

@@ -7,10 +7,11 @@
           v-for="ln in lineCount"
           :key="ln"
           class="gutter-row"
-          :class="gutterRowClass(ln)"
+          :class="[gutterRowClass(ln), { 'is-highlighted': activeHighlightLine === ln }]"
+          :data-line="ln"
           @mouseenter="onGutterEnter($event, ln)"
           @mouseleave="hoveredDiag = null"
-          @click="jumpToLine(ln)"
+          @click="onGutterClick(ln)"
         >
           <span
             v-if="diagMap.has(ln)"
@@ -30,6 +31,12 @@
           class="error-lines-layer"
           :style="{ transform: `translateY(${-scrollTop}px)` }"
         >
+          <div
+            v-if="activeHighlightLine > 0"
+            class="active-line-band"
+            :data-line="activeHighlightLine"
+            :style="{ top: `${PAD_TOP + (activeHighlightLine - 1) * LINE_HEIGHT}px` }"
+          ></div>
           <div
             v-for="[ln, dlist] in diagEntries"
             :key="'err-bg-' + ln"
@@ -92,7 +99,7 @@
               <div class="ac-path">{{ item.path }}</div>
               <div class="ac-meta">
                 <span class="ac-node">[{{ item.nodeName }}]</span>
-                <span>{{ item.detail }}</span>
+                <span>{{ sanitizeDisplayText(item.detail) }}</span>
               </div>
             </div>
           </div>
@@ -116,7 +123,7 @@
           第 {{ d.line }} 行<template v-if="d.column"> 第 {{ d.column }} 列</template>
           ({{ d.severity === 'error' ? '错误' : '告警' }}):
         </strong>
-        <span>{{ d.message }}</span>
+        <span>{{ sanitizeDisplayText(d.message) }}</span>
       </div>
     </div>
   </div>
@@ -125,6 +132,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, watch } from 'vue'
 import type { CompilerDiagnostic, ResourcePathSuggestion } from '@/types/platform'
+import { sanitizeDisplayText } from '@/utils/displayFormatters'
 
 const LINE_HEIGHT = 20
 const PAD_TOP = 10
@@ -136,17 +144,20 @@ const props = withDefaults(
     diagnostics?: CompilerDiagnostic[]
     suggestions?: ResourcePathSuggestion[]
     placeholder?: string
+    highlightedLine?: number
   }>(),
   {
     diagnostics: () => [],
     suggestions: () => [],
-    placeholder: '# 在此输入 TestFlowDSL 测试脚本，输入 /root/ 自动提示全局资源路径...'
+    placeholder: '# 在此输入测试业务脚本，输入 /root/ 自动提示全局资源路径...',
+    highlightedLine: 0
   }
 )
 
 const emit = defineEmits<{
   'update:modelValue': [val: string]
   blur: []
+  'cursor-line': [line: number]
 }>()
 
 const rootEl = ref<HTMLElement | null>(null)
@@ -184,6 +195,12 @@ const lineCount = computed(() => {
     if (props.modelValue.charCodeAt(i) === 10) cnt++
   }
   return cnt
+})
+
+const activeHighlightLine = computed(() => {
+  const ln = Number(props.highlightedLine || 0)
+  if (!Number.isFinite(ln) || ln < 1) return 0
+  return Math.min(lineCount.value, Math.floor(ln))
 })
 
 const diagMap = computed(() => {
@@ -252,7 +269,7 @@ function highlightStringInnerParams(strLiteral: string): string {
   return `<span class="tok-str">${out}</span>`
 }
 
-// Single-pass deterministic tokenizer for TestFlowDSL
+// Single-pass deterministic tokenizer for .tdsl script highlighting
 const MASTER_TOKEN_RE = new RegExp(
   [
     // 1. Block or single-line comments (#, //, --, /* ... */)
@@ -482,6 +499,7 @@ function applySuggestion(item: ResourcePathSuggestion) {
   const val = props.modelValue || ''
   const before = val.slice(0, acTokenStart.value)
   const after = val.slice(acTokenEnd.value)
+  // Insert raw /root/... path verbatim for backend compiler & E2E fidelity
   const nextVal = before + item.path + after
   const nextCursor = before.length + item.path.length
 
@@ -508,7 +526,25 @@ function onInput(ev: Event) {
   evaluateAutocomplete()
 }
 
+function computeCaretLine(): number {
+  const ta = textareaEl.value
+  if (!ta) return 1
+  const val = ta.value || ''
+  const pos = Math.max(0, Math.min(val.length, ta.selectionStart ?? 0))
+  let ln = 1
+  for (let i = 0; i < pos; i++) {
+    if (val.charCodeAt(i) === 10) ln++
+  }
+  return ln
+}
+
+function onGutterClick(ln: number) {
+  jumpToLine(ln)
+  emit('cursor-line', ln)
+}
+
 function onCursorActivity(ev: KeyboardEvent | MouseEvent) {
+  emit('cursor-line', computeCaretLine())
   if (ev instanceof KeyboardEvent) {
     if (['ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Escape'].includes(ev.key)) {
       return
@@ -605,9 +641,47 @@ function insertTextAtCursor(snippet: string) {
   })
 }
 
+function scrollToLine(line: number, focusEditor = false) {
+  const targetLine = Math.max(1, Math.min(lineCount.value, Math.floor(Number(line) || 1)))
+  const performScroll = () => {
+    const ta = textareaEl.value
+    if (!ta) return
+    const vpHeight = viewportEl.value?.clientHeight || ta.clientHeight || 280
+    const lineCenterY = PAD_TOP + (targetLine - 0.5) * LINE_HEIGHT
+    const targetScrollY = Math.max(0, Math.round(lineCenterY - vpHeight / 2))
+
+    if (typeof ta.scrollTo === 'function') {
+      ta.scrollTo({ top: targetScrollY, behavior: 'smooth' })
+    } else {
+      ta.scrollTop = targetScrollY
+    }
+    syncScroll()
+
+    if (focusEditor) {
+      const val = props.modelValue || ''
+      let curLine = 1
+      let lineStartIdx = 0
+      for (let i = 0; i < val.length && curLine < targetLine; i++) {
+        if (val.charCodeAt(i) === 10) {
+          curLine++
+          lineStartIdx = i + 1
+        }
+      }
+      ta.focus()
+      ta.setSelectionRange(lineStartIdx, lineStartIdx)
+    }
+  }
+
+  performScroll()
+  if (!viewportEl.value?.clientHeight) {
+    nextTick(performScroll)
+  }
+}
+
 defineExpose({
   focus,
   jumpToLine,
+  scrollToLine,
   insertTextAtCursor
 })
 </script>
@@ -618,14 +692,14 @@ defineExpose({
   flex: 1;
   min-height: 0;
   display: flex;
-  background: #001526;
+  background: #FAFBFC;
   overflow: hidden;
 }
 
 .line-gutter {
   width: 52px;
-  background: #00101E;
-  border-right: 1px solid #033554;
+  background: #F1F5F9;
+  border-right: 1px solid #E2E8F0;
   padding-top: 10px;
   padding-bottom: 10px;
   overflow: hidden;
@@ -647,20 +721,43 @@ defineExpose({
   gap: 5px;
   font-family: var(--font-mono);
   font-size: 11.5px;
-  color: #4A7899;
+  color: #64748B;
   cursor: pointer;
 }
 
+.gutter-row:hover {
+  color: #1E293B;
+}
+
 .gutter-row.has-error {
-  background: rgba(255, 68, 68, 0.18);
-  color: #FF8A8A;
+  background: #FEE2E2;
+  color: #DC2626;
   font-weight: 700;
 }
 
 .gutter-row.has-warning {
-  background: rgba(255, 174, 0, 0.14);
-  color: #FFD27D;
+  background: #FEF3C7;
+  color: #B45309;
   font-weight: 700;
+}
+
+.gutter-row.is-highlighted {
+  background: rgba(29, 111, 226, 0.14);
+  color: #1D6FE2;
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 #1D6FE2;
+}
+
+.gutter-row.is-highlighted.has-error {
+  background: #FEE2E2;
+  color: #DC2626;
+  box-shadow: inset 3px 0 0 #1D6FE2;
+}
+
+.gutter-row.is-highlighted.has-warning {
+  background: #FEF3C7;
+  color: #B45309;
+  box-shadow: inset 3px 0 0 #1D6FE2;
 }
 
 .diag-dot {
@@ -671,13 +768,13 @@ defineExpose({
 }
 
 .diag-dot.error {
-  background: #FF4D4F;
-  box-shadow: 0 0 6px rgba(255, 77, 79, 0.85);
+  background: #DC2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18);
 }
 
 .diag-dot.warning {
-  background: #FAAD14;
-  box-shadow: 0 0 5px rgba(250, 173, 20, 0.7);
+  background: #D97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.18);
 }
 
 .ln-num {
@@ -713,13 +810,24 @@ defineExpose({
   height: 20px;
 }
 
+.active-line-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 20px;
+  background: rgba(29, 111, 226, 0.11);
+  border-top: 1px solid rgba(29, 111, 226, 0.18);
+  border-bottom: 1px solid rgba(29, 111, 226, 0.18);
+  box-sizing: border-box;
+}
+
 .error-line-band.is-error {
-  background: rgba(255, 68, 68, 0.14);
-  border-bottom: 1px wavy rgba(255, 95, 95, 0.55);
+  background: rgba(220, 38, 38, 0.08);
+  border-bottom: 1px wavy rgba(220, 38, 38, 0.5);
 }
 
 .error-line-band.is-warning {
-  background: rgba(255, 174, 0, 0.1);
+  background: rgba(217, 119, 6, 0.08);
 }
 
 .highlight-pre,
@@ -741,7 +849,7 @@ defineExpose({
   left: 0;
   min-width: 100%;
   min-height: 100%;
-  color: #D8EEFF;
+  color: #1E293B;
   will-change: transform;
 }
 
@@ -752,7 +860,7 @@ defineExpose({
   height: 100%;
   background: transparent;
   color: transparent;
-  caret-color: #4DCAD2;
+  caret-color: #1D6FE2;
   border: none;
   outline: none;
   resize: none;
@@ -760,11 +868,11 @@ defineExpose({
 }
 
 .code-input::placeholder {
-  color: #467291;
+  color: #94A3B8;
 }
 
 .code-input::selection {
-  background: rgba(77, 202, 210, 0.28);
+  background: rgba(29, 111, 226, 0.16);
   color: transparent;
 }
 
@@ -779,63 +887,63 @@ defineExpose({
   font-variant-ligatures: none;
 }
 
-/* Syntax Highlighting Palette */
+/* VS Code Light High-Contrast Syntax Highlighting Palette */
 :deep(.tok-comment) {
-  color: #5C88A6;
+  color: #64748B;
   font-style: italic;
 }
 
 :deep(.tok-str) {
-  color: #F0C674;
+  color: #9A3412;
 }
 
 :deep(.tok-param) {
-  color: #D896FF;
+  color: #6D28D9;
   font-weight: 600;
 }
 
 :deep(.tok-path) {
-  color: #4DCAD2;
+  color: #0F766E;
 }
 
 :deep(.tok-kw-struct) {
-  color: #66B8FF;
+  color: #0550AE;
   font-weight: 700;
 }
 
 :deep(.tok-kw-fault) {
-  color: #FF9F43;
+  color: #C2410C;
   font-weight: 700;
 }
 
 :deep(.tok-kw-assert) {
-  color: #58D68D;
+  color: #15803D;
   font-weight: 700;
 }
 
 :deep(.tok-kw-action) {
-  color: #8BE9FD;
+  color: #0550AE;
   font-weight: 600;
 }
 
 :deep(.tok-lit) {
-  color: #FFA94D;
+  color: #6D28D9;
 }
 
 :deep(.tok-op) {
-  color: #FF79C6;
+  color: #334155;
   font-weight: 600;
 }
 
-/* Autocomplete Dropdown */
+/* Light Theme Autocomplete Dropdown */
 .ac-popup {
   position: absolute;
   width: 430px;
   max-width: calc(100% - 16px);
-  background: #001F38;
-  border: 1px solid #4DCAD2;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
   border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  box-shadow: var(--shadow-md);
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -843,66 +951,73 @@ defineExpose({
 }
 
 .ac-header {
-  padding: 5px 10px;
-  background: #002B4D;
-  border-bottom: 1px solid #044670;
+  padding: 6px 10px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
   display: flex;
   justify-content: space-between;
   align-items: center;
   font-size: 11px;
-  color: #8CC8EE;
+  font-weight: 600;
+  color: #475569;
 }
 
 .ac-key-hint {
-  color: #5D94B8;
+  color: #64748B;
   font-family: var(--font-mono);
   font-size: 10.5px;
+  font-weight: 400;
 }
 
 .ac-list {
-  max-height: 200px;
+  max-height: 205px;
   overflow-y: auto;
 }
 
 .ac-item {
-  padding: 5px 9px;
+  padding: 6px 10px;
   display: flex;
   align-items: flex-start;
-  gap: 7px;
-  border-bottom: 1px solid rgba(3, 74, 112, 0.45);
+  gap: 8px;
+  border-bottom: 1px solid #F1F5F9;
   cursor: pointer;
 }
 
 .ac-item.active {
-  background: #004375;
+  background: #EFF6FF;
 }
 
 .ac-badge {
   font-size: 10px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 3px;
   font-weight: 700;
   flex-shrink: 0;
   margin-top: 2px;
-  background: #00172A;
+  background: #F8FAFC;
+  color: #475569;
+  border: 1px solid #E2E8F0;
 }
 
 .ac-badge.Command {
-  color: #00DF75;
-  border: 1px solid rgba(0, 204, 102, 0.45);
+  background: #F0FDF4;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
 }
 
 .ac-badge.Attribute {
-  color: #FFB347;
-  border: 1px solid rgba(255, 165, 0, 0.45);
+  background: #FFFBEB;
+  color: #B45309;
+  border: 1px solid #FDE68A;
 }
 
 .ac-badge.DataTable,
 .ac-badge.AppendOnlyDataTable,
 .ac-badge.StatusDataTable,
 .ac-badge.TableQuery {
-  color: #4DCAD2;
-  border: 1px solid rgba(77, 202, 210, 0.45);
+  background: #EFF6FF;
+  color: #1D6FE2;
+  border: 1px solid #BFDBFE;
 }
 
 .ac-main {
@@ -913,7 +1028,7 @@ defineExpose({
 .ac-path {
   font-family: var(--font-mono);
   font-size: 11.5px;
-  color: #E8F6FF;
+  color: #0F172A;
   word-break: break-all;
 }
 
@@ -921,23 +1036,24 @@ defineExpose({
   display: flex;
   gap: 6px;
   font-size: 10.5px;
-  color: #74A9CC;
+  color: #64748B;
   margin-top: 1px;
 }
 
 .ac-node {
-  color: #4DCAD2;
+  color: #1D6FE2;
+  font-weight: 600;
 }
 
-/* Gutter Diagnostic Tooltip */
+/* Light Gutter Diagnostic Tooltip */
 .gutter-tooltip {
   position: absolute;
   max-width: 440px;
-  background: #001A30;
-  border: 1px solid #FF6B6B;
-  border-radius: 5px;
-  padding: 6px 10px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  padding: 7px 11px;
+  box-shadow: var(--shadow-md);
   z-index: 50;
   pointer-events: none;
   font-size: 11.5px;
@@ -952,12 +1068,16 @@ defineExpose({
 .gt-item + .gt-item {
   margin-top: 5px;
   padding-top: 5px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid #E2E8F0;
 }
-.gt-item.error strong { color: #FF7875; }
-.gt-item.warning strong { color: #FFC53D; }
+.gt-item.error strong {
+  color: #DC2626;
+}
+.gt-item.warning strong {
+  color: #D97706;
+}
 .gt-item span {
-  color: #E6F4FF;
+  color: #1E293B;
   font-family: var(--font-mono);
 }
 </style>

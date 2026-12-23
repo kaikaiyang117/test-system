@@ -1,167 +1,739 @@
 <template>
-  <div class="topology-view">
-    <div class="topo-canvas-card">
-      <div class="card-hdr">
-        <div>
-          <strong>星型主从控制拓扑图</strong>
-          <span class="sub-hint">中心控制节点通过 TCP 10087 管理全部受控节点，与被测业务网 (172.28.10.0/24) 隔离</span>
+  <div class="step1-workspace">
+    <!-- Top Environment Assembly & Quick Action Bar -->
+    <div class="assembly-topbar">
+      <div class="assembly-metrics">
+        <div class="readiness-pill" :class="{ ready: allNodesOnline }">
+          <span class="rp-dot"></span>
+          <span class="rp-label">受控节点在线</span>
+          <strong class="rp-val">{{ store.onlineNodeCount }} / {{ store.nodes.length || 8 }}</strong>
         </div>
-        <button class="refresh-btn" @click="store.refreshClusterStatus()">刷新状态</button>
+
+        <div class="readiness-pill" :class="{ ready: allBusinessContainersRunning }">
+          <span class="rp-label">业务容器运行</span>
+          <strong class="rp-val">{{ runningBusinessContainerCount }} / {{ totalBusinessNodeCount }}</strong>
+        </div>
+
+        <div class="readiness-pill" :class="{ ready: simNodeOnline }">
+          <span class="rp-label">仿真环境节点</span>
+          <strong class="rp-val">{{ simNodeStatusLabel }}</strong>
+        </div>
+
+        <div v-if="totalClusterFaults > 0" class="readiness-pill fault-warn">
+          <span class="rp-label">当前激活故障</span>
+          <strong class="rp-val">{{ totalClusterFaults }} 项</strong>
+        </div>
       </div>
 
-      <svg class="star-svg" viewBox="0 0 920 430">
-        <defs>
-          <radialGradient id="hubGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="rgba(77, 202, 210, 0.32)" />
-            <stop offset="100%" stop-color="rgba(77, 202, 210, 0)" />
-          </radialGradient>
-        </defs>
-
-        <!-- Orbit guide -->
-        <ellipse cx="460" cy="215" rx="310" ry="152" fill="none" stroke="#034066" stroke-dasharray="5,5" />
-
-        <!-- Star TCP 10087 management links -->
-        <g v-for="pos in positionedNodes" :key="'link-' + pos.node.name">
-          <line
-            x1="460"
-            y1="215"
-            :x2="pos.x"
-            :y2="pos.y"
-            :stroke="pos.node.online ? '#4DCAD2' : '#553333'"
-            :stroke-width="store.selectedNodeName === pos.node.name ? 2.4 : 1.4"
-            :stroke-dasharray="pos.node.online ? 'none' : '5,4'"
-            opacity="0.75"
-          />
-          <text
-            :x="(460 + pos.x) / 2"
-            :y="(215 + pos.y) / 2 - 4"
-            text-anchor="middle"
-            font-size="10"
-            fill="#6DA8C8"
-          >
-            TCP 10087
-          </text>
-        </g>
-
-        <!-- Center Control Hub -->
-        <circle cx="460" cy="215" r="78" fill="url(#hubGlow)" />
-        <g class="hub-group" @click="store.selectNode('ALL', false)">
-          <rect x="384" y="182" width="152" height="66" rx="6" fill="#00365C" stroke="#4DCAD2" stroke-width="2" />
-          <text x="460" y="206" text-anchor="middle" font-size="13.5" font-weight="700" fill="#FFFFFF">
-            中心控制节点
-          </text>
-          <text x="460" y="224" text-anchor="middle" font-size="10.5" fill="#A0D2FF">
-            HTTP 10088 · WS 10089
-          </text>
-          <text x="460" y="239" text-anchor="middle" font-size="10.5" fill="#4DCAD2">
-            管理端口 TCP 10087
-          </text>
-        </g>
-
-        <!-- 8 Controlled Nodes -->
-        <g
-          v-for="pos in positionedNodes"
-          :key="pos.node.name"
-          class="managed-node"
-          @click="store.selectNode(pos.node.name, true)"
+      <div class="assembly-actions">
+        <button
+          class="asm-btn"
+          :disabled="Boolean(assemblyBusy)"
+          @click="runAssemblyVariant('V1')"
+          title="将七节点协同集群重置为艇端融合实验基线"
         >
-          <rect
-            :x="pos.x - 82"
-            :y="pos.y - 31"
-            width="164"
-            height="62"
-            rx="5"
-            :fill="store.selectedNodeName === pos.node.name ? '#004A80' : '#002540'"
-            :stroke="nodeStrokeColor(pos.node)"
-            :stroke-width="store.selectedNodeName === pos.node.name ? 2.2 : 1.4"
-          />
-          <circle
-            :cx="pos.x - 66"
-            :cy="pos.y - 13"
-            r="5"
-            :fill="pos.node.online ? '#00CC66' : '#CC3333'"
-          />
-          <text :x="pos.x - 54" :y="pos.y - 9" font-size="12.5" font-weight="700" fill="#E6F4FF">
-            {{ pos.node.name }}
-          </text>
-          <text :x="pos.x + 72" :y="pos.y - 10" text-anchor="end" font-size="10" :fill="typeColor(pos.node.type)">
-            {{ typeBadge(pos.node.type) }}
-          </text>
-          <text :x="pos.x - 68" :y="pos.y + 8" font-size="10.5" fill="#8CC2E8">
-            业务网: {{ pos.node.ip }}
-          </text>
-          <text :x="pos.x - 68" :y="pos.y + 23" font-size="10" fill="#6DA8C8">
-            CPU {{ fmtPct(pos.node.host_metrics?.cpu_percent) }} · 内存 {{ fmtPct(pos.node.host_metrics?.mem_percent) }}
-          </text>
-        </g>
-      </svg>
+          <span v-if="assemblyBusy === 'V1'" class="btn-spinner"></span>
+          <span>{{ assemblyBusy === 'V1' ? '装配方案一执行中...' : '装配方案一 (艇端融合)' }}</span>
+        </button>
+
+        <button
+          class="asm-btn"
+          :disabled="Boolean(assemblyBusy)"
+          @click="runAssemblyVariant('V2')"
+          title="将七节点协同集群重置为岸基融合实验基线"
+        >
+          <span v-if="assemblyBusy === 'V2'" class="btn-spinner"></span>
+          <span>{{ assemblyBusy === 'V2' ? '装配方案二执行中...' : '装配方案二 (岸基融合)' }}</span>
+        </button>
+
+        <button
+          class="asm-btn warn-outline"
+          :disabled="Boolean(assemblyBusy)"
+          @click="clearAllOnlineNodeFaults"
+          title="并发向全部在线受控节点发送清除残留故障指令"
+        >
+          <span v-if="assemblyBusy === 'CLEAR'" class="btn-spinner"></span>
+          <span>{{ assemblyBusy === 'CLEAR' ? '清除故障中...' : '全节点清除残留故障' }}</span>
+        </button>
+
+        <span class="asm-sep" aria-hidden="true"></span>
+
+        <button
+          class="asm-btn"
+          @click="showRightTree = !showRightTree"
+          title="显示或收起右侧节点资源树面板"
+        >
+          {{ showRightTree ? '收起资源树' : '展开资源树' }}
+        </button>
+
+        <button
+          class="cta-next-btn"
+          @click="store.activeTab = 'editor'"
+          title="进入下一步：可视化流程图与测试脚本业务编排"
+        >
+          进入业务编排 →
+        </button>
+      </div>
     </div>
 
-    <!-- Bottom 8-Node Live Table -->
-    <div class="node-table-card">
-      <div class="card-hdr">
-        <strong>受控节点实时在线与容器状态一览</strong>
-        <span class="sub-hint">点击任意行可在右侧查看该节点内存资源树并转发手动命令</span>
+    <!-- Live Multi-Step Assembly / Fault-Clear Progress Bar -->
+    <div v-if="assemblyBusy" class="assembly-progress-strip">
+      <div class="ap-main">
+        <span class="btn-spinner"></span>
+        <template v-if="assemblyBusy === 'V1' || assemblyBusy === 'V2'">
+          <strong class="ap-title">
+            {{ assemblyBusy === 'V1' ? '装配方案一 (艇端融合)' : '装配方案二 (岸基融合)' }}
+          </strong>
+          <span class="ap-hint">
+            正在重置七节点容器状态与协同配置 · 已耗时 {{ assemblyElapsedSec.toFixed(1) }}s...
+          </span>
+          <span class="ap-phase-pill">{{ assemblyStageSubHint }}</span>
+        </template>
+        <template v-else-if="assemblyBusy === 'CLEAR'">
+          <strong class="ap-title">全节点故障恢复</strong>
+          <span class="ap-hint">
+            正在并发清除节点残留故障: {{ clearCompletedCount }} / {{ clearTotalCount }} 已完成
+          </span>
+        </template>
       </div>
-      <div class="table-wrap">
-        <table class="node-grid">
-          <thead>
-            <tr>
-              <th>受控节点名称</th>
-              <th>类别</th>
-              <th>节点职责</th>
-              <th>业务网地址</th>
-              <th>管理连接端点</th>
-              <th>业务容器状态</th>
-              <th>CPU / 内存</th>
-              <th>在线状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="n in store.nodes"
-              :key="n.name"
-              :class="{ selected: store.selectedNodeName === n.name }"
-              @click="store.selectNode(n.name, true)"
-            >
-              <td class="bold">{{ n.name }}</td>
-              <td><span class="role-tag" :class="n.type">{{ typeBadge(n.type) }}</span></td>
-              <td>{{ n.role }}</td>
-              <td class="mono">{{ n.ip }}</td>
-              <td class="mono">{{ n.remote_endpoint || '-' }}</td>
-              <td class="mono">{{ n.host_metrics?.crms_container_state || (n.type === 'SIM' ? 'IPC守护就绪' : '-') }}</td>
-              <td class="mono">{{ fmtPct(n.host_metrics?.cpu_percent) }} / {{ fmtPct(n.host_metrics?.mem_percent) }}</td>
-              <td>
-                <span class="online-pill" :class="{ on: n.online }">
-                  {{ n.online ? '在线' : '离线' }}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="ap-track">
+        <div
+          v-if="assemblyBusy === 'CLEAR'"
+          class="ap-fill"
+          :style="{ width: clearProgressPct + '%' }"
+        ></div>
+        <div v-else class="ap-fill indeterminate"></div>
+      </div>
+    </div>
+
+    <!-- Inline Assembly Feedback Banner -->
+    <div
+      v-if="assemblyFeedback"
+      class="assembly-feedback-bar"
+      :class="assemblyFeedback.ok ? 'is-ok' : 'is-err'"
+    >
+      <span class="fb-text">{{ assemblyFeedback.text }}</span>
+      <button class="fb-close" @click="assemblyFeedback = null" aria-label="关闭提示">×</button>
+    </div>
+
+    <!-- Main Left (Star Topology + Health Table) & Right Integrated Resource Tree Split -->
+    <div ref="step1BodyRef" class="step1-body">
+      <div ref="leftColRef" class="topology-main-col">
+        <!-- Star Topology SVG Card -->
+        <div class="topo-canvas-card" :style="{ flex: `0 0 calc(${topoTopRatio}% - 5px)` }">
+          <div class="card-hdr">
+            <div class="hdr-titles">
+              <strong>星型测试控制拓扑视图</strong>
+              <span class="sub-hint">
+                中心编排控制端统一汇聚 8 个受控节点状态并转发施测指令，管理通道与被测业务网 (172.28.10.0/24) 隔离
+              </span>
+            </div>
+            <div class="topo-hdr-actions">
+              <div class="topo-zoom-group" role="group" aria-label="星型拓扑视图缩放与平移复位">
+                <button
+                  type="button"
+                  class="tz-btn"
+                  :disabled="topoZoom <= TOPO_ZOOM_MIN + 0.001"
+                  title="缩小拓扑视图 (Ctrl + 滚轮)"
+                  @click="stepTopoZoom(-0.1)"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  class="tz-btn tz-pct"
+                  title="当前缩放比例，点击恢复 100%"
+                  @click="setTopoZoom(1)"
+                >
+                  {{ Math.round(topoZoom * 100) }}%
+                </button>
+                <button
+                  type="button"
+                  class="tz-btn"
+                  :disabled="topoZoom >= TOPO_ZOOM_MAX - 0.001"
+                  title="放大拓扑视图 (Ctrl + 滚轮)"
+                  @click="stepTopoZoom(0.1)"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  class="tz-btn tz-reset"
+                  title="复位拓扑画布缩放与平移位置"
+                  @click="resetTopoView"
+                >
+                  复位
+                </button>
+              </div>
+              <button class="refresh-btn" @click="refreshTopologyAndTree">刷新拓扑状态</button>
+            </div>
+          </div>
+
+          <svg
+            ref="starSvgRef"
+            class="star-svg"
+            :class="{ 'is-panning': isTopoPanning }"
+            viewBox="0 0 920 420"
+            @mousedown="onStarSvgMouseDown"
+            @wheel="onStarSvgWheel"
+          >
+            <defs>
+              <radialGradient id="hubGlowLight" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="rgba(29, 111, 226, 0.14)" />
+                <stop offset="100%" stop-color="rgba(29, 111, 226, 0)" />
+              </radialGradient>
+            </defs>
+
+            <g class="star-viewport-g" :transform="starViewportTransform">
+              <!-- Subtle Orbit Guide -->
+              <ellipse
+                cx="460"
+                cy="210"
+                rx="315"
+                ry="148"
+                fill="none"
+                stroke="#E2E8F0"
+                stroke-width="1.2"
+                stroke-dasharray="5,5"
+              />
+
+              <!-- Star Control Links (No port text clutter) -->
+              <g v-for="pos in positionedNodes" :key="'link-' + pos.node.name">
+                <line
+                  x1="460"
+                  y1="210"
+                  :x2="pos.x"
+                  :y2="pos.y"
+                  :stroke="linkStrokeColor(pos.node)"
+                  :stroke-width="store.selectedNodeName === pos.node.name ? 2.4 : 1.5"
+                  :stroke-dasharray="pos.node.online ? 'none' : '5,4'"
+                  :opacity="store.selectedNodeName === pos.node.name ? 0.95 : 0.72"
+                />
+              </g>
+
+              <!-- Center Orchestration Hub -->
+              <circle cx="460" cy="210" r="82" fill="url(#hubGlowLight)" />
+              <g class="hub-group" @click="handleSelectTopoNode('ALL', false)">
+                <rect
+                  x="376"
+                  y="179"
+                  width="168"
+                  height="62"
+                  rx="8"
+                  :fill="store.selectedNodeName === 'ALL' ? '#DBEAFE' : '#EFF6FF'"
+                  stroke="#1D6FE2"
+                  :stroke-width="store.selectedNodeName === 'ALL' ? 2.4 : 1.8"
+                />
+                <text x="460" y="205" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">
+                  中心编排控制端
+                </text>
+                <text x="460" y="225" text-anchor="middle" font-size="11" font-weight="500" fill="#1D6FE2">
+                  全局调度与状态汇聚
+                </text>
+              </g>
+
+              <!-- 8 Controlled Nodes -->
+              <g
+                v-for="pos in positionedNodes"
+                :key="pos.node.name"
+                class="managed-node"
+                @click="handleSelectTopoNode(pos.node.name, true)"
+              >
+                <rect
+                  :x="pos.x - 88"
+                  :y="pos.y - 33"
+                  width="176"
+                  height="66"
+                  rx="7"
+                  :fill="store.selectedNodeName === pos.node.name ? '#E6F0FD' : '#FFFFFF'"
+                  :stroke="nodeStrokeColor(pos.node, pos.faults)"
+                  :stroke-width="store.selectedNodeName === pos.node.name ? 2.2 : 1.3"
+                />
+
+                <!-- Online Indicator -->
+                <circle
+                  :cx="pos.x - 73"
+                  :cy="pos.y - 14"
+                  r="4.5"
+                  :fill="pos.node.online ? '#16A34A' : '#DC2626'"
+                />
+
+                <!-- Node Name -->
+                <text :x="pos.x - 62" :y="pos.y - 10" font-size="12.5" font-weight="700" fill="#0F172A">
+                  {{ pos.node.name }}
+                </text>
+
+                <!-- Role Badge Pill -->
+                <rect
+                  :x="pos.x + 32"
+                  :y="pos.y - 23"
+                  width="48"
+                  height="16"
+                  rx="4"
+                  :fill="typeBgColor(pos.node.type)"
+                />
+                <text
+                  :x="pos.x + 56"
+                  :y="pos.y - 11.5"
+                  text-anchor="middle"
+                  font-size="9.5"
+                  font-weight="600"
+                  :fill="typeTextColor(pos.node.type)"
+                >
+                  {{ typeBadge(pos.node.type) }}
+                </text>
+
+                <!-- Business Network IP -->
+                <text :x="pos.x - 76" :y="pos.y + 7" font-size="10.5" fill="#475569">
+                  业务网: {{ pos.node.ip }}
+                </text>
+
+                <!-- Container CPU% & Memory MB -->
+                <text :x="pos.x - 76" :y="pos.y + 23" font-size="10" fill="#64748B">
+                  CPU {{ fmtNodeCpu(pos.node) }} · 内存 {{ fmtNodeMem(pos.node) }}
+                </text>
+
+                <!-- Orange Active Fault Badge (only when active faults > 0) -->
+                <g v-if="pos.faults > 0">
+                  <rect
+                    :x="pos.x + 24"
+                    :y="pos.y - 42"
+                    width="64"
+                    height="17"
+                    rx="8.5"
+                    fill="#FFF7ED"
+                    stroke="#EA580C"
+                    stroke-width="1.2"
+                  />
+                  <text
+                    :x="pos.x + 56"
+                    :y="pos.y - 30"
+                    text-anchor="middle"
+                    font-size="9.5"
+                    font-weight="700"
+                    fill="#C2410C"
+                  >
+                    故障 ×{{ pos.faults }}
+                  </text>
+                </g>
+              </g>
+            </g>
+          </svg>
+        </div>
+
+        <PaneSplitter
+          direction="horizontal"
+          title="上下拖拽调节拓扑视图与节点健康状态表的高度比例（双击恢复默认）"
+          @drag-start="onTopoRowSplitStart"
+          @drag-move="onTopoRowSplitMove"
+          @reset="resetTopoTopRatio"
+        />
+
+        <!-- Bottom Controlled Node Health Table -->
+        <div class="node-table-card">
+          <div class="card-hdr">
+            <div class="hdr-titles">
+              <strong>受控节点健康度与业务服务状态表</strong>
+              <span class="sub-hint">点击拓扑卡片或表格行，可在右侧面板检视节点资源树并下发单步施测指令</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="node-grid">
+              <thead>
+                <tr>
+                  <th>节点名称</th>
+                  <th>角色类型</th>
+                  <th>节点职责</th>
+                  <th>业务网地址</th>
+                  <th>业务服务与容器状态</th>
+                  <th>CPU / 内存占用</th>
+                  <th>在线状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="n in store.nodes"
+                  :key="n.name"
+                  :class="{ selected: store.selectedNodeName === n.name }"
+                  @click="store.selectNode(n.name, true)"
+                >
+                  <td class="bold">
+                    <span>{{ n.name }}</span>
+                    <span v-if="activeFaultMap[n.name] > 0" class="row-fault-tag">
+                      激活故障 {{ activeFaultMap[n.name] }}
+                    </span>
+                  </td>
+                  <td><span class="role-tag" :class="n.type">{{ typeBadge(n.type) }}</span></td>
+                  <td>{{ sanitizeDisplayText(n.role) }}</td>
+                  <td class="mono">{{ n.ip }}</td>
+                  <td class="svc-cell">{{ formatServiceStatus(n) }}</td>
+                  <td class="mono">{{ fmtNodeCpu(n) }} / {{ fmtNodeMem(n) }}</td>
+                  <td>
+                    <span class="online-pill" :class="{ on: n.online }">
+                      {{ n.online ? '在线' : '离线' }}
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <PaneSplitter
+        v-show="showRightTree"
+        direction="vertical"
+        title="左右拖拽调节右侧节点资源树面板宽度（双击恢复默认）"
+        @drag-start="onTreeSplitStart"
+        @drag-move="onTreeSplitMove"
+        @reset="resetRightTreeWidth"
+      />
+
+      <!-- Right Integrated Node Resource Tree & Manual Operation Panel -->
+      <div
+        v-show="showRightTree"
+        class="right-tree-shell"
+        :style="{ width: rightTreeWidth + 'px' }"
+      >
+        <NodeResourceManualPanel />
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
+import { forwardManualCommand } from '@/services/centerApi'
+import { unwrapVariant } from '@/services/variant'
+import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import { requestConfirm, pushToast } from '@/utils/uxFeedback'
 import type { ManagedNodeStatus } from '@/types/platform'
+import type { TreeNode } from '@/types/tree'
+import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.vue'
+import PaneSplitter from '@/components/common/PaneSplitter.vue'
+import { usePersistedPaneSize } from '@/utils/resizableLayout'
 
 const store = useTestPlatformStore()
+
+const showRightTree = ref(true)
+const step1BodyRef = ref<HTMLElement | null>(null)
+const leftColRef = ref<HTMLElement | null>(null)
+const starSvgRef = ref<SVGSVGElement | null>(null)
+
+const TOPO_VIEWBOX_W = 920
+const TOPO_VIEWBOX_H = 420
+const TOPO_CENTER_X = 460
+const TOPO_CENTER_Y = 210
+const TOPO_ZOOM_MIN = 0.65
+const TOPO_ZOOM_MAX = 1.8
+const TOPO_PAN_THRESHOLD_PX = 4
+
+const topoPanX = ref(0)
+const topoPanY = ref(0)
+const topoZoom = ref(1.0)
+const isTopoPanning = ref(false)
+
+let topoPointerActive = false
+let topoPanMoved = false
+let suppressNextTopoClick = false
+let topoDragStartX = 0
+let topoDragStartY = 0
+let topoOriginPanX = 0
+let topoOriginPanY = 0
+let topoPxPerUnit = 1
+let topoSuppressTimer: ReturnType<typeof setTimeout> | null = null
+
+const starViewportTransform = computed(() => {
+  const z = topoZoom.value
+  const tx = Number((topoPanX.value + TOPO_CENTER_X * (1 - z)).toFixed(2))
+  const ty = Number((topoPanY.value + TOPO_CENTER_Y * (1 - z)).toFixed(2))
+  return `translate(${tx}, ${ty}) scale(${z})`
+})
+
+function clampTopoZoom(val: number): number {
+  const clamped = Math.min(TOPO_ZOOM_MAX, Math.max(TOPO_ZOOM_MIN, val))
+  return Math.round(clamped * 100) / 100
+}
+
+function measureStarSvgMetrics() {
+  const svgEl = starSvgRef.value
+  if (!svgEl) {
+    return { rect: null as DOMRect | null, pxPerUnit: 1, padX: 0, padY: 0 }
+  }
+  const rect = svgEl.getBoundingClientRect()
+  const pxPerUnit = Math.max(
+    0.05,
+    Math.min(rect.width / TOPO_VIEWBOX_W, rect.height / TOPO_VIEWBOX_H)
+  )
+  const padX = (rect.width - TOPO_VIEWBOX_W * pxPerUnit) / 2
+  const padY = (rect.height - TOPO_VIEWBOX_H * pxPerUnit) / 2
+  return { rect, pxPerUnit, padX, padY }
+}
+
+function applyTopoZoomAnchored(nextZoomRaw: number, clientX?: number, clientY?: number) {
+  const oldZoom = topoZoom.value
+  const nextZoom = clampTopoZoom(nextZoomRaw)
+  if (Math.abs(nextZoom - oldZoom) < 0.001) return
+
+  if (clientX !== undefined && clientY !== undefined) {
+    const { rect, pxPerUnit, padX, padY } = measureStarSvgMetrics()
+    if (rect) {
+      const vx = (clientX - rect.left - padX) / pxPerUnit
+      const vy = (clientY - rect.top - padY) / pxPerUnit
+      const wx = (vx - topoPanX.value - TOPO_CENTER_X * (1 - oldZoom)) / oldZoom
+      const wy = (vy - topoPanY.value - TOPO_CENTER_Y * (1 - oldZoom)) / oldZoom
+      topoPanX.value = vx - wx * nextZoom - TOPO_CENTER_X * (1 - nextZoom)
+      topoPanY.value = vy - wy * nextZoom - TOPO_CENTER_Y * (1 - nextZoom)
+    }
+  }
+
+  topoZoom.value = nextZoom
+}
+
+function stepTopoZoom(delta: number) {
+  applyTopoZoomAnchored(topoZoom.value + delta)
+}
+
+function setTopoZoom(target: number) {
+  applyTopoZoomAnchored(target)
+}
+
+function resetTopoView() {
+  topoPanX.value = 0
+  topoPanY.value = 0
+  topoZoom.value = 1.0
+}
+
+function onStarSvgWheel(ev: WheelEvent) {
+  if (!ev.ctrlKey && !ev.metaKey) return
+  ev.preventDefault()
+  const delta = ev.deltaY < 0 ? 0.1 : -0.1
+  applyTopoZoomAnchored(topoZoom.value + delta, ev.clientX, ev.clientY)
+}
+
+function detachTopoPanListeners() {
+  window.removeEventListener('mousemove', onTopoMouseMove)
+  window.removeEventListener('mouseup', onTopoMouseUp)
+}
+
+function onStarSvgMouseDown(ev: MouseEvent) {
+  if (ev.button !== 0 && ev.button !== 1) return
+  if (ev.button === 1) {
+    ev.preventDefault()
+  }
+
+  const { pxPerUnit } = measureStarSvgMetrics()
+  topoPointerActive = true
+  topoPanMoved = false
+  topoDragStartX = ev.clientX
+  topoDragStartY = ev.clientY
+  topoOriginPanX = topoPanX.value
+  topoOriginPanY = topoPanY.value
+  topoPxPerUnit = pxPerUnit
+
+  detachTopoPanListeners()
+  window.addEventListener('mousemove', onTopoMouseMove)
+  window.addEventListener('mouseup', onTopoMouseUp)
+}
+
+function onTopoMouseMove(ev: MouseEvent) {
+  if (!topoPointerActive) return
+  const dxPx = ev.clientX - topoDragStartX
+  const dyPx = ev.clientY - topoDragStartY
+
+  if (!topoPanMoved && Math.hypot(dxPx, dyPx) >= TOPO_PAN_THRESHOLD_PX) {
+    topoPanMoved = true
+    isTopoPanning.value = true
+  }
+  if (topoPanMoved) {
+    ev.preventDefault()
+    topoPanX.value = topoOriginPanX + dxPx / topoPxPerUnit
+    topoPanY.value = topoOriginPanY + dyPx / topoPxPerUnit
+  }
+}
+
+function onTopoMouseUp() {
+  detachTopoPanListeners()
+  const didPan = topoPanMoved
+  topoPointerActive = false
+  topoPanMoved = false
+  isTopoPanning.value = false
+
+  if (didPan) {
+    suppressNextTopoClick = true
+    if (topoSuppressTimer) clearTimeout(topoSuppressTimer)
+    topoSuppressTimer = setTimeout(() => {
+      suppressNextTopoClick = false
+      topoSuppressTimer = null
+    }, 80)
+  }
+}
+
+function handleSelectTopoNode(nodeName: string, expandTree: boolean) {
+  if (suppressNextTopoClick) {
+    suppressNextTopoClick = false
+    return
+  }
+  store.selectNode(nodeName, expandTree)
+}
+
+const {
+  size: rightTreeWidth,
+  setSize: setRightTreeWidth,
+  resetSize: resetRightTreeWidth
+} = usePersistedPaneSize('layout.step1.treeWidth', 368, 260, 780)
+
+const {
+  size: topoTopRatio,
+  setSize: setTopoTopRatio,
+  resetSize: resetTopoTopRatio
+} = usePersistedPaneSize('layout.step1.topoTopPct', 56, 24, 78)
+
+let treeSplitOrigin = 368
+function onTreeSplitStart() {
+  treeSplitOrigin = rightTreeWidth.value
+}
+function onTreeSplitMove(offsetPx: number) {
+  const bodyW = step1BodyRef.value?.clientWidth || 1440
+  setRightTreeWidth(treeSplitOrigin - offsetPx, Math.max(280, bodyW - 420))
+}
+
+let topoRowSplitOrigin = 56
+function onTopoRowSplitStart() {
+  topoRowSplitOrigin = topoTopRatio.value
+}
+function onTopoRowSplitMove(offsetPx: number) {
+  const colH = leftColRef.value?.clientHeight || 720
+  const deltaPct = (offsetPx / Math.max(240, colH)) * 100
+  setTopoTopRatio(topoRowSplitOrigin + deltaPct)
+}
+
+const assemblyBusy = ref<'' | 'V1' | 'V2' | 'CLEAR'>('')
+const assemblyFeedback = ref<{ ok: boolean; text: string } | null>(null)
+const assemblyElapsedSec = ref(0)
+const clearCompletedCount = ref(0)
+const clearTotalCount = ref(0)
+let assemblyTickTimer: ReturnType<typeof setInterval> | null = null
+
+function startAssemblyTimer() {
+  stopAssemblyTimer()
+  const startedAt = Date.now()
+  assemblyElapsedSec.value = 0
+  assemblyTickTimer = setInterval(() => {
+    assemblyElapsedSec.value = Math.max(0, (Date.now() - startedAt) / 1000)
+  }, 100)
+}
+
+function stopAssemblyTimer() {
+  if (assemblyTickTimer) {
+    clearInterval(assemblyTickTimer)
+    assemblyTickTimer = null
+  }
+}
+
+onUnmounted(() => {
+  stopAssemblyTimer()
+  detachTopoPanListeners()
+  if (topoSuppressTimer) {
+    clearTimeout(topoSuppressTimer)
+    topoSuppressTimer = null
+  }
+})
+
+const assemblyStageSubHint = computed(() => {
+  if (assemblyElapsedSec.value < 1.5) return '阶段 1/3 · 下发重置指令与停止旧态'
+  if (assemblyElapsedSec.value < 4.5) return '阶段 2/3 · 重置容器协同角色与桥接表'
+  return '阶段 3/3 · 校验业务服务在线与资源树同步'
+})
+
+const clearProgressPct = computed(() => {
+  if (clearTotalCount.value <= 0) return 0
+  return Math.min(100, Math.round((clearCompletedCount.value / clearTotalCount.value) * 100))
+})
+
+function lookupTreeAttr(root: TreeNode | null, targetPath: string): string | null {
+  if (!root) return null
+  const walk = (node: TreeNode, parentPath: string): string | null => {
+    const rawName = node.resourceName || node.name || ''
+    const curPath = node.path
+      ? node.path
+      : parentPath
+        ? `${parentPath}/${rawName}`
+        : `/${rawName}`
+    if (curPath === targetPath && node.resourceType === 'Attribute' && node.data !== undefined) {
+      return unwrapVariant(node.data)
+    }
+    if (Array.isArray(node.children)) {
+      for (const ch of node.children) {
+        const found = walk(ch, curPath === '/' ? '' : curPath)
+        if (found !== null) return found
+      }
+    }
+    return null
+  }
+  return walk(root, '')
+}
+
+function readGlobalOrCurrentAttr(path: string): string | null {
+  return lookupTreeAttr(store.globalTree, path) ?? lookupTreeAttr(store.currentTree, path)
+}
+
+const activeFaultMap = computed<Record<string, number>>(() => {
+  const map: Record<string, number> = {}
+  for (const n of store.nodes) {
+    const raw = readGlobalOrCurrentAttr(`/root/${n.name}/故障注入控制/当前激活故障数`)
+    const num = raw !== null ? Number(raw) : 0
+    map[n.name] = Number.isFinite(num) && num > 0 ? Math.round(num) : 0
+  }
+  return map
+})
+
+const totalClusterFaults = computed(() =>
+  Object.values(activeFaultMap.value).reduce((acc, v) => acc + v, 0)
+)
+
+const allNodesOnline = computed(
+  () => store.nodes.length > 0 && store.onlineNodeCount === store.nodes.length
+)
+
+const businessNodes = computed(() => store.nodes.filter((n) => n.type !== 'SIM'))
+const totalBusinessNodeCount = computed(() => businessNodes.value.length || 7)
+const runningBusinessContainerCount = computed(
+  () =>
+    businessNodes.value.filter((n) => n.host_metrics?.crms_container_state === 'running').length
+)
+const allBusinessContainersRunning = computed(
+  () =>
+    businessNodes.value.length > 0 &&
+    runningBusinessContainerCount.value === businessNodes.value.length
+)
+
+const simNode = computed(
+  () => store.nodes.find((n) => n.type === 'SIM' || n.name === '仿真环境节点') || null
+)
+const simNodeOnline = computed(() => Boolean(simNode.value?.online))
+
+const simNodeStatusLabel = computed(() => {
+  if (!simNode.value) return '未加载'
+  if (!simNode.value.online) return '离线'
+  const proc = readGlobalOrCurrentAttr('/root/仿真环境节点/仿真引擎控制/仿真进程状态')
+  if (proc === 'running') return '在线 · 引擎运行中'
+  return '在线 · 守护就绪'
+})
 
 const positionedNodes = computed(() => {
   const list = store.nodes
   const count = list.length || 1
   const cx = 460
-  const cy = 215
-  const rx = 315
-  const ry = 152
+  const cy = 210
+  const rx = 318
+  const ry = 148
   return list.map((node, idx) => {
     const angle = -Math.PI / 2 + (2 * Math.PI * idx) / count
     return {
       node,
+      faults: activeFaultMap.value[node.name] || 0,
       x: Math.round(cx + rx * Math.cos(angle)),
       y: Math.round(cy + ry * Math.sin(angle))
     }
@@ -174,96 +746,669 @@ function typeBadge(t: string): string {
   return '计算节点'
 }
 
-function typeColor(t: string): string {
-  if (t === 'VIS') return '#27AE60'
-  if (t === 'SIM') return '#FFA500'
-  return '#4DCAD2'
+function typeBgColor(t: string): string {
+  if (t === 'VIS') return '#DCFCE7'
+  if (t === 'SIM') return '#FEF3C7'
+  return '#EFF6FF'
 }
 
-function nodeStrokeColor(n: ManagedNodeStatus): string {
-  if (!n.online) return '#883333'
-  if (store.selectedNodeName === n.name) return '#4DCAD2'
-  return '#065A8C'
+function typeTextColor(t: string): string {
+  if (t === 'VIS') return '#15803D'
+  if (t === 'SIM') return '#B45309'
+  return '#1D6FE2'
 }
 
-function fmtPct(v?: number): string {
-  if (v === undefined || v === null) return '-'
-  return `${v.toFixed(1)}%`
+function linkStrokeColor(n: ManagedNodeStatus): string {
+  if (!n.online) return '#CBD5E1'
+  if (store.selectedNodeName === n.name) return '#1D6FE2'
+  return '#3B82F6'
+}
+
+function nodeStrokeColor(n: ManagedNodeStatus, faults: number): string {
+  if (!n.online) return '#EF4444'
+  if (store.selectedNodeName === n.name) return '#1D6FE2'
+  if (faults > 0) return '#F59E0B'
+  return '#CBD5E1'
+}
+
+function fmtNodeCpu(n: ManagedNodeStatus): string {
+  const hm = n.host_metrics
+  if (!hm) return '-'
+  const val =
+    n.type !== 'SIM' && hm.container_cpu_percent !== undefined
+      ? hm.container_cpu_percent
+      : hm.cpu_percent
+  if (val === undefined || val === null) return '-'
+  return `${val.toFixed(1)}%`
+}
+
+function fmtNodeMem(n: ManagedNodeStatus): string {
+  const hm = n.host_metrics
+  if (!hm) return '-'
+  if (
+    n.type !== 'SIM' &&
+    hm.container_mem_mb !== undefined &&
+    hm.crms_container_state !== 'not_applicable'
+  ) {
+    return `${hm.container_mem_mb.toFixed(1)} MB`
+  }
+  if (hm.mem_percent !== undefined && hm.mem_percent !== null) {
+    return `${hm.mem_percent.toFixed(1)}%`
+  }
+  return '-'
+}
+
+function formatServiceStatus(n: ManagedNodeStatus): string {
+  if (n.type === 'SIM') {
+    if (!n.online) return '节点离线'
+    const proc = readGlobalOrCurrentAttr(`/root/${n.name}/仿真引擎控制/仿真进程状态`)
+    return proc === 'running' ? '仿真引擎运行中' : '仿真守护就绪'
+  }
+  const rawState = n.host_metrics?.crms_container_state || ''
+  const svcOnline = readGlobalOrCurrentAttr(`/root/${n.name}/CRMS业务状态/业务服务在线`)
+  if (rawState === 'running') {
+    if (svcOnline === '1') return sanitizeDisplayText('业务容器运行中 · 协同服务在线')
+    return sanitizeDisplayText('业务容器运行中 (running)')
+  }
+  if (!rawState || rawState === 'not_applicable') return '-'
+  return sanitizeDisplayText(rawState)
+}
+
+async function refreshTopologyAndTree() {
+  await Promise.all([
+    store.refreshClusterStatus(),
+    store.loadResourceTree(true),
+    store.loadGlobalTree()
+  ])
+}
+
+async function runAssemblyVariant(variant: 'V1' | 'V2') {
+  const label = variant === 'V1' ? '装配方案一 (艇端融合)' : '装配方案二 (岸基融合)'
+  const schemeDesc =
+    variant === 'V1'
+      ? '将 1号无人艇配置为编队前线融合核心，其余无人平台与岸基指挥节点按艇端融合拓扑协同。'
+      : '将岸基指挥节点配置为中心集中融合核心，各无人艇与无人机前端采集上报。'
+  const activeRunWarning = store.activeRun.running
+    ? `\n⚠ 警告：当前存在正在执行的测试任务（${sanitizeDisplayText(store.activeRun.case_name || store.activeRun.run_id || '运行中任务')}），此时重置集群将中断或干扰当前测试结论！`
+    : ''
+
+  const confirmed = await requestConfirm({
+    title: `确认执行「${label}」集群重置？`,
+    message: `${schemeDesc}\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。`,
+    impactDetail: `受影响节点：7 个协同容器节点（岸基指挥节点、固定翼无人机、多旋翼无人机、1~3号无人艇、中继浮标节点）+ 仿真环境节点。${activeRunWarning}`,
+    tone: store.activeRun.running ? 'danger' : 'warn',
+    confirmText: variant === 'V1' ? '确认装配方案一' : '确认装配方案二'
+  })
+  if (!confirmed) return
+
+  assemblyBusy.value = variant
+  assemblyFeedback.value = null
+  startAssemblyTimer()
+  try {
+    const res = await forwardManualCommand(
+      store.centerHost,
+      '仿真环境节点',
+      '/root/仿真环境节点/仿真引擎控制/重置七节点实验环境',
+      { variant }
+    )
+    const ok = Boolean(res?.ok)
+    const dur = res?.duration_ms !== undefined ? ` (${Number(res.duration_ms).toFixed(0)} ms)` : ''
+    const detail = sanitizeDisplayText(res?.message || (ok ? '集群环境已重置就绪' : '执行未通过'))
+    assemblyFeedback.value = {
+      ok,
+      text: `${ok ? '✓' : '✗'} ${label}: ${detail}${dur}`
+    }
+    await refreshTopologyAndTree()
+    pushToast({
+      title: ok ? `${label} 装配完成` : `${label} 执行未通过`,
+      detail: `${detail}${dur}`,
+      tone: ok ? 'success' : 'error'
+    })
+  } catch (err: any) {
+    const errMsg = sanitizeDisplayText(err?.message || String(err))
+    assemblyFeedback.value = {
+      ok: false,
+      text: `✗ ${label} 请求失败: ${errMsg}`
+    }
+    pushToast({
+      title: `${label} 请求失败`,
+      detail: errMsg,
+      tone: 'error'
+    })
+  } finally {
+    stopAssemblyTimer()
+    assemblyBusy.value = ''
+  }
+}
+
+async function clearAllOnlineNodeFaults() {
+  const onlineList = store.nodes.filter((n) => n.online)
+  if (onlineList.length === 0) {
+    assemblyFeedback.value = {
+      ok: false,
+      text: '✗ 当前无在线受控节点，无法下发故障清除指令'
+    }
+    pushToast({
+      title: '无法清除残留故障',
+      detail: '当前无在线受控节点，请先确认测试集群在线状态',
+      tone: 'error'
+    })
+    return
+  }
+
+  const activeRunWarning = store.activeRun.running
+    ? `\n⚠ 警告：当前正在执行测试任务（${sanitizeDisplayText(store.activeRun.case_name || store.activeRun.run_id || '运行中任务')}），立即清除故障可能解除当前用例正在考察的故障注入场景！`
+    : ''
+
+  const confirmed = await requestConfirm({
+    title: '确认在全部在线节点清除残留故障？',
+    message: '中心控制端将向所有在线受控节点并发下发故障恢复指令，立即移除网卡延迟、丢包、断连等已注入故障规则。',
+    impactDetail: `受影响节点：当前在线的 ${onlineList.length} 个受控节点（覆盖 7 协同容器节点与仿真环境节点，当前检测到激活故障 ${totalClusterFaults.value} 项）。${activeRunWarning}`,
+    tone: store.activeRun.running ? 'danger' : 'warn',
+    confirmText: '确认清除全部故障'
+  })
+  if (!confirmed) return
+
+  assemblyBusy.value = 'CLEAR'
+  assemblyFeedback.value = null
+  clearCompletedCount.value = 0
+  clearTotalCount.value = onlineList.length
+  try {
+    const results = await Promise.allSettled(
+      onlineList.map((n) =>
+        forwardManualCommand(
+          store.centerHost,
+          n.name,
+          `/root/${n.name}/故障注入控制/清除全部故障`,
+          {}
+        ).finally(() => {
+          clearCompletedCount.value = Math.min(
+            clearTotalCount.value,
+            clearCompletedCount.value + 1
+          )
+        })
+      )
+    )
+    let okCount = 0
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value?.ok !== false) {
+        okCount += 1
+      }
+    }
+    const allOk = okCount === onlineList.length
+    const summaryText = allOk
+      ? `已在全部 ${okCount} 个在线受控节点清除残留故障`
+      : `已完成 ${okCount}/${onlineList.length} 个在线节点故障清除，请核查其余节点状态`
+    assemblyFeedback.value = {
+      ok: allOk,
+      text: `${allOk ? '✓ ' : ''}${summaryText}`
+    }
+    await refreshTopologyAndTree()
+    pushToast({
+      title: allOk ? '全节点故障清除完成' : '部分节点故障清除未完成',
+      detail: summaryText,
+      tone: allOk ? 'success' : 'warn'
+    })
+  } catch (err: any) {
+    const errMsg = sanitizeDisplayText(err?.message || String(err))
+    assemblyFeedback.value = {
+      ok: false,
+      text: `✗ 清除残留故障异常: ${errMsg}`
+    }
+    pushToast({
+      title: '清除残留故障异常',
+      detail: errMsg,
+      tone: 'error'
+    })
+  } finally {
+    assemblyBusy.value = ''
+  }
 }
 </script>
 
 <style scoped>
-.topology-view {
+.step1-workspace {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-primary);
+}
+
+.assembly-topbar {
+  background: #FFFFFF;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.assembly-metrics {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.readiness-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #F8FAFC;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.readiness-pill.ready {
+  background: #F0FDF4;
+  border-color: #BBF7D0;
+}
+
+.readiness-pill.fault-warn {
+  background: #FFF7ED;
+  border-color: #FDBA74;
+  color: #C2410C;
+}
+
+.rp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #D97706;
+}
+
+.readiness-pill.ready .rp-dot {
+  background: #16A34A;
+}
+
+.rp-label {
+  color: var(--text-secondary);
+}
+
+.readiness-pill.fault-warn .rp-label {
+  color: #C2410C;
+}
+
+.rp-val {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.readiness-pill.ready .rp-val {
+  color: #15803D;
+}
+
+.readiness-pill.fault-warn .rp-val {
+  color: #C2410C;
+}
+
+.assembly-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.asm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-light);
+  background: #FFFFFF;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.asm-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #EFF6FF;
+}
+
+.asm-btn.warn-outline {
+  border-color: #FDBA74;
+  color: #C2410C;
+  background: #FFF7ED;
+}
+
+.asm-btn.warn-outline:hover:not(:disabled) {
+  border-color: #EA580C;
+  background: #FFEDD5;
+}
+
+.asm-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #CBD5E1;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.asm-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+}
+
+.cta-next-btn {
+  height: 31px;
+  padding: 0 14px;
+  border-radius: var(--radius);
+  border: 1px solid #1D6FE2;
+  background: #1D6FE2;
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(29, 111, 226, 0.22);
+  transition: background 0.15s ease;
+  white-space: nowrap;
+}
+
+.cta-next-btn:hover {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+}
+
+.assembly-progress-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 7px 14px;
+  background: #EFF6FF;
+  border-bottom: 1px solid #BFDBFE;
+  font-size: 12px;
+  color: #1E3A8A;
+  flex-shrink: 0;
+}
+
+.ap-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.ap-title {
+  font-weight: 700;
+  color: #1D4ED8;
+}
+
+.ap-hint {
+  color: #1E40AF;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.ap-phase-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #DBEAFE;
+  border: 1px solid #93C5FD;
+  color: #1D4ED8;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ap-track {
+  width: 150px;
+  height: 6px;
+  background: #DBEAFE;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.ap-fill {
+  height: 100%;
+  background: #1D6FE2;
+  border-radius: 999px;
+  transition: width 0.18s ease;
+}
+
+.ap-fill.indeterminate {
+  width: 45%;
+  animation: apSlide 1.2s ease-in-out infinite;
+}
+
+@keyframes apSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(230%);
+  }
+}
+
+.assembly-feedback-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.assembly-feedback-bar.is-ok {
+  background: #F0FDF4;
+  color: #15803D;
+  border-bottom-color: #BBF7D0;
+}
+
+.assembly-feedback-bar.is-err {
+  background: #FEF2F2;
+  color: #B91C1C;
+  border-bottom-color: #FECACA;
+}
+
+.fb-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.step1-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.topology-main-col {
+  flex: 1;
+  min-width: 340px;
   display: flex;
   flex-direction: column;
   padding: 10px;
-  gap: 10px;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.right-tree-shell {
+  height: 100%;
+  flex-shrink: 0;
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
 .topo-canvas-card {
-  flex: 1.15;
-  min-height: 280px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
+  min-height: 160px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
 .node-table-card {
-  flex: 0.85;
-  min-height: 190px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius);
+  flex: 1 1 0;
+  min-height: 140px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
 .card-hdr {
-  padding: 8px 12px;
-  background: var(--bg-secondary);
+  padding: 8px 14px;
+  background: #F8FAFC;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   font-size: 13px;
   color: var(--text-bright);
+  flex-shrink: 0;
+}
+
+.hdr-titles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .sub-hint {
-  margin-left: 10px;
   font-size: 11.5px;
   color: var(--text-dim);
   font-weight: 400;
 }
 
-.refresh-btn {
-  padding: 3px 10px;
+.topo-hdr-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.topo-zoom-group {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid var(--border-light);
-  background: var(--bg-primary);
+  border-radius: var(--radius-sm);
+  background: #FFFFFF;
+  overflow: hidden;
+}
+
+.tz-btn {
+  padding: 3px 8px;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: #FFFFFF;
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.tz-btn:last-child {
+  border-right: none;
+}
+
+.tz-btn.tz-pct {
+  min-width: 46px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.tz-btn:hover:not(:disabled) {
+  background: #EFF6FF;
+  color: var(--accent);
+}
+
+.tz-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.refresh-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border-light);
+  background: #FFFFFF;
   color: var(--text-primary);
   border-radius: var(--radius-sm);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
 }
-.refresh-btn:hover { border-color: var(--accent); }
+
+.refresh-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #EFF6FF;
+}
 
 .star-svg {
   width: 100%;
   height: 100%;
   user-select: none;
+  background: #FFFFFF;
+  cursor: grab;
 }
 
-.managed-node, .hub-group {
+.star-svg.is-panning,
+.star-svg.is-panning .managed-node,
+.star-svg.is-panning .hub-group {
+  cursor: grabbing !important;
+}
+
+.managed-node,
+.hub-group {
   cursor: pointer;
 }
-.managed-node:hover rect {
-  stroke: #4DCAD2;
+
+.managed-node:hover rect:first-of-type {
+  stroke: #1D6FE2;
 }
 
 .table-wrap {
@@ -281,43 +1426,94 @@ function fmtPct(v?: number): string {
   position: sticky;
   top: 0;
   background: var(--bg-grid-header);
-  color: var(--text-bright);
+  color: var(--text-secondary);
+  font-weight: 600;
   text-align: left;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border-light);
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  z-index: 1;
 }
 
 .node-grid td {
-  padding: 6px 10px;
+  padding: 6.5px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--text-primary);
   cursor: pointer;
 }
 
-.node-grid tr:hover td { background: var(--bg-hover); }
-.node-grid tr.selected td { background: var(--bg-selected); }
+.node-grid tbody tr:nth-child(even) td {
+  background: var(--bg-grid-row-alt);
+}
 
-.bold { font-weight: 600; color: var(--text-bright); }
-.mono { font-family: var(--font-mono); font-size: 11.5px; }
+.node-grid tbody tr:hover td {
+  background: var(--bg-hover);
+}
+
+.node-grid tbody tr.selected td {
+  background: var(--bg-selected);
+}
+
+.bold {
+  font-weight: 600;
+  color: var(--text-bright);
+}
+
+.row-fault-tag {
+  margin-left: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #FFF7ED;
+  color: #C2410C;
+  border: 1px solid #FDBA74;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.svc-cell {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 
 .role-tag {
-  padding: 1px 6px;
-  border-radius: 3px;
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 4px;
   font-size: 11px;
+  font-weight: 600;
 }
-.role-tag.VIS { background: rgba(39, 174, 96, 0.2); color: #58D68D; }
-.role-tag.SIM { background: rgba(230, 126, 34, 0.2); color: #F5B041; }
-.role-tag.RPI { background: rgba(74, 144, 217, 0.2); color: #85C1E9; }
+
+.role-tag.VIS {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+.role-tag.SIM {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.role-tag.RPI {
+  background: #EFF6FF;
+  color: #1D6FE2;
+}
 
 .online-pill {
-  padding: 1px 8px;
-  border-radius: 10px;
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
   font-size: 11px;
-  background: rgba(204, 51, 51, 0.2);
-  color: #FF7070;
+  font-weight: 600;
+  background: #FEE2E2;
+  color: #B91C1C;
 }
+
 .online-pill.on {
-  background: rgba(0, 204, 102, 0.2);
-  color: var(--color-online);
+  background: #DCFCE7;
+  color: #15803D;
 }
 </style>

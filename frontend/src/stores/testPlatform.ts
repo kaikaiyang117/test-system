@@ -221,8 +221,8 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const centerOnline = ref(false)
   const wsConnected = ref(false)
   const activeTab = ref<WorkspaceTab>('topology')
-  const showRightTree = ref(true)
-  const statusBanner = ref('正在连接中心控制节点...')
+  const showRightTree = ref(false)
+  const statusBanner = ref('正在连接中心编排控制端...')
 
   // 8 Managed Nodes & Resource Tree
   const nodes = ref<ManagedNodeStatus[]>([])
@@ -237,6 +237,8 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const testcaseList = ref<{ id: string; filename: string }[]>([])
   const currentTestcaseId = ref<string>('tc01_cluster_baseline_health')
   const dslText = ref<string>('')
+  const savedDslSnapshot = ref<string>('')
+  const editorDirty = computed(() => dslText.value !== savedDslSnapshot.value)
   const flowGraph = ref<FlowGraphSpec>({
     case_name: '未命名测试用例',
     parameters: [],
@@ -410,10 +412,10 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
               : (incoming.branch_decisions || {})
         }
       }
-      statusBanner.value = `中心控制节点在线 (HTTP 10088) · 受控节点在线 ${onlineNodeCount.value}/${nodes.value.length}`
+      statusBanner.value = `中心编排控制端在线 · 受控节点在线 ${onlineNodeCount.value}/${nodes.value.length}`
     } catch (err: any) {
       centerOnline.value = false
-      statusBanner.value = `无法连接中心控制节点 (${centerHost.value}:10088): ${err.message}`
+      statusBanner.value = `无法连接中心编排控制端 (${centerHost.value}): ${err.message}`
     }
   }
 
@@ -483,10 +485,15 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  function markDslSaved() {
+    savedDslSnapshot.value = dslText.value
+  }
+
   async function loadTestcase(id: string) {
     currentTestcaseId.value = id
     const res = await api.fetchTestcaseDetail(centerHost.value, id)
     dslText.value = res.dsl_text || ''
+    savedDslSnapshot.value = dslText.value
     if (res.compile) {
       diagnostics.value = res.compile.diagnostics || []
       flowGraph.value = normalizeFlowGraph(res.compile.flow_graph, id)
@@ -532,6 +539,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       }
     }
     await loadTestcaseList()
+    savedDslSnapshot.value = dslText.value
     statusBanner.value = `已保存测试脚本与流程图: ${targetId}.tdsl`
     return res
   }
@@ -602,7 +610,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
 
   async function loadRunHistory() {
     try {
-      runHistory.value = await api.fetchRunList(centerHost.value, 60)
+      runHistory.value = await api.fetchRunList(centerHost.value, 200)
       if (runHistory.value.length > 0 && !selectedReportRunId.value && !activeRun.value.running) {
         await selectReportRun(runHistory.value[0].run_id)
       }
@@ -951,6 +959,8 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     testcaseList,
     currentTestcaseId,
     dslText,
+    savedDslSnapshot,
+    editorDirty,
     flowGraph,
     diagnostics,
     breakpoints,
@@ -976,6 +986,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     loadResourceTree,
     selectNode,
     selectResourceItem,
+    markDslSaved,
     loadTestcase,
     syncDslToFlow,
     syncFlowToDsl,

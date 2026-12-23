@@ -2,7 +2,7 @@
   <div class="modal-mask" v-if="visible" @click.self="$emit('close')">
     <div class="watcher-modal">
       <div class="modal-hdr">
-        <h3>{{ mode === 'edit' ? `编辑后台事件触发器 [${targetWatcher?.watcher_id}]` : '新增后台事件触发器 (EventWatcher)' }}</h3>
+        <h3>{{ mode === 'edit' ? `编辑后台事件触发器 [${targetWatcher?.watcher_id}]` : '新增后台事件触发器' }}</h3>
         <button class="close-x" @click="$emit('close')" title="关闭">✕</button>
       </div>
 
@@ -13,11 +13,11 @@
 
           <div class="form-grid-2">
             <div class="form-row">
-              <label>触发器唯一标识 (watcher_id)</label>
+              <label>触发器唯一标识</label>
               <input v-model.trim="form.watcherId" placeholder="例如 W1, W_FUSION, W_FAULT" />
             </div>
             <div class="form-row">
-              <label>所属测试阶段 (stage)</label>
+              <label>所属测试阶段</label>
               <select v-model="form.stage">
                 <option value="环境准备">环境准备</option>
                 <option value="测试执行">测试执行</option>
@@ -34,7 +34,7 @@
               </select>
             </div>
             <div class="form-row">
-              <label>触发延迟 (delay_ms, 0 为立即触发)</label>
+              <label>触发延迟 (ms，0 为立即触发)</label>
               <input type="number" min="0" step="50" v-model.number="form.delayMs" placeholder="200" />
             </div>
           </div>
@@ -42,21 +42,21 @@
           <!-- Condition Expression with /root/ Resource Path Autocomplete -->
           <div class="form-row path-field-wrap">
             <div class="lbl-bar">
-              <label>触发条件表达式 (condition_text，输入 /root/ 搜索全局观测路径)</label>
+              <label>触发条件表达式 (输入 /root/ 搜索全局观测路径)</label>
               <button
                 v-if="selectedTreePath"
                 type="button"
                 class="link-btn"
                 @click="insertConditionPath(selectedTreePath)"
               >
-                填入右侧资源树选中路径
+                填入资源树选中路径
               </button>
             </div>
             <div class="path-combo">
               <input
                 ref="condInputEl"
                 v-model="form.conditionText"
-                placeholder="/root/1号无人艇/CRMS业务状态/融合航迹已建立 == 1"
+                placeholder="/root/1号无人艇/... == 1"
                 @focus="showCondDropdown = true"
                 @input="showCondDropdown = true"
                 @blur="hideCondDropdownSoon"
@@ -70,7 +70,7 @@
                 >
                   <span class="pd-tag" :class="item.resourceType">{{ badgeLabel(item.resourceType) }}</span>
                   <span class="pd-path">{{ item.path }}</span>
-                  <span class="pd-desc">{{ item.detail }}</span>
+                  <span class="pd-desc">{{ sanitizeDisplayText(item.detail) }}</span>
                 </div>
               </div>
             </div>
@@ -91,7 +91,7 @@
 
           <div class="form-grid-2">
             <div class="form-row">
-              <label>响应动作目标节点 (node_name)</label>
+              <label>响应动作目标节点</label>
               <select v-model="form.actionNodeName" @change="onActionNodeOrKindChange">
                 <option v-for="n in mergedNodeOptions" :key="'act-' + n" :value="n">{{ n }}</option>
               </select>
@@ -111,7 +111,7 @@
           <div class="form-row path-field-wrap" v-if="form.actionKind !== 'wait'">
             <div class="lbl-bar">
               <label>
-                {{ form.actionKind === 'assert' ? '断言观测资源路径 (path)' : '动作命令资源路径 (path)' }}
+                {{ form.actionKind === 'assert' ? '断言观测资源路径' : '动作命令资源路径' }}
               </label>
               <button
                 v-if="selectedTreePath"
@@ -119,7 +119,7 @@
                 class="link-btn"
                 @click="applyActionPath(selectedTreePath)"
               >
-                填入右侧资源树选中路径
+                填入资源树选中路径
               </button>
             </div>
             <div class="path-combo">
@@ -139,7 +139,7 @@
                 >
                   <span class="pd-tag" :class="item.resourceType">{{ badgeLabel(item.resourceType) }}</span>
                   <span class="pd-path">{{ item.path }}</span>
-                  <span class="pd-desc">{{ item.detail }}</span>
+                  <span class="pd-desc">{{ sanitizeDisplayText(item.detail) }}</span>
                 </div>
               </div>
             </div>
@@ -149,7 +149,7 @@
           <div class="form-row" v-if="form.actionKind === 'call' || form.actionKind === 'fault'">
             <div class="lbl-bar">
               <label>
-                动作参数 JSON (args)
+                动作参数 JSON
                 <em v-if="form.actionKind === 'fault'" class="safe-tip">(故障 duration_ms 须处于 500 ~ 300000ms)</em>
               </label>
               <button
@@ -183,7 +183,7 @@
                     <option value="<=">&lt;=</option>
                     <option value=">">&gt;</option>
                     <option value="<">&lt;</option>
-                    <option value="contains">contains</option>
+                    <option value="contains">包含</option>
                     <option value="abs_diff_le">误差&lt;=</option>
                   </select>
                   <input v-model="form.assertExpected" placeholder='1, true 或 "running"' />
@@ -232,7 +232,7 @@
 
           <!-- Wait Action Parameters -->
           <div class="form-row" v-if="form.actionKind === 'wait'">
-            <label>等待时长 (duration_ms)</label>
+            <label>等待时长 (ms)</label>
             <input type="number" min="10" step="100" v-model.number="form.waitMs" />
           </div>
         </div>
@@ -260,6 +260,7 @@ import type {
   EventWatcherActionSpec,
   ResourcePathSuggestion
 } from '@/types/platform'
+import { sanitizeDisplayText } from '@/utils/displayFormatters'
 
 type WatcherActionKind = 'call' | 'fault' | 'assert' | 'wait'
 
@@ -634,7 +635,6 @@ function insertConditionPath(p: string) {
   } else if (/(&&|\|\|)\s*\/?r?o?o?t?[^\s=!<>]*$/.test(cur)) {
     form.value.conditionText = cur.replace(/(&&|\|\|)\s*\/?r?o?o?t?[^\s=!<>]*$/, `$1 ${p} == 1`)
   } else {
-    // Replace the primary left-hand path while preserving operator & right-hand value if present
     const replaced = cur.replace(
       /^\/root\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?/,
       p
@@ -782,13 +782,13 @@ function handleConfirm() {
 
   const condText = f.conditionText.trim()
   if (!condText) {
-    validationError.value = '触发条件表达式 (condition_text) 不能为空'
+    validationError.value = '触发条件表达式不能为空'
     return
   }
   const parsedCond = parseConditionTextToTree(condText)
   if (!parsedCond) {
     validationError.value =
-      '触发条件表达式语法无效，示例: /root/1号无人艇/CRMS业务状态/融合航迹已建立 == 1'
+      '触发条件表达式语法无效，示例: /root/1号无人艇/主机与进程监控/主机CPU占用率 >= 0'
     return
   }
 
@@ -904,8 +904,6 @@ function handleConfirm() {
       ? props.targetWatcher!.actions.slice(1)
       : []
 
-  // Update condition_text and omit/delete condition_tree so backend ScriptCompiler::flowGraphToDsl
-  // re-parses condition_text via ANTLR4 TestFlowDSL grammar and regenerates canonical AST.
   const watcherOut: EventWatcherSpec = {
     watcher_id: wid,
     stage: f.stage,
@@ -924,7 +922,8 @@ function handleConfirm() {
 .modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 10, 24, 0.78);
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(1px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -935,19 +934,19 @@ function handleConfirm() {
   width: 650px;
   max-width: 95vw;
   max-height: 90vh;
-  background: var(--bg-panel);
-  border: 1px solid #F5B041;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
   border-radius: var(--radius-lg);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.68);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
 .modal-hdr {
-  padding: 11px 16px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-light);
+  padding: 12px 16px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -955,23 +954,24 @@ function handleConfirm() {
 
 .modal-hdr h3 {
   font-size: 14px;
-  color: #FFD166;
+  font-weight: 700;
+  color: #0F172A;
   margin: 0;
 }
 
 .close-x {
   background: transparent;
   border: none;
-  color: var(--text-dim);
+  color: #64748B;
   font-size: 15px;
   cursor: pointer;
 }
 .close-x:hover {
-  color: var(--text-bright);
+  color: #0F172A;
 }
 
 .modal-body {
-  padding: 13px 16px;
+  padding: 14px 16px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -979,9 +979,9 @@ function handleConfirm() {
 }
 
 .sec-box {
-  padding: 10px 12px;
-  background: rgba(0, 20, 38, 0.55);
-  border: 1px solid var(--border-light);
+  padding: 11px 13px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
   border-radius: var(--radius);
   display: flex;
   flex-direction: column;
@@ -989,9 +989,9 @@ function handleConfirm() {
 }
 
 .sec-title {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
-  color: #8BE9FD;
+  color: #0F172A;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -999,8 +999,8 @@ function handleConfirm() {
 
 .extra-note {
   font-size: 11px;
-  font-weight: 400;
-  color: #F5B041;
+  font-weight: 500;
+  color: #B45309;
 }
 
 .form-grid-2 {
@@ -1017,7 +1017,8 @@ function handleConfirm() {
 }
 
 .form-row label {
-  color: var(--text-secondary);
+  color: #334155;
+  font-weight: 500;
 }
 
 .lbl-bar {
@@ -1029,45 +1030,58 @@ function handleConfirm() {
 
 .field-hint {
   font-size: 11px;
-  color: var(--text-dim);
-  line-height: 1.4;
+  color: #64748B;
+  line-height: 1.45;
 }
 
 .field-hint code {
-  color: #9CF6FB;
+  color: #0F766E;
+  background: #EEF2F6;
+  padding: 1px 5px;
+  border-radius: 3px;
   font-family: var(--font-mono);
 }
 
 .safe-tip {
   font-style: normal;
   font-size: 11px;
-  color: #FFB347;
+  color: #B45309;
   margin-left: 4px;
 }
 
 .link-btn {
   background: transparent;
   border: none;
-  color: var(--accent);
+  color: #1D6FE2;
   font-size: 11.5px;
+  font-weight: 500;
   cursor: pointer;
   text-decoration: underline;
   flex-shrink: 0;
 }
 .link-btn:hover {
-  color: #8BE9FD;
+  color: #1E40AF;
 }
 
 .form-row input,
 .form-row select,
 .json-area {
-  background: var(--bg-input);
-  border: 1px solid var(--border-light);
-  color: var(--text-bright);
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #1E293B;
   padding: 0 8px;
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-row input:focus,
+.form-row select:focus,
+.json-area:focus {
+  outline: none;
+  border-color: #1D6FE2;
+  box-shadow: 0 0 0 2px rgba(29, 111, 226, 0.12);
 }
 
 .form-row input,
@@ -1110,51 +1124,61 @@ function handleConfirm() {
   top: 100%;
   left: 0;
   right: 0;
-  margin-top: 2px;
-  max-height: 185px;
+  margin-top: 3px;
+  max-height: 190px;
   overflow-y: auto;
-  background: #001A30;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  box-shadow: var(--shadow-md);
   z-index: 35;
 }
 
 .pd-item {
-  padding: 5px 8px;
+  padding: 6px 9px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid rgba(3, 74, 112, 0.4);
+  gap: 7px;
+  border-bottom: 1px solid #F1F5F9;
   cursor: pointer;
   font-size: 11.5px;
 }
 .pd-item:hover {
-  background: var(--bg-selected);
+  background: #EFF6FF;
 }
 
 .pd-tag {
   font-size: 10px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 3px;
-  background: #001222;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  color: #475569;
   font-weight: 700;
   flex-shrink: 0;
 }
 .pd-tag.Command {
-  color: #00DF75;
+  background: #F0FDF4;
+  color: #15803D;
+  border-color: #BBF7D0;
 }
 .pd-tag.Attribute {
-  color: #FFB347;
+  background: #FFFBEB;
+  color: #B45309;
+  border-color: #FDE68A;
 }
 .pd-tag.DataTable,
+.pd-tag.AppendOnlyDataTable,
+.pd-tag.StatusDataTable,
 .pd-tag.TableQuery {
-  color: #4DCAD2;
+  background: #EFF6FF;
+  color: #1D6FE2;
+  border-color: #BFDBFE;
 }
 
 .pd-path {
   font-family: var(--font-mono);
-  color: #E6F4FF;
+  color: #0F172A;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1163,23 +1187,24 @@ function handleConfirm() {
 
 .pd-desc {
   font-size: 10.5px;
-  color: var(--text-dim);
+  color: #64748B;
   flex-shrink: 0;
 }
 
 .val-err {
-  padding: 6px 10px;
-  background: rgba(204, 51, 51, 0.22);
-  border: 1px solid #FF5555;
+  padding: 7px 10px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
   border-radius: var(--radius-sm);
-  color: #FF8888;
+  color: #DC2626;
   font-size: 12px;
+  font-weight: 500;
 }
 
 .modal-btns {
   padding: 10px 16px;
-  background: var(--bg-secondary);
-  border-top: 1px solid var(--border-light);
+  background: #F8FAFC;
+  border-top: 1px solid #E2E8F0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
@@ -1188,21 +1213,29 @@ function handleConfirm() {
 .ed-btn {
   height: 30px;
   padding: 0 13px;
-  border: 1px solid var(--border-light);
-  background: var(--bg-panel);
-  color: var(--text-primary);
+  border: 1px solid #CBD5E1;
+  background: #FFFFFF;
+  color: #334155;
   border-radius: var(--radius-sm);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
+  transition: all 0.15s ease;
 }
 .ed-btn:hover {
-  border-color: var(--accent);
-  color: var(--text-bright);
+  border-color: #1D6FE2;
+  color: #1D6FE2;
+  background: #F8FAFC;
 }
 .ed-btn.primary-btn {
-  background: rgba(245, 176, 65, 0.22);
-  border-color: #F5B041;
-  color: #FFE082;
-  font-weight: 700;
+  background: #1D6FE2;
+  border-color: #1D6FE2;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+.ed-btn.primary-btn:hover {
+  background: #1558B8;
+  border-color: #1558B8;
+  color: #FFFFFF;
 }
 </style>

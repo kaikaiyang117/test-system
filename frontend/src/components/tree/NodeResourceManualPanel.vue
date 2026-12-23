@@ -1,7 +1,7 @@
 <template>
   <aside class="resource-dock">
     <div class="dock-hdr">
-      <strong>节点资源树与手动操作</strong>
+      <strong>节点资源树与手动施测</strong>
       <div class="dock-hdr-btns">
         <button class="dk-btn" @click="showHistory = true">耗时记录</button>
         <button class="dk-btn" @click="store.loadResourceTree(true)">刷新</button>
@@ -30,28 +30,47 @@
           @open-datatable="onOpenTable"
         />
       </ul>
-      <div v-else class="tree-empty">正在加载资源树...</div>
+      <div v-else class="tree-empty">正在加载节点资源树...</div>
     </div>
 
-    <!-- Bottom Manual Command & Path Inspector -->
-    <div class="manual-box" v-if="store.selectedTreeNode">
+    <!-- Bottom Manual Command & Path Inspector (Resizable Height) -->
+    <PaneSplitter
+      v-if="store.selectedTreeNode"
+      direction="horizontal"
+      title="上下拖拽调节节点资源树与下方施测详情面板的高度比例（双击恢复默认）"
+      @drag-start="onManualSplitStart"
+      @drag-move="onManualSplitMove"
+      @reset="resetManualBoxHeight"
+    />
+    <div
+      class="manual-box"
+      v-if="store.selectedTreeNode"
+      :style="{ height: manualBoxHeight + 'px' }"
+    >
       <div class="mb-path-row">
-        <span class="mb-type" :class="store.selectedTreeNode.resourceType">
-          {{ store.selectedTreeNode.resourceType }}
+        <span class="mb-type" :class="typeBadgeClass(store.selectedTreeNode)">
+          {{ formatCompactTypeTag(store.selectedTreeNode) }}
         </span>
-        <input readonly :value="store.selectedTreePath" class="mb-path-input" />
-        <button class="dk-btn" @click="copyPath">复制</button>
-        <button class="dk-btn" @click="insertToEditor">入脚本</button>
+        <input
+          readonly
+          :value="sanitizeDisplayText(store.selectedTreePath)"
+          :title="sanitizeDisplayText(store.selectedTreePath)"
+          class="mb-path-input"
+        />
+        <button class="dk-btn" @click="copyPath" title="复制该资源路径">复制</button>
+        <button class="dk-btn" @click="insertToEditor" title="将该资源语句插入测试脚本">入脚本</button>
       </div>
 
       <!-- Command Execution Form Forwarded Through Center -->
       <template v-if="store.selectedTreeNode.resourceType === 'Command'">
         <div class="cmd-desc" v-if="store.selectedTreeNode.description">
-          {{ store.selectedTreeNode.description }}
+          {{ sanitizeDisplayText(store.selectedTreeNode.description) }}
         </div>
         <div class="cmd-params" v-if="paramSpecs.length > 0">
           <div v-for="p in paramSpecs" :key="p.name" class="param-field">
-            <label :title="p.description || p.name">{{ p.name }} <em>({{ p.type }})</em></label>
+            <label :title="sanitizeDisplayText(p.description || p.name)">
+              {{ p.name }} <em>({{ p.type }})</em>
+            </label>
             <input v-model="cmdArgs[p.name]" :placeholder="String(p.default ?? '')" />
           </div>
         </div>
@@ -60,7 +79,7 @@
           :disabled="cmdBusy"
           @click="executeManualCommand"
         >
-          {{ cmdBusy ? '中心转发执行中...' : '经中心控制节点转发执行' }}
+          {{ cmdBusy ? '中心编排端转发执行中...' : '经中心编排控制端转发执行' }}
         </button>
         <div v-if="cmdFeedback" class="cmd-feedback" :class="{ ok: cmdOk, err: !cmdOk }">
           {{ cmdFeedback }}
@@ -70,14 +89,14 @@
       <!-- Attribute Preview -->
       <template v-else-if="store.selectedTreeNode.resourceType === 'Attribute'">
         <div class="attr-preview">
-          <span>当前实时值:</span>
-          <strong class="mono">{{ store.selectedTreeNode.data?.value }}</strong>
+          <span class="attr-lbl">当前实时值</span>
+          <strong class="mono">{{ selectedAttrDisplayValue }}</strong>
         </div>
       </template>
 
       <!-- DataTable Quick Open -->
-      <template v-else-if="store.selectedTreeNode.resourceType === 'DataTable'">
-        <button class="exec-cmd-btn" @click="onOpenTable(store.selectedTreeNode)">
+      <template v-else-if="isTableType(store.selectedTreeNode.resourceType)">
+        <button class="exec-cmd-btn secondary-action" @click="onOpenTable(store.selectedTreeNode)">
           打开数据表视图 ({{ store.selectedTreeNode.rowCount ?? 0 }} 行)
         </button>
       </template>
@@ -106,13 +125,31 @@ import { ref, computed, watch } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import type { TreeNode, CommandParamSpec, ResourceNodeType, VariantValue } from '@/types/tree'
 import { forwardManualCommand } from '@/services/centerApi'
+import { unwrapVariant } from '@/services/variant'
+import { sanitizeDisplayText } from '@/utils/displayFormatters'
 import RecursiveTreeNode from './RecursiveTreeNode.vue'
 import DataTableSheet from './DataTableSheet.vue'
 import CallHistoryModal from './CallHistoryModal.vue'
+import PaneSplitter from '@/components/common/PaneSplitter.vue'
+import { usePersistedPaneSize } from '@/utils/resizableLayout'
 
 const store = useTestPlatformStore()
 const pickedNode = ref(store.selectedNodeName)
 const showHistory = ref(false)
+
+const {
+  size: manualBoxHeight,
+  setSize: setManualBoxHeight,
+  resetSize: resetManualBoxHeight
+} = usePersistedPaneSize('layout.tree.manualHeight', 225, 110, 500)
+
+let manualSplitOrigin = 225
+function onManualSplitStart() {
+  manualSplitOrigin = manualBoxHeight.value
+}
+function onManualSplitMove(offsetPx: number) {
+  setManualBoxHeight(manualSplitOrigin - offsetPx)
+}
 
 const cmdArgs = ref<Record<string, string>>({})
 const cmdBusy = ref(false)
@@ -126,9 +163,42 @@ const sheetType = ref<ResourceNodeType>('DataTable')
 const sheetColumns = ref<string[]>([])
 const sheetRows = ref<Record<string, VariantValue>[]>([])
 
-watch(() => store.selectedNodeName, (v) => {
-  pickedNode.value = v
+const TABLE_TYPES = new Set<string>(['DataTable', 'AppendOnlyDataTable', 'StatusDataTable'])
+
+function isTableType(type: string): boolean {
+  return TABLE_TYPES.has(type)
+}
+
+function formatCompactTypeTag(node: TreeNode): string {
+  if (node.resourceType === 'Command') return '[施测指令]'
+  if (node.resourceType === 'Attribute') {
+    return node.readOnly === false ? '[可写属性]' : '[只读属性]'
+  }
+  if (isTableType(node.resourceType)) return '[数据表]'
+  if (node.resourceType === 'RefNode') return '[引用节点]'
+  return '[资源目录]'
+}
+
+function typeBadgeClass(node: TreeNode): string {
+  if (node.resourceType === 'Command') return 'is-cmd'
+  if (node.resourceType === 'Attribute') {
+    return node.readOnly === false ? 'is-attr-rw' : 'is-attr-ro'
+  }
+  if (isTableType(node.resourceType)) return 'is-table'
+  return 'is-dir'
+}
+
+const selectedAttrDisplayValue = computed(() => {
+  if (!store.selectedTreeNode || store.selectedTreeNode.resourceType !== 'Attribute') return '-'
+  return sanitizeDisplayText(unwrapVariant(store.selectedTreeNode.data ?? null))
 })
+
+watch(
+  () => store.selectedNodeName,
+  (v) => {
+    pickedNode.value = v
+  }
+)
 
 const paramSpecs = computed<CommandParamSpec[]>(() => {
   const n = store.selectedTreeNode
@@ -140,16 +210,19 @@ const paramSpecs = computed<CommandParamSpec[]>(() => {
   return []
 })
 
-watch(() => store.selectedTreeNode, (n) => {
-  cmdFeedback.value = ''
-  const init: Record<string, string> = {}
-  if (n?.resourceType === 'Command') {
-    for (const p of paramSpecs.value) {
-      init[p.name] = p.default !== null && p.default !== undefined ? String(p.default) : ''
+watch(
+  () => store.selectedTreeNode,
+  (n) => {
+    cmdFeedback.value = ''
+    const init: Record<string, string> = {}
+    if (n?.resourceType === 'Command') {
+      for (const p of paramSpecs.value) {
+        init[p.name] = p.default !== null && p.default !== undefined ? String(p.default) : ''
+      }
     }
+    cmdArgs.value = init
   }
-  cmdArgs.value = init
-})
+)
 
 async function onPickNode() {
   await store.selectNode(pickedNode.value, true)
@@ -160,7 +233,7 @@ function onSelectNode(node: TreeNode, path: string) {
 }
 
 function onOpenTable(node: TreeNode) {
-  sheetTitle.value = node.path || node.resourceName
+  sheetTitle.value = sanitizeDisplayText(node.path || node.resourceName)
   sheetType.value = node.resourceType
   sheetColumns.value = node.columns ? Object.keys(node.columns) : []
   sheetRows.value = node.rows || []
@@ -170,13 +243,14 @@ function onOpenTable(node: TreeNode) {
 function copyPath() {
   if (store.selectedTreePath) {
     navigator.clipboard?.writeText(store.selectedTreePath).catch(() => {})
-    store.statusBanner = `已复制资源路径: ${store.selectedTreePath}`
+    store.statusBanner = `已复制资源路径: ${sanitizeDisplayText(store.selectedTreePath)}`
   }
 }
 
 function insertToEditor() {
   if (!store.selectedTreePath || !store.selectedTreeNode) return
-  const owner = store.selectedTreeNode.platform || (pickedNode.value !== 'ALL' ? pickedNode.value : '1号无人艇')
+  const owner =
+    store.selectedTreeNode.platform || (pickedNode.value !== 'ALL' ? pickedNode.value : '1号无人艇')
   if (store.selectedTreeNode.resourceType === 'Command') {
     store.appendDslSnippet(`  步骤 S_CMD [${owner}] 调用 ${store.selectedTreePath} {}`)
   } else {
@@ -198,15 +272,21 @@ async function executeManualCommand() {
       else typedArgs[p.name] = raw
     }
 
-    const owner = store.selectedTreeNode.platform || (pickedNode.value !== 'ALL' ? pickedNode.value : '')
-    const res = await forwardManualCommand(store.centerHost, owner, store.selectedTreePath, typedArgs)
+    const owner =
+      store.selectedTreeNode.platform || (pickedNode.value !== 'ALL' ? pickedNode.value : '')
+    const res = await forwardManualCommand(
+      store.centerHost,
+      owner,
+      store.selectedTreePath,
+      typedArgs
+    )
     cmdOk.value = Boolean(res.ok)
     const dur = res.duration_ms !== undefined ? ` (${Number(res.duration_ms).toFixed(2)} ms)` : ''
-    cmdFeedback.value = `${res.ok ? '✓' : '✗'} ${res.message || ''}${dur}`
+    cmdFeedback.value = `${res.ok ? '✓' : '✗'} ${sanitizeDisplayText(res.message || '')}${dur}`
     await store.loadResourceTree(false)
   } catch (err: any) {
     cmdOk.value = false
-    cmdFeedback.value = `✗ 请求失败: ${err.message}`
+    cmdFeedback.value = `✗ 请求失败: ${sanitizeDisplayText(err.message)}`
   } finally {
     cmdBusy.value = false
   }
@@ -215,81 +295,106 @@ async function executeManualCommand() {
 
 <style scoped>
 .resource-dock {
-  width: 370px;
-  background: var(--bg-panel);
-  border-left: 1px solid var(--border-light);
+  width: 100%;
+  height: 100%;
+  background: #FFFFFF;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .dock-hdr {
-  padding: 8px 12px;
-  background: var(--bg-secondary);
+  padding: 9px 12px;
+  background: #F8FAFC;
   border-bottom: 1px solid var(--border);
   display: flex;
   justify-content: space-between;
   align-items: center;
   font-size: 13px;
   color: var(--text-bright);
+  flex-shrink: 0;
 }
 
-.dock-hdr-btns { display: flex; gap: 5px; }
+.dock-hdr-btns {
+  display: flex;
+  gap: 6px;
+}
 
 .dk-btn {
-  padding: 2px 8px;
-  font-size: 11px;
-  background: var(--bg-primary);
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: #FFFFFF;
   border: 1px solid var(--border-light);
   color: var(--text-primary);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
 }
-.dk-btn:hover { border-color: var(--accent); color: var(--text-bright); }
+
+.dk-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #EFF6FF;
+}
 
 .node-picker {
-  padding: 7px 10px;
+  padding: 8px 10px;
+  background: #FFFFFF;
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .node-select {
   width: 100%;
-  height: 28px;
-  background: var(--bg-input);
+  height: 30px;
+  background: #FFFFFF;
   border: 1px solid var(--border-light);
   color: var(--text-bright);
   border-radius: var(--radius-sm);
   padding: 0 8px;
   font-size: 12px;
+  font-weight: 500;
+  outline: none;
+}
+
+.node-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
 }
 
 .tree-scroll {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: 6px;
+  background: #FFFFFF;
 }
 
 .tree-root {
   list-style: none;
   padding: 0;
+  margin: 0;
 }
 
 .tree-empty {
-  padding: 32px;
+  padding: 32px 16px;
   text-align: center;
   color: var(--text-dim);
   font-size: 12.5px;
 }
 
 .manual-box {
-  border-top: 1px solid var(--border-light);
-  background: var(--bg-secondary);
-  padding: 9px 10px;
+  background: #F8FAFC;
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  max-height: 270px;
+  gap: 8px;
+  min-height: 105px;
   overflow-y: auto;
+  flex-shrink: 0;
 }
 
 .mb-path-row {
@@ -300,36 +405,67 @@ async function executeManualCommand() {
 
 .mb-type {
   font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: var(--bg-primary);
+  padding: 2px 6px;
+  border-radius: 4px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.mb-type.Command { color: var(--type-command); }
-.mb-type.Attribute { color: var(--type-attribute); }
-.mb-type.DataTable { color: var(--type-datatable); }
+
+.mb-type.is-cmd {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.mb-type.is-attr-ro {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+.mb-type.is-attr-rw {
+  background: #E0F2FE;
+  color: #0369A1;
+  border: 1px solid #BAE6FD;
+}
+
+.mb-type.is-table {
+  background: #EFF6FF;
+  color: #1D6FE2;
+  border: 1px solid #BFDBFE;
+}
+
+.mb-type.is-dir {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
 
 .mb-path-input {
   flex: 1;
   min-width: 0;
-  height: 24px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
+  height: 26px;
+  background: #FFFFFF;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 11px;
-  padding: 0 6px;
+  padding: 0 7px;
+  outline: none;
 }
 
 .cmd-desc {
   font-size: 11.5px;
-  color: var(--text-dim);
+  color: var(--text-secondary);
+  line-height: 1.4;
 }
 
 .cmd-params {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .param-field {
@@ -341,7 +477,8 @@ async function executeManualCommand() {
 }
 
 .param-field label {
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -353,45 +490,96 @@ async function executeManualCommand() {
 
 .param-field input {
   width: 185px;
-  height: 24px;
-  background: var(--bg-input);
+  height: 26px;
+  background: #FFFFFF;
   border: 1px solid var(--border-light);
   color: var(--text-bright);
-  padding: 0 6px;
+  padding: 0 7px;
   font-family: var(--font-mono);
   font-size: 11.5px;
-  border-radius: 2px;
+  border-radius: var(--radius-sm);
+  outline: none;
+}
+
+.param-field input:focus {
+  border-color: var(--accent);
 }
 
 .exec-cmd-btn {
-  height: 30px;
-  background: rgba(0, 204, 102, 0.2);
-  border: 1px solid #00CC66;
-  color: #58FF9A;
-  font-weight: 700;
+  height: 31px;
+  background: #1D6FE2;
+  border: 1px solid #1D6FE2;
+  color: #FFFFFF;
+  font-weight: 600;
   font-size: 12px;
   border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: background 0.15s ease;
 }
+
 .exec-cmd-btn:hover:not(:disabled) {
-  background: rgba(0, 204, 102, 0.32);
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+}
+
+.exec-cmd-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.exec-cmd-btn.secondary-action {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+}
+
+.exec-cmd-btn.secondary-action:hover {
+  background: #DBEAFE;
+  border-color: #1D6FE2;
 }
 
 .cmd-feedback {
   font-size: 11.5px;
   font-family: var(--font-mono);
-  padding: 4px 6px;
-  border-radius: 3px;
+  padding: 5px 8px;
+  border-radius: 4px;
   word-break: break-all;
 }
-.cmd-feedback.ok { background: rgba(0, 204, 102, 0.12); color: var(--color-online); }
-.cmd-feedback.err { background: rgba(204, 51, 51, 0.18); color: #FF8080; }
+
+.cmd-feedback.ok {
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #15803D;
+}
+
+.cmd-feedback.err {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  color: #B91C1C;
+}
 
 .attr-preview {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
-  padding: 4px 2px;
+  padding: 5px 8px;
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
-.mono { font-family: var(--font-mono); color: var(--type-attribute); }
+
+.attr-lbl {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  color: var(--type-attribute);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 </style>

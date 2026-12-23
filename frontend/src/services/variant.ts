@@ -13,7 +13,19 @@ const PTYPE_MAP: Record<number, string> = {
 export function unwrapVariant(val: VariantValue | null | undefined): string {
   if (val === null || val === undefined) return 'null'
   if (typeof val !== 'object') return String(val)
-  if (!val.typePtr || !('value' in val)) return '?'
+  if (!('value' in val)) return '?'
+
+  if (!val.typePtr) {
+    const inner = val.value
+    if (inner === null || inner === undefined) return 'null'
+    if (Array.isArray(inner)) {
+      return '[' + inner.map((v: any) => unwrapVariant(v)).join(', ') + ']'
+    }
+    if (typeof inner === 'object') {
+      return JSON.stringify(inner)
+    }
+    return String(inner)
+  }
 
   const ptype = val.typePtr.type
   if ([1, 2, 3, 4, 5].includes(ptype)) {

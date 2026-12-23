@@ -1,55 +1,55 @@
 :root {
-  --bg-primary: #002D4D;
-  --bg-secondary: #002948;
-  --bg-tertiary: #001528;
-  --bg-panel: #002540;
-  --bg-hover: #003A63;
-  --bg-selected: #004A80;
-  --bg-input: #001E35;
-  --bg-grid-header: #003558;
-  --bg-grid-row: #002540;
-  --bg-grid-row-alt: #002A4D;
+  --bg-primary: #F3F5F8;
+  --bg-panel: #FFFFFF;
+  --bg-secondary: #F8FAFC;
+  --bg-tertiary: #FFFFFF;
+  --bg-hover: #EFF4FA;
+  --bg-selected: #E6F0FD;
+  --bg-input: #FFFFFF;
+  --bg-grid-header: #F1F5F9;
+  --bg-grid-row: #FFFFFF;
+  --bg-grid-row-alt: #F8FAFC;
 
-  --text-primary: #A0D2FF;
-  --text-secondary: #7AB8E0;
-  --text-dim: #5A8AA8;
-  --text-bright: #D0E8FF;
+  --text-bright: #0F172A;
+  --text-primary: #1E293B;
+  --text-secondary: #475569;
+  --text-dim: #64748B;
 
-  --accent: #4DCAD2;
-  --accent-dim: #3899A0;
-  --accent-glow: rgba(77, 202, 210, 0.3);
+  --accent: #1D6FE2;
+  --accent-dim: #3B82F6;
+  --accent-glow: rgba(29, 111, 226, 0.12);
 
-  --type-resourceobject: #A0D2FF;
-  --type-attribute: #FFA500;
-  --type-datatable: #4DCAD2;
-  --type-command: #00CC66;
-  --type-refnode: #888888;
+  --type-resourceobject: #1E293B;
+  --type-attribute: #B45309;
+  --type-datatable: #1D6FE2;
+  --type-command: #15803D;
+  --type-refnode: #64748B;
 
-  --color-rpi: #4A90D9;
-  --color-sim: #E67E22;
-  --color-vis: #27AE60;
-  --color-online: #00CC66;
-  --color-offline: #CC3333;
-  --color-unknown: #FFA500;
+  --color-rpi: #1D6FE2;
+  --color-sim: #D97706;
+  --color-vis: #15803D;
+  --color-online: #16A34A;
+  --color-offline: #DC2626;
+  --color-unknown: #D97706;
 
-  --border: #023656;
-  --border-light: #034A70;
+  --border: #E2E8F0;
+  --border-light: #CBD5E1;
 
-  --font-main: 'Fira Sans', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Fira Code', 'Consolas', 'Courier New', monospace;
+  --font-main: 'Inter', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', 'Courier New', monospace;
 
-  --radius: 4px;
-  --radius-sm: 2px;
-  --radius-lg: 8px;
+  --radius: 6px;
+  --radius-sm: 4px;
+  --radius-lg: 10px;
 
-  --topbar-h: 48px;
+  --topbar-h: 52px;
   --statusbar-h: 28px;
-  --left-panel-w: 240px;
-  --right-panel-w: 380px;
+  --left-panel-w: 255px;
+  --right-panel-w: 365px;
 
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 10px 28px rgba(15, 23, 42, 0.14);
 }
 
 *, *::before, *::after {
@@ -62,7 +62,7 @@ html, body, #app {
   height: 100%;
   overflow: hidden;
   font-family: var(--font-main);
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--text-primary);
   background: var(--bg-primary);
   -webkit-font-smoothing: antialiased;
@@ -80,12 +80,12 @@ html, body, #app {
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-dim);
+  background: #94A3B8;
 }
 
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity 0.18s ease;
 }
 .fade-enter-from,
 .fade-leave-to {
@@ -94,14 +94,14 @@ html, body, #app {
 
 .slide-enter-active,
 .slide-leave-active {
-  transition: transform 0.25s ease, opacity 0.25s ease;
+  transition: transform 0.22s ease, opacity 0.22s ease;
 }
 .slide-enter-from {
-  transform: translateX(20px);
+  transform: translateX(18px);
   opacity: 0;
 }
 .slide-leave-to {
-  transform: translateX(20px);
+  transform: translateX(18px);
   opacity: 0;
 }
 
