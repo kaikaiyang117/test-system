@@ -3,11 +3,11 @@
 阶段二自动化验收脚本 (scripts/verify_stage2_crms_metrics.py)：
 1. 校验 8 节点在线及五张 CRMS 关键业务 DataTable（岸基态势移交汇总表、岸基融合航迹表、1号艇融合航迹表、
    多旋翼光电查证确认表、中继浮标空中航迹中继表）与仿真环境节点“重置七节点实验环境”命令已注册到全局资源树；
-2. 校验 testcases/ 下 tc01 ~ tc05 五套标准用例通过正式 TestFlowDSL 语法编译、SemanticChecker 静态检查
+2. 校验 testcases/ 下 tc01 ~ tc06 六套标准用例通过正式 TestFlowDSL 语法编译、SemanticChecker 静态检查
    及 DSL <-> FlowGraph 双向无损转换；
-3. 依次实机执行 tc01 ~ tc05 全流程，校验业务 DataTable 实时行数据填充、中心派生曲线
-   (/root/中心评估指标/航迹融合定位误差m) 入库，以及 SQLite computed_metrics 中准确生成
-   航迹融合定位RMSE/MAE/Max/配对样本数、故障检出耗时与替补接管恢复耗时。
+3. 依次实机执行 tc01 ~ tc06 全流程，校验业务 DataTable 实时行数据填充、中心派生曲线
+   (/root/中心评估指标/航迹融合定位误差m) 入库、容器级 cgroup 资源采样、EventWatcher 事件触发记录，
+   以及 SQLite computed_metrics 中准确生成航迹融合定位RMSE/MAE/Max/配对样本数、故障检出耗时与替补接管恢复耗时。
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ TESTCASE_IDS = [
     "tc03_usv2_disconnect_backup_takeover",
     "tc04_basic_service_unload_reload",
     "tc05_weak_network_delay_loss",
+    "tc06_timeline_event_driven_guard",
 ]
 
 EXPECTED_DATATABLES: List[Tuple[str, str, List[str]]] = [
@@ -212,7 +213,7 @@ def verify_tree_contracts(client: CenterClient) -> None:
 
 
 def verify_testcases_compilation(client: CenterClient) -> Dict[str, str]:
-    print("\n=== [Stage 2 - Check 2] 核验 tc01 ~ tc05 编译、静态语义检查与流程图双向无损转换 ===")
+    print("\n=== [Stage 2 - Check 2] 核验 tc01 ~ tc06 编译、静态语义检查与流程图双向无损转换 ===")
     dsl_by_id: Dict[str, str] = {}
     for cid in TESTCASE_IDS:
         detail = client.get(f"/api/testcases/detail?id={cid}")
@@ -266,6 +267,12 @@ def run_and_verify_case(client: CenterClient, cid: str, dsl_text: str) -> Dict[s
 
     if cid == "tc01_cluster_baseline_health":
         assert len(detail["assertion_results"]) >= 10, "tc01 断言数量应 >= 10"
+        tc01_samples = client.get(f"/api/runs/samples?run_id={run_id}&limit=10000")["samples"]
+        tc01_c_cpu = [s for s in tc01_samples if str(s.get("metric_path", "")).endswith("/业务容器CPU占用率")]
+        tc01_c_mem = [s for s in tc01_samples if str(s.get("metric_path", "")).endswith("/业务容器内存占用MB")]
+        assert len(tc01_c_cpu) >= 4 and len(tc01_c_mem) >= 2, (
+            f"tc01 缺少连续容器级 cgroup 采样点: cpu={len(tc01_c_cpu)}, mem={len(tc01_c_mem)}"
+        )
 
     elif cid == "tc02_full_coop_mission_normal":
         # Verify real rows populated in CRMS business DataTables right after mission completion
@@ -322,6 +329,45 @@ def run_and_verify_case(client: CenterClient, cid: str, dsl_text: str) -> Dict[s
         hold_assertions = [a for a in detail["assertion_results"] if a.get("mode") == "hold"]
         assert hold_assertions and all(a["passed"] for a in hold_assertions), "tc05 缺少通过的 hold 保持断言"
 
+    elif cid == "tc06_timeline_event_driven_guard":
+        assert detail["run"].get("verdict_code", "PASS_ON_TIME") == "PASS_ON_TIME", (
+            f"tc06 期望分层结论代码为 PASS_ON_TIME，实测={detail['run']}"
+        )
+        ev_triggers = [
+            s for s in detail.get("step_logs", []) if s.get("action_type") == "event_trigger"
+        ]
+        print(
+            f"  -> EventWatcher 触发记录数={len(ev_triggers)}, "
+            f"watchers={[s.get('step_id') for s in ev_triggers]}"
+        )
+        assert len(ev_triggers) >= 1 and all(bool(s.get("ok")) for s in ev_triggers), (
+            f"tc06 step_logs 缺少 action_type=='event_trigger' 的成功触发记录: {detail.get('step_logs')}"
+        )
+
+        assert "航迹融合定位RMSE" in m_map, f"tc06 缺少定量指标 航迹融合定位RMSE: {list(m_map.keys())}"
+        assert 0.0 <= float(m_map["航迹融合定位RMSE"]["metric_value"]) <= 35.0
+        assert float(m_map.get("航迹融合配对样本数", {}).get("metric_value", 0.0)) >= 3.0
+
+        tc06_samples = client.get(f"/api/runs/samples?run_id={run_id}&limit=30000")["samples"]
+        c_cpu_pts = [
+            s for s in tc06_samples if str(s.get("metric_path", "")).endswith("/业务容器CPU占用率")
+        ]
+        c_mem_pts = [
+            s for s in tc06_samples if str(s.get("metric_path", "")).endswith("/业务容器内存占用MB")
+        ]
+        valid_mem_pts = [s for s in c_mem_pts if float(s.get("numeric_value") or 0.0) > 5.0]
+        mem_nodes = sorted({str(s.get("node_name", "")) for s in valid_mem_pts if s.get("node_name")})
+        print(
+            f"  -> 容器级 cgroup 样本点数: 业务容器CPU占用率={len(c_cpu_pts)}, "
+            f"业务容器内存占用MB={len(c_mem_pts)} (有效>5MB点数={len(valid_mem_pts)}, 节点={mem_nodes})"
+        )
+        assert len(c_cpu_pts) >= 8, f"tc06 业务容器CPU占用率样本点不足: {len(c_cpu_pts)}"
+        assert len(valid_mem_pts) >= 8 and len(mem_nodes) >= 4, (
+            f"tc06 业务容器内存占用MB有效样本点不足: valid={len(valid_mem_pts)}, nodes={mem_nodes}"
+        )
+        hold_assertions = [a for a in detail["assertion_results"] if a.get("mode") == "hold"]
+        assert hold_assertions and all(a["passed"] for a in hold_assertions), "tc06 缺少通过的 hold 保持断言"
+
     return detail
 
 
@@ -335,7 +381,7 @@ def main() -> int:
     parser.add_argument(
         "--compile-only",
         action="store_true",
-        help="Only verify resource tree DataTables/Command contracts and tc01~tc05 compilation",
+        help="Only verify resource tree DataTables/Command contracts and tc01~tc06 compilation",
     )
     parser.add_argument(
         "--cases",
@@ -358,7 +404,7 @@ def main() -> int:
             raise AssertionError(f"未知测试用例 ID: {cid}")
         run_and_verify_case(client, cid, dsl_by_id[cid])
 
-    print("\nALL STAGE 2 CRMS DATATABLES, QUANTITATIVE METRICS & 5 COLLABORATIVE TESTCASES PASSED!")
+    print("\nALL STAGE 2 CRMS DATATABLES, QUANTITATIVE METRICS & 6 COLLABORATIVE TESTCASES PASSED!")
     return 0
 
 
