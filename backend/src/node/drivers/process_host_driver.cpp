@@ -1,4 +1,8 @@
 #include "node/drivers/process_host_driver.hpp"
+#include <signal.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
@@ -6,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 #include <vector>
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
@@ -35,7 +40,9 @@ std::pair<int, std::string> runShellCapture(const std::string& cmd) {
 bool isValidIdentifier(const std::string& s) {
     if (s.empty()) return false;
     for (char c : s) {
-        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_')) return false;
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == '@')) {
+            return false;
+        }
     }
     return true;
 }
@@ -52,6 +59,16 @@ bool isReadableFile(const std::string& path) {
     if (path.empty()) return false;
     std::ifstream ifs(path);
     return ifs.good();
+}
+
+std::string shellQuote(const std::string& s) {
+    std::string q = "'";
+    for (char c : s) {
+        if (c == '\'') q += "'\\''";
+        else q += c;
+    }
+    q += "'";
+    return q;
 }
 
 bool parseDockerMemToMb(const std::string& raw, double& out_mb) {
@@ -91,15 +108,73 @@ bool parseDockerMemToMb(const std::string& raw, double& out_mb) {
     return true;
 }
 
+bool isProcessAliveNotZombie(int64_t pid) {
+    if (pid <= 0) return false;
+    std::ifstream ifs("/proc/" + std::to_string(pid) + "/stat");
+    if (!ifs.is_open()) return false;
+    std::string line;
+    if (!std::getline(ifs, line)) return false;
+    auto rp = line.rfind(')');
+    if (rp == std::string::npos || rp + 2 >= line.size()) return false;
+    char state = line[rp + 2];
+    return state != 'Z' && state != 'X';
+}
+
+std::string readProcCmdline(int64_t pid) {
+    std::ifstream ifs("/proc/" + std::to_string(pid) + "/cmdline", std::ios::binary);
+    if (!ifs.is_open()) return "";
+    std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    for (char& c : raw) {
+        if (c == '\0') c = ' ';
+    }
+    return trimStr(raw);
+}
+
 }  // namespace
 
 ProcessHostDriver::ProcessHostDriver(nlohmann::json node_config, ResourceTree& tree)
     : cfg_(std::move(node_config)), tree_(tree) {
     node_name_ = cfg_.value("name", "node");
     base_path_ = "/root/" + node_name_ + "/主机与进程监控";
-    crms_container_ = cfg_.value("crms_container", "");
-    redis_container_ = cfg_.value("redis_container", "");
-    sim_repo_ = cfg_.value("simulator_repo", "/home/mars/CLionProjects/unmanned-cluster-simulator");
+
+    const bool has_legacy_crms_key = cfg_.contains("crms_container") && cfg_["crms_container"].is_string();
+    const std::string legacy_crms = cfg_.value("crms_container", "");
+    const bool has_legacy_redis_key = cfg_.contains("redis_container") && cfg_["redis_container"].is_string();
+    const std::string legacy_redis = cfg_.value("redis_container", "");
+
+    if (cfg_.contains("runtime") && cfg_["runtime"].is_object()) {
+        const auto& rt = cfg_["runtime"];
+        const std::string mode_str = rt.value("mode", "docker");
+        if (mode_str == "systemd") {
+            unit_name_ = rt.value("unit_name", "");
+            if (!unit_name_.empty() && isValidIdentifier(unit_name_)) {
+                runtime_mode_ = RuntimeMode::Systemd;
+            }
+        } else if (mode_str == "process") {
+            pid_file_ = rt.value("pid_file", "");
+            process_match_ = rt.value("process_match", "");
+            start_cmd_ = rt.value("start_cmd", "");
+            stop_cmd_ = rt.value("stop_cmd", "");
+            restart_cmd_ = rt.value("restart_cmd", "");
+            workdir_ = rt.value("workdir", "");
+            if (!pid_file_.empty() || !process_match_.empty() || !start_cmd_.empty()) {
+                runtime_mode_ = RuntimeMode::Process;
+            }
+        } else {
+            // docker mode (respect explicit empty legacy override for sandboxed tests)
+            crms_container_ = has_legacy_crms_key ? legacy_crms : rt.value("container", "");
+            redis_container_ = has_legacy_redis_key ? legacy_redis : rt.value("aux_container", "");
+            if (!crms_container_.empty() && isValidIdentifier(crms_container_)) {
+                runtime_mode_ = RuntimeMode::Docker;
+            }
+        }
+    } else {
+        crms_container_ = legacy_crms;
+        redis_container_ = legacy_redis;
+        if (!crms_container_.empty() && isValidIdentifier(crms_container_)) {
+            runtime_mode_ = RuntimeMode::Docker;
+        }
+    }
 }
 
 double ProcessHostDriver::sampleCpuPercent() {
@@ -151,6 +226,93 @@ std::string ProcessHostDriver::inspectContainerState(const std::string& containe
     return out;
 }
 
+int64_t ProcessHostDriver::resolveProcessPidLocked() const {
+    if (runtime_mode_ == RuntimeMode::Systemd) {
+        if (!isValidIdentifier(unit_name_)) return 0;
+        auto [rc, out] = runShellCapture("systemctl show -p MainPID --value " + shellQuote(unit_name_));
+        if (rc == 0 && !out.empty()) {
+            try {
+                int64_t p = std::stoll(trimStr(out));
+                if (isProcessAliveNotZombie(p)) return p;
+            } catch (...) {
+            }
+        }
+        return 0;
+    }
+
+    if (runtime_mode_ == RuntimeMode::Process) {
+        if (!pid_file_.empty() && isReadableFile(pid_file_)) {
+            std::ifstream pifs(pid_file_);
+            int64_t pid = 0;
+            if ((pifs >> pid) && isProcessAliveNotZombie(pid)) {
+                if (process_match_.empty() || readProcCmdline(pid).find(process_match_) != std::string::npos) {
+                    return pid;
+                }
+            }
+        }
+        if (!process_match_.empty()) {
+            const int64_t self_pid = static_cast<int64_t>(::getpid());
+            std::error_code ec;
+            for (const auto& entry : fs::directory_iterator("/proc", ec)) {
+                const std::string dname = entry.path().filename().string();
+                if (dname.empty() || !std::all_of(dname.begin(), dname.end(), [](unsigned char c) {
+                        return std::isdigit(c) != 0;
+                    })) {
+                    continue;
+                }
+                int64_t pid = 0;
+                try {
+                    pid = std::stoll(dname);
+                } catch (...) {
+                    continue;
+                }
+                if (pid <= 1 || pid == self_pid) continue;
+                std::string cmdline = readProcCmdline(pid);
+                if (cmdline.empty()) continue;
+                if (cmdline.find("test_node") != std::string::npos ||
+                    cmdline.find("test_center") != std::string::npos) {
+                    continue;
+                }
+                if (cmdline.find(process_match_) != std::string::npos && isProcessAliveNotZombie(pid)) {
+                    return pid;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+std::string ProcessHostDriver::inspectRuntimeStateLocked(int64_t* out_pid) {
+    if (runtime_mode_ == RuntimeMode::Docker) {
+        return inspectContainerState(crms_container_);
+    }
+    if (runtime_mode_ == RuntimeMode::Systemd) {
+        if (!isValidIdentifier(unit_name_)) return "not_configured";
+        auto [rc, out] = runShellCapture("systemctl is-active " + shellQuote(unit_name_));
+        int64_t pid = resolveProcessPidLocked();
+        if (out_pid) *out_pid = pid;
+        if (rc == 0 && trimStr(out) == "active") return "running";
+        return "stopped";
+    }
+    if (runtime_mode_ == RuntimeMode::Process) {
+        int64_t pid = resolveProcessPidLocked();
+        if (out_pid) *out_pid = pid;
+        if (pid > 0) {
+            std::ifstream ifs("/proc/" + std::to_string(pid) + "/stat");
+            std::string line;
+            if (std::getline(ifs, line)) {
+                auto rp = line.rfind(')');
+                if (rp != std::string::npos && rp + 2 < line.size() && line[rp + 2] == 'T') {
+                    return "paused";
+                }
+            }
+            return "running";
+        }
+        return "stopped";
+    }
+    return "not_applicable";
+}
+
 void ProcessHostDriver::invalidateContainerCacheLocked() {
     cached_container_pid_ = 0;
     cached_container_id_.clear();
@@ -168,10 +330,151 @@ void ProcessHostDriver::invalidateContainerCache() {
     invalidateContainerCacheLocked();
 }
 
-bool ProcessHostDriver::resolveContainerCgroupLocked() {
-    if (!isValidIdentifier(crms_container_)) return false;
+bool ProcessHostDriver::resolvePidCgroupLocked(int64_t new_pid, const std::string& cid_str) {
+    std::string chosen_cpu_file;
+    std::string chosen_mem_file;
+    CgroupMode chosen_mode = CgroupMode::Unknown;
 
-    // Fast zero-subprocess check when container PID and cgroup files are already cached
+    auto tryV2Dir = [&](const std::string& dir) -> bool {
+        if (dir.empty() || dir == "/sys/fs/cgroup" || dir == "/sys/fs/cgroup/") return false;
+        std::string cf = dir + "/cpu.stat";
+        std::string mf = dir + "/memory.current";
+        if (isReadableFile(cf) && isReadableFile(mf)) {
+            chosen_mode = CgroupMode::V2;
+            chosen_cpu_file = std::move(cf);
+            chosen_mem_file = std::move(mf);
+            return true;
+        }
+        return false;
+    };
+
+    auto tryV1Rel = [&](const std::string& cpu_rel, const std::string& mem_rel) -> bool {
+        if (cpu_rel.empty() || cpu_rel == "/" || mem_rel.empty() || mem_rel == "/") return false;
+        std::vector<std::string> cpu_candidates = {
+            "/sys/fs/cgroup/cpuacct" + cpu_rel + "/cpuacct.usage",
+            "/sys/fs/cgroup/cpu,cpuacct" + cpu_rel + "/cpuacct.usage"
+        };
+        std::string mf = "/sys/fs/cgroup/memory" + mem_rel + "/memory.usage_in_bytes";
+        if (!isReadableFile(mf)) return false;
+        for (const auto& cf : cpu_candidates) {
+            if (isReadableFile(cf)) {
+                chosen_mode = CgroupMode::V1;
+                chosen_cpu_file = cf;
+                chosen_mem_file = mf;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const std::string proc_cg_path = "/proc/" + std::to_string(new_pid) + "/cgroup";
+    bool proc_visible = isReadableFile(proc_cg_path);
+    if (proc_visible) {
+        std::ifstream cg_ifs(proc_cg_path);
+        std::string line;
+        std::string v2_rel;
+        std::string v1_cpu_rel;
+        std::string v1_mem_rel;
+
+        while (std::getline(cg_ifs, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            auto c1 = line.find(':');
+            if (c1 == std::string::npos) continue;
+            auto c2 = line.find(':', c1 + 1);
+            if (c2 == std::string::npos) continue;
+
+            std::string hid = line.substr(0, c1);
+            std::string ctrls = line.substr(c1 + 1, c2 - c1 - 1);
+            std::string rel = line.substr(c2 + 1);
+            if (!rel.empty() && rel.front() != '/') rel = "/" + rel;
+
+            if (hid == "0" && ctrls.empty()) {
+                v2_rel = rel;
+            } else if (!ctrls.empty()) {
+                std::stringstream ss(ctrls);
+                std::string tok;
+                while (std::getline(ss, tok, ',')) {
+                    if (tok == "cpuacct") v1_cpu_rel = rel;
+                    else if (tok == "memory") v1_mem_rel = rel;
+                }
+            }
+        }
+
+        if (!v2_rel.empty() && v2_rel != "/") {
+            if (!tryV2Dir("/sys/fs/cgroup" + v2_rel)) {
+                tryV2Dir("/sys/fs/cgroup/unified" + v2_rel);
+            }
+        }
+        if (chosen_mode == CgroupMode::Unknown && !v1_cpu_rel.empty() && !v1_mem_rel.empty()) {
+            tryV1Rel(v1_cpu_rel, v1_mem_rel);
+        }
+    }
+
+    if (chosen_mode == CgroupMode::Unknown && !cid_str.empty()) {
+        const std::string systemd_rel = "/system.slice/docker-" + cid_str + ".scope";
+        const std::string docker_rel = "/docker/" + cid_str;
+        if (!tryV2Dir("/sys/fs/cgroup" + systemd_rel) &&
+            !tryV2Dir("/sys/fs/cgroup" + docker_rel) &&
+            !tryV1Rel(systemd_rel, systemd_rel)) {
+            tryV1Rel(docker_rel, docker_rel);
+        }
+    }
+
+    if (new_pid != cached_container_pid_ || cid_str != cached_container_id_) {
+        prev_container_cpu_us_ = 0;
+        prev_container_wall_us_ = 0;
+    }
+
+    cached_container_pid_ = new_pid;
+    cached_container_id_ = cid_str;
+    pid_proc_visible_ = proc_visible;
+
+    if (chosen_mode == CgroupMode::V2 || chosen_mode == CgroupMode::V1) {
+        cgroup_mode_ = chosen_mode;
+        cgroup_cpu_file_ = std::move(chosen_cpu_file);
+        cgroup_mem_file_ = std::move(chosen_mem_file);
+        return true;
+    }
+    return false;
+}
+
+bool ProcessHostDriver::resolveContainerCgroupLocked() {
+    if (runtime_mode_ == RuntimeMode::Systemd || runtime_mode_ == RuntimeMode::Process) {
+        if (cached_container_pid_ > 0 && isProcessAliveNotZombie(cached_container_pid_)) {
+            if (cgroup_mode_ == CgroupMode::ProcPid) return true;
+            if ((cgroup_mode_ == CgroupMode::V2 || cgroup_mode_ == CgroupMode::V1) &&
+                isReadableFile(cgroup_cpu_file_) && isReadableFile(cgroup_mem_file_)) {
+                return true;
+            }
+        }
+        const int64_t now_ms = nowSteadyMs();
+        if (last_pid_lookup_ms_ > 0 && (now_ms - last_pid_lookup_ms_) < 1000) {
+            return cached_container_pid_ > 0 && cgroup_mode_ != CgroupMode::Unknown;
+        }
+        last_pid_lookup_ms_ = now_ms;
+
+        int64_t new_pid = resolveProcessPidLocked();
+        if (new_pid <= 0) {
+            invalidateContainerCacheLocked();
+            cached_container_cpu_pct_ = 0.0;
+            cached_container_mem_mb_ = 0.0;
+            return false;
+        }
+        if (runtime_mode_ == RuntimeMode::Systemd && resolvePidCgroupLocked(new_pid, "")) {
+            return true;
+        }
+        if (new_pid != cached_container_pid_) {
+            prev_container_cpu_us_ = 0;
+            prev_container_wall_us_ = 0;
+        }
+        cached_container_pid_ = new_pid;
+        pid_proc_visible_ = true;
+        cgroup_mode_ = CgroupMode::ProcPid;
+        return true;
+    }
+
+    if (runtime_mode_ != RuntimeMode::Docker || !isValidIdentifier(crms_container_)) return false;
+
     if (cached_container_pid_ > 0 &&
         (cgroup_mode_ == CgroupMode::V2 || cgroup_mode_ == CgroupMode::V1)) {
         std::error_code ec1, ec2, ec3;
@@ -182,7 +485,6 @@ bool ProcessHostDriver::resolveContainerCgroupLocked() {
             fs::exists(cgroup_mem_file_, ec3)) {
             return true;
         }
-        // Container stopped or restarted: reset stale PID/files before re-inspecting
         cached_container_pid_ = 0;
         cgroup_mode_ = CgroupMode::Unknown;
         cgroup_cpu_file_.clear();
@@ -231,110 +533,7 @@ bool ProcessHostDriver::resolveContainerCgroupLocked() {
         return false;
     }
 
-    std::string chosen_cpu_file;
-    std::string chosen_mem_file;
-    CgroupMode chosen_mode = CgroupMode::Unknown;
-
-    auto tryV2Dir = [&](const std::string& dir) -> bool {
-        if (dir.empty() || dir == "/sys/fs/cgroup" || dir == "/sys/fs/cgroup/") return false;
-        std::string cf = dir + "/cpu.stat";
-        std::string mf = dir + "/memory.current";
-        if (isReadableFile(cf) && isReadableFile(mf)) {
-            chosen_mode = CgroupMode::V2;
-            chosen_cpu_file = std::move(cf);
-            chosen_mem_file = std::move(mf);
-            return true;
-        }
-        return false;
-    };
-
-    auto tryV1Rel = [&](const std::string& cpu_rel, const std::string& mem_rel) -> bool {
-        if (cpu_rel.empty() || cpu_rel == "/" || mem_rel.empty() || mem_rel == "/") return false;
-        std::vector<std::string> cpu_candidates = {
-            "/sys/fs/cgroup/cpuacct" + cpu_rel + "/cpuacct.usage",
-            "/sys/fs/cgroup/cpu,cpuacct" + cpu_rel + "/cpuacct.usage"
-        };
-        std::string mf = "/sys/fs/cgroup/memory" + mem_rel + "/memory.usage_in_bytes";
-        if (!isReadableFile(mf)) return false;
-        for (const auto& cf : cpu_candidates) {
-            if (isReadableFile(cf)) {
-                chosen_mode = CgroupMode::V1;
-                chosen_cpu_file = cf;
-                chosen_mem_file = mf;
-                return true;
-            }
-        }
-        return false;
-    };
-
-    // 1. Parse /proc/<pid>/cgroup for cgroup v2 or cgroup v1 hierarchy paths
-    const std::string proc_cg_path = "/proc/" + std::to_string(new_pid) + "/cgroup";
-    bool proc_visible = isReadableFile(proc_cg_path);
-    if (proc_visible) {
-        std::ifstream cg_ifs(proc_cg_path);
-        std::string line;
-        std::string v2_rel;
-        std::string v1_cpu_rel;
-        std::string v1_mem_rel;
-
-        while (std::getline(cg_ifs, line)) {
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            auto c1 = line.find(':');
-            if (c1 == std::string::npos) continue;
-            auto c2 = line.find(':', c1 + 1);
-            if (c2 == std::string::npos) continue;
-
-            std::string hid = line.substr(0, c1);
-            std::string ctrls = line.substr(c1 + 1, c2 - c1 - 1);
-            std::string rel = line.substr(c2 + 1);
-            if (!rel.empty() && rel.front() != '/') rel = "/" + rel;
-
-            if (hid == "0" && ctrls.empty()) {
-                v2_rel = rel;
-            } else if (!ctrls.empty()) {
-                std::stringstream ss(ctrls);
-                std::string tok;
-                while (std::getline(ss, tok, ',')) {
-                    if (tok == "cpuacct") v1_cpu_rel = rel;
-                    else if (tok == "memory") v1_mem_rel = rel;
-                }
-            }
-        }
-
-        if (!v2_rel.empty() && v2_rel != "/") {
-            if (!tryV2Dir("/sys/fs/cgroup" + v2_rel)) {
-                tryV2Dir("/sys/fs/cgroup/unified" + v2_rel);
-            }
-        }
-        if (chosen_mode == CgroupMode::Unknown && !v1_cpu_rel.empty() && !v1_mem_rel.empty()) {
-            tryV1Rel(v1_cpu_rel, v1_mem_rel);
-        }
-    }
-
-    // 2. Fallback to standard systemd docker-<id>.scope and cgroupfs /docker/<id> paths
-    if (chosen_mode == CgroupMode::Unknown && !cid_str.empty()) {
-        const std::string systemd_rel = "/system.slice/docker-" + cid_str + ".scope";
-        const std::string docker_rel = "/docker/" + cid_str;
-        if (!tryV2Dir("/sys/fs/cgroup" + systemd_rel) &&
-            !tryV2Dir("/sys/fs/cgroup" + docker_rel) &&
-            !tryV1Rel(systemd_rel, systemd_rel)) {
-            tryV1Rel(docker_rel, docker_rel);
-        }
-    }
-
-    if (new_pid != cached_container_pid_ || cid_str != cached_container_id_) {
-        prev_container_cpu_us_ = 0;
-        prev_container_wall_us_ = 0;
-    }
-
-    cached_container_pid_ = new_pid;
-    cached_container_id_ = cid_str;
-    pid_proc_visible_ = proc_visible;
-
-    if (chosen_mode == CgroupMode::V2 || chosen_mode == CgroupMode::V1) {
-        cgroup_mode_ = chosen_mode;
-        cgroup_cpu_file_ = std::move(chosen_cpu_file);
-        cgroup_mem_file_ = std::move(chosen_mem_file);
+    if (resolvePidCgroupLocked(new_pid, cid_str)) {
         LOG_INFO("ProcessHostDriver:" + node_name_,
                  std::string("容器独立资源监控已绑定 cgroup ") +
                  (cgroup_mode_ == CgroupMode::V2 ? "v2" : "v1") + ": container=" + crms_container_ +
@@ -349,6 +548,10 @@ bool ProcessHostDriver::resolveContainerCgroupLocked() {
 }
 
 bool ProcessHostDriver::readCgroupMetricsLocked(uint64_t& out_cpu_us, uint64_t& out_mem_bytes) {
+    if (cgroup_mode_ == CgroupMode::ProcPid) {
+        return readProcPidMetricsLocked(cached_container_pid_, out_cpu_us, out_mem_bytes);
+    }
+
     bool cpu_ok = false;
     bool mem_ok = false;
 
@@ -396,6 +599,57 @@ bool ProcessHostDriver::readCgroupMetricsLocked(uint64_t& out_cpu_us, uint64_t& 
     return true;
 }
 
+bool ProcessHostDriver::readProcPidMetricsLocked(int64_t pid, uint64_t& out_cpu_us, uint64_t& out_mem_bytes) {
+    if (pid <= 0) return false;
+    std::ifstream stat_ifs("/proc/" + std::to_string(pid) + "/stat");
+    std::string stat_line;
+    if (!std::getline(stat_ifs, stat_line)) return false;
+    auto rp = stat_line.rfind(')');
+    if (rp == std::string::npos || rp + 2 >= stat_line.size()) return false;
+
+    std::istringstream iss(stat_line.substr(rp + 2));
+    std::vector<std::string> fields;
+    std::string tok;
+    while (iss >> tok) fields.push_back(tok);
+    // After ')': [0]=state, [11]=utime, [12]=stime, [13]=cutime, [14]=cstime
+    if (fields.size() <= 14) return false;
+    uint64_t utime = 0, stime = 0, cutime = 0, cstime = 0;
+    try {
+        utime = std::stoull(fields[11]);
+        stime = std::stoull(fields[12]);
+        cutime = std::stoull(fields[13]);
+        cstime = std::stoull(fields[14]);
+    } catch (...) {
+        return false;
+    }
+    long clk_tck = ::sysconf(_SC_CLK_TCK);
+    if (clk_tck <= 0) clk_tck = 100;
+    out_cpu_us = ((utime + stime + cutime + cstime) * 1000000ULL) / static_cast<uint64_t>(clk_tck);
+
+    uint64_t rss_kb = 0;
+    std::ifstream status_ifs("/proc/" + std::to_string(pid) + "/status");
+    std::string sline;
+    while (std::getline(status_ifs, sline)) {
+        if (sline.rfind("VmRSS:", 0) == 0) {
+            std::istringstream siss(sline.substr(6));
+            siss >> rss_kb;
+            break;
+        }
+    }
+    if (rss_kb == 0) {
+        std::ifstream statm_ifs("/proc/" + std::to_string(pid) + "/statm");
+        uint64_t total_pages = 0, rss_pages = 0;
+        if (statm_ifs >> total_pages >> rss_pages) {
+            long page_sz = ::sysconf(_SC_PAGESIZE);
+            if (page_sz <= 0) page_sz = 4096;
+            out_mem_bytes = rss_pages * static_cast<uint64_t>(page_sz);
+            return true;
+        }
+    }
+    out_mem_bytes = rss_kb * 1024ULL;
+    return true;
+}
+
 bool ProcessHostDriver::fallbackDockerStatsLocked() {
     if (!isValidIdentifier(crms_container_)) return false;
     const int64_t now_ms = nowSteadyMs();
@@ -430,7 +684,7 @@ bool ProcessHostDriver::fallbackDockerStatsLocked() {
 }
 
 void ProcessHostDriver::refreshContainerMetrics(int64_t min_interval_ms) {
-    if (crms_container_.empty() || !isValidIdentifier(crms_container_)) return;
+    if (runtime_mode_ == RuntimeMode::None) return;
 
     std::lock_guard<std::mutex> lk(container_mtx_);
     const int64_t now_ms = nowSteadyMs();
@@ -487,46 +741,63 @@ nlohmann::json ProcessHostDriver::collectHostMetrics() {
     tree_.setAttributeValue(base_path_ + "/主机内存占用率", mem_pct);
     tree_.setAttributeValue(base_path_ + "/主机可用内存MB", avail_mb);
 
-    std::string crms_state = "not_applicable";
+    std::string proc_state = "not_applicable";
     std::string redis_state = "not_applicable";
-    double container_cpu_pct = 0.0;
-    double container_mem_mb = 0.0;
+    double proc_cpu_pct = 0.0;
+    double proc_mem_mb = 0.0;
 
-    if (!crms_container_.empty() && isValidIdentifier(crms_container_)) {
-        crms_state = inspectContainerState(crms_container_);
-        tree_.setAttributeValue(base_path_ + "/业务容器运行状态", crms_state);
-        if (crms_state == "running" || crms_state == "paused") {
+    if (runtime_mode_ != RuntimeMode::None) {
+        {
+            std::lock_guard<std::mutex> lk(container_mtx_);
+            proc_state = inspectRuntimeStateLocked();
+        }
+        if (proc_state == "running" || proc_state == "paused") {
             refreshContainerMetrics(250);
             std::lock_guard<std::mutex> lk(container_mtx_);
-            container_cpu_pct = cached_container_cpu_pct_;
-            container_mem_mb = cached_container_mem_mb_;
+            proc_cpu_pct = cached_container_cpu_pct_;
+            proc_mem_mb = cached_container_mem_mb_;
         } else {
             std::lock_guard<std::mutex> lk(container_mtx_);
             invalidateContainerCacheLocked();
             cached_container_cpu_pct_ = 0.0;
             cached_container_mem_mb_ = 0.0;
         }
-        tree_.setAttributeValue(base_path_ + "/业务容器CPU占用率", container_cpu_pct);
-        tree_.setAttributeValue(base_path_ + "/业务容器内存占用MB", container_mem_mb);
+        tree_.setAttributeValue(base_path_ + "/业务进程状态", proc_state);
+        tree_.setAttributeValue(base_path_ + "/业务容器运行状态", proc_state);
+        tree_.setAttributeValue(base_path_ + "/业务容器CPU占用率", proc_cpu_pct);
+        tree_.setAttributeValue(base_path_ + "/业务容器内存占用MB", proc_mem_mb);
+        if (runtime_mode_ != RuntimeMode::Docker) {
+            tree_.setAttributeValue(base_path_ + "/业务进程CPU占用率", proc_cpu_pct);
+            tree_.setAttributeValue(base_path_ + "/业务进程内存占用MB", proc_mem_mb);
+        }
     }
-    if (!redis_container_.empty()) {
+
+    if (runtime_mode_ == RuntimeMode::Docker && !redis_container_.empty() && isValidIdentifier(redis_container_)) {
         redis_state = inspectContainerState(redis_container_);
         tree_.setAttributeValue(base_path_ + "/Redis容器运行状态", redis_state);
     }
 
+    std::string mode_label = "none";
+    if (runtime_mode_ == RuntimeMode::Docker) mode_label = "docker";
+    else if (runtime_mode_ == RuntimeMode::Systemd) mode_label = "systemd";
+    else if (runtime_mode_ == RuntimeMode::Process) mode_label = "process";
+
     return {
+        {"runtime_mode", mode_label},
         {"cpu_percent", cpu_pct},
         {"mem_percent", mem_pct},
         {"mem_avail_mb", avail_mb},
-        {"container_cpu_percent", container_cpu_pct},
-        {"container_mem_mb", container_mem_mb},
-        {"crms_container_state", crms_state},
+        {"container_cpu_percent", proc_cpu_pct},
+        {"container_mem_mb", proc_mem_mb},
+        {"process_cpu_percent", proc_cpu_pct},
+        {"process_mem_mb", proc_mem_mb},
+        {"process_state", proc_state},
+        {"crms_container_state", proc_state},
         {"redis_container_state", redis_state}
     };
 }
 
 void ProcessHostDriver::initialize() {
-    // Prime CPU jiffies baseline
     sampleCpuPercent();
     double mem_pct = 0.0;
     int64_t avail_mb = 0;
@@ -538,8 +809,7 @@ void ProcessHostDriver::initialize() {
     tree_.registerAttribute(base_path_ + "/主机内存占用率", "Double", mem_pct, true);
     tree_.registerAttribute(base_path_ + "/主机可用内存MB", "Int", avail_mb, true);
 
-    if (!crms_container_.empty() && isValidIdentifier(crms_container_)) {
-        // Prime container cgroup baseline before container state inspection so initial CPU delta is valid
+    if (runtime_mode_ == RuntimeMode::Docker) {
         refreshContainerMetrics(0);
         const std::string init_state = inspectContainerState(crms_container_);
         refreshContainerMetrics(0);
@@ -554,6 +824,7 @@ void ProcessHostDriver::initialize() {
 
         tree_.registerAttribute(base_path_ + "/业务容器名称", "String", crms_container_, true);
         tree_.registerAttribute(base_path_ + "/业务容器运行状态", "String", init_state, true);
+        tree_.registerAttribute(base_path_ + "/业务进程状态", "String", init_state, true);
 
         tree_.registerAttribute(
             base_path_ + "/业务容器CPU占用率", "Double", init_cont_cpu, true,
@@ -578,10 +849,11 @@ void ProcessHostDriver::initialize() {
                 invalidateContainerCache();
                 std::string st = inspectContainerState(crms_container_);
                 tree_.setAttributeValue(base_path_ + "/业务容器运行状态", st);
+                tree_.setAttributeValue(base_path_ + "/业务进程状态", st);
                 refreshContainerMetrics(0);
                 return {rc == 0, rc == 0 ? ("已启动容器 " + crms_container_) : out, {{"state", st}}};
             },
-            "启动当前节点对应的 CRMS 业务容器");
+            "启动当前节点对应的业务容器");
 
         tree_.registerCommand(
             base_path_ + "/停止业务容器", {},
@@ -590,11 +862,12 @@ void ProcessHostDriver::initialize() {
                 invalidateContainerCache();
                 std::string st = inspectContainerState(crms_container_);
                 tree_.setAttributeValue(base_path_ + "/业务容器运行状态", st);
+                tree_.setAttributeValue(base_path_ + "/业务进程状态", st);
                 tree_.setAttributeValue(base_path_ + "/业务容器CPU占用率", 0.0);
                 tree_.setAttributeValue(base_path_ + "/业务容器内存占用MB", 0.0);
                 return {rc == 0, rc == 0 ? ("已停止容器 " + crms_container_) : out, {{"state", st}}};
             },
-            "停止当前节点对应的 CRMS 业务容器");
+            "停止当前节点对应的业务容器");
 
         tree_.registerCommand(
             base_path_ + "/重启业务容器", {},
@@ -603,23 +876,199 @@ void ProcessHostDriver::initialize() {
                 invalidateContainerCache();
                 std::string st = inspectContainerState(crms_container_);
                 tree_.setAttributeValue(base_path_ + "/业务容器运行状态", st);
+                tree_.setAttributeValue(base_path_ + "/业务进程状态", st);
                 refreshContainerMetrics(0);
                 return {rc == 0, rc == 0 ? ("已重启容器 " + crms_container_) : out, {{"state", st}}};
             },
-            "重启当前节点对应的 CRMS 业务容器");
-    }
+            "重启当前节点对应的业务容器");
 
-    if (!redis_container_.empty() && isValidIdentifier(redis_container_)) {
-        tree_.registerAttribute(base_path_ + "/Redis容器运行状态", "String",
-                                inspectContainerState(redis_container_), true);
+        if (!redis_container_.empty() && isValidIdentifier(redis_container_)) {
+            tree_.registerAttribute(base_path_ + "/Redis容器运行状态", "String",
+                                    inspectContainerState(redis_container_), true);
+
+            tree_.registerCommand(
+                base_path_ + "/清空节点Redis缓存", {},
+                [this](const nlohmann::json&) -> CommandResult {
+                    auto [rc, out] = runShellCapture("docker exec " + redis_container_ + " redis-cli FLUSHALL");
+                    return {rc == 0, rc == 0 ? ("已清空 " + redis_container_ + " 缓存: " + out) : out, {{"output", out}}};
+                },
+                "在测试准备或清理阶段清空当前节点 Redis 容器缓存");
+        }
+    } else if (runtime_mode_ == RuntimeMode::Systemd || runtime_mode_ == RuntimeMode::Process) {
+        refreshContainerMetrics(0);
+        std::string init_state;
+        int64_t init_pid = 0;
+        {
+            std::lock_guard<std::mutex> lk(container_mtx_);
+            init_state = inspectRuntimeStateLocked(&init_pid);
+        }
+        refreshContainerMetrics(0);
+
+        double init_cpu = 0.0;
+        double init_mem = 0.0;
+        {
+            std::lock_guard<std::mutex> lk(container_mtx_);
+            init_cpu = cached_container_cpu_pct_;
+            init_mem = cached_container_mem_mb_;
+        }
+
+        const std::string target_label = (runtime_mode_ == RuntimeMode::Systemd)
+                                             ? unit_name_
+                                             : (!process_match_.empty() ? process_match_ : pid_file_);
+        tree_.registerAttribute(base_path_ + "/业务进程名称", "String", target_label, true);
+        tree_.registerAttribute(base_path_ + "/业务进程状态", "String", init_state, true);
+        tree_.registerAttribute(base_path_ + "/业务容器运行状态", "String", init_state, true);
+
+        auto cpu_getter = [this]() -> nlohmann::json {
+            refreshContainerMetrics(250);
+            std::lock_guard<std::mutex> lk(container_mtx_);
+            return cached_container_cpu_pct_;
+        };
+        auto mem_getter = [this]() -> nlohmann::json {
+            refreshContainerMetrics(250);
+            std::lock_guard<std::mutex> lk(container_mtx_);
+            return cached_container_mem_mb_;
+        };
+
+        tree_.registerAttribute(base_path_ + "/业务进程CPU占用率", "Double", init_cpu, true, cpu_getter);
+        tree_.registerAttribute(base_path_ + "/业务进程内存占用MB", "Double", init_mem, true, mem_getter);
+        tree_.registerAttribute(base_path_ + "/业务容器CPU占用率", "Double", init_cpu, true, cpu_getter);
+        tree_.registerAttribute(base_path_ + "/业务容器内存占用MB", "Double", init_mem, true, mem_getter);
+
+        auto syncProcAttrs = [this](const std::string& st) {
+            tree_.setAttributeValue(base_path_ + "/业务进程状态", st);
+            tree_.setAttributeValue(base_path_ + "/业务容器运行状态", st);
+        };
 
         tree_.registerCommand(
-            base_path_ + "/清空节点Redis缓存", {},
-            [this](const nlohmann::json&) -> CommandResult {
-                auto [rc, out] = runShellCapture("docker exec " + redis_container_ + " redis-cli FLUSHALL");
-                return {rc == 0, rc == 0 ? ("已清空 " + redis_container_ + " 缓存: " + out) : out, {{"output", out}}};
+            base_path_ + "/启动业务进程", {},
+            [this, syncProcAttrs](const nlohmann::json&) -> CommandResult {
+                int rc = 0;
+                std::string out;
+                if (runtime_mode_ == RuntimeMode::Systemd) {
+                    std::tie(rc, out) = runShellCapture("systemctl start " + shellQuote(unit_name_));
+                } else if (!start_cmd_.empty()) {
+                    std::string cmd = workdir_.empty()
+                                          ? ("nohup sh -c " + shellQuote(start_cmd_) + " >/dev/null 2>&1 &")
+                                          : ("cd " + shellQuote(workdir_) + " && nohup sh -c " + shellQuote(start_cmd_) + " >/dev/null 2>&1 &");
+                    std::tie(rc, out) = runShellCapture(cmd);
+                    for (int i = 0; i < 15; ++i) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                        std::lock_guard<std::mutex> lk(container_mtx_);
+                        if (resolveProcessPidLocked() > 0) break;
+                    }
+                } else {
+                    return {false, "未配置 start_cmd，无法启动原生进程", {}};
+                }
+                invalidateContainerCache();
+                std::string st;
+                {
+                    std::lock_guard<std::mutex> lk(container_mtx_);
+                    st = inspectRuntimeStateLocked();
+                }
+                syncProcAttrs(st);
+                refreshContainerMetrics(0);
+                return {rc == 0 && st == "running",
+                        (rc == 0 && st == "running") ? ("已启动业务进程 " + node_name_) : (out.empty() ? "进程未运行" : out),
+                        {{"state", st}}};
             },
-            "在测试准备或清理阶段清空当前节点 Redis 容器缓存");
+            "启动当前节点托管的业务进程或 systemd 服务");
+
+        tree_.registerCommand(
+            base_path_ + "/停止业务进程", {},
+            [this, syncProcAttrs](const nlohmann::json&) -> CommandResult {
+                int rc = 0;
+                std::string out;
+                if (runtime_mode_ == RuntimeMode::Systemd) {
+                    std::tie(rc, out) = runShellCapture("systemctl stop " + shellQuote(unit_name_));
+                } else if (!stop_cmd_.empty()) {
+                    std::string cmd = workdir_.empty()
+                                          ? stop_cmd_
+                                          : ("cd " + shellQuote(workdir_) + " && " + stop_cmd_);
+                    std::tie(rc, out) = runShellCapture(cmd);
+                } else {
+                    int64_t pid = 0;
+                    {
+                        std::lock_guard<std::mutex> lk(container_mtx_);
+                        pid = resolveProcessPidLocked();
+                    }
+                    if (pid > 0) {
+                        ::kill(static_cast<pid_t>(pid), SIGTERM);
+                        for (int i = 0; i < 20; ++i) {
+                            if (!isProcessAliveNotZombie(pid)) break;
+                            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                        }
+                        if (isProcessAliveNotZombie(pid)) {
+                            ::kill(static_cast<pid_t>(pid), SIGKILL);
+                        }
+                    }
+                }
+                invalidateContainerCache();
+                std::string st;
+                {
+                    std::lock_guard<std::mutex> lk(container_mtx_);
+                    st = inspectRuntimeStateLocked();
+                }
+                syncProcAttrs(st);
+                tree_.setAttributeValue(base_path_ + "/业务进程CPU占用率", 0.0);
+                tree_.setAttributeValue(base_path_ + "/业务进程内存占用MB", 0.0);
+                tree_.setAttributeValue(base_path_ + "/业务容器CPU占用率", 0.0);
+                tree_.setAttributeValue(base_path_ + "/业务容器内存占用MB", 0.0);
+                return {rc == 0, rc == 0 ? ("已停止业务进程 " + node_name_) : out, {{"state", st}}};
+            },
+            "停止当前节点托管的业务进程或 systemd 服务");
+
+        tree_.registerCommand(
+            base_path_ + "/重启业务进程", {},
+            [this, syncProcAttrs](const nlohmann::json&) -> CommandResult {
+                int rc = 0;
+                std::string out;
+                if (runtime_mode_ == RuntimeMode::Systemd) {
+                    std::tie(rc, out) = runShellCapture("systemctl restart " + shellQuote(unit_name_));
+                } else if (!restart_cmd_.empty()) {
+                    std::string cmd = workdir_.empty()
+                                          ? ("nohup sh -c " + shellQuote(restart_cmd_) + " >/dev/null 2>&1 &")
+                                          : ("cd " + shellQuote(workdir_) + " && nohup sh -c " + shellQuote(restart_cmd_) + " >/dev/null 2>&1 &");
+                    std::tie(rc, out) = runShellCapture(cmd);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                } else {
+                    int64_t pid = 0;
+                    {
+                        std::lock_guard<std::mutex> lk(container_mtx_);
+                        pid = resolveProcessPidLocked();
+                    }
+                    if (pid > 0) {
+                        ::kill(static_cast<pid_t>(pid), SIGTERM);
+                        for (int i = 0; i < 15; ++i) {
+                            if (!isProcessAliveNotZombie(pid)) break;
+                            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                        }
+                    }
+                    if (!start_cmd_.empty()) {
+                        std::string cmd = workdir_.empty()
+                                              ? ("nohup sh -c " + shellQuote(start_cmd_) + " >/dev/null 2>&1 &")
+                                              : ("cd " + shellQuote(workdir_) + " && nohup sh -c " + shellQuote(start_cmd_) + " >/dev/null 2>&1 &");
+                        std::tie(rc, out) = runShellCapture(cmd);
+                        for (int i = 0; i < 15; ++i) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                            std::lock_guard<std::mutex> lk(container_mtx_);
+                            if (resolveProcessPidLocked() > 0) break;
+                        }
+                    }
+                }
+                invalidateContainerCache();
+                std::string st;
+                {
+                    std::lock_guard<std::mutex> lk(container_mtx_);
+                    st = inspectRuntimeStateLocked();
+                }
+                syncProcAttrs(st);
+                refreshContainerMetrics(0);
+                return {rc == 0 && st == "running",
+                        (rc == 0 && st == "running") ? ("已重启业务进程 " + node_name_) : out,
+                        {{"state", st}}};
+            },
+            "重启当前节点托管的业务进程或 systemd 服务");
     }
 }
 

@@ -650,7 +650,8 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
     // Ensure any sampling configured during teardown is also synchronously stopped & persisted before clearActiveRun
     dispatcher_.stopAllNodesSampling();
     sample_agg_.clearActiveRun();
-    const nlohmann::json computed_metrics = MetricAnalyzer::analyzeAndPersist(run_id, store_);
+    const nlohmann::json computed_metrics =
+        MetricAnalyzer::analyzeAndPersist(run_id, store_, assertion_eval_.globalTree().getClusterConfigJson());
 
     RunExecutionContext ctx_snap;
     {

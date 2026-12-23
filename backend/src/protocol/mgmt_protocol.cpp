@@ -52,7 +52,7 @@ nlohmann::json makeEnvelope(const std::string& type,
 
 bool sendFrame(int sock_fd, const nlohmann::json& msg, std::mutex& write_mtx) {
     if (sock_fd < 0) return false;
-    std::string body = msg.dump();
+    std::string body = msg.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     if (body.size() > MAX_FRAME_BYTES) return false;
     uint32_t net_len = htonl(static_cast<uint32_t>(body.size()));
     std::lock_guard<std::mutex> lk(write_mtx);

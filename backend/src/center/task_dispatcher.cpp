@@ -100,11 +100,10 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
         };
     }
 
-    int effective_timeout = std::max(timeout_ms, static_cast<int>(step.value("duration_ms", 0)) + 10000);
+    int meta_timeout = global_tree_.getCommandTimeoutMs(step_path).value_or(0);
+    int effective_timeout = std::max(timeout_ms, meta_timeout);
+    effective_timeout = std::max(effective_timeout, static_cast<int>(step.value("duration_ms", 0)) + 10000);
     effective_timeout = std::max(effective_timeout, static_cast<int>(step.value("timeout_ms", 0)) + 10000);
-    if (step_path.find("重置七节点实验环境") != std::string::npos) {
-        effective_timeout = std::max(effective_timeout, 90000);
-    }
 
     nlohmann::json clean_step = step;
     uint64_t rev = currentPlanRevision();

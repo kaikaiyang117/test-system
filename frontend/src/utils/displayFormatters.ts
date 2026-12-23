@@ -1,10 +1,85 @@
 import type {
   AssertionResultRecord,
+  ManagedNodeStatus,
   MetricSeriesMeta,
+  ResourcePathSuggestion,
   StepLogRecord,
   TestRunSummary,
   ActiveRunState
 } from '@/types/platform'
+
+const NODE_COLOR_PALETTE = [
+  '#1D6FE2',
+  '#15803D',
+  '#2563EB',
+  '#0D9488',
+  '#D97706',
+  '#7C3AED',
+  '#0284C7',
+  '#059669'
+]
+
+export function getNodeColor(nodeName: string, nodeObj?: ManagedNodeStatus | null): string {
+  const cfgColor = nodeObj?.config?.lane_color || nodeObj?.lane_color
+  if (typeof cfgColor === 'string' && cfgColor.trim()) return cfgColor.trim()
+  let h = 0
+  for (let i = 0; i < nodeName.length; i++) {
+    h = (h * 31 + nodeName.charCodeAt(i)) >>> 0
+  }
+  return NODE_COLOR_PALETTE[h % NODE_COLOR_PALETTE.length]
+}
+
+export function getNodeCategoryLabel(nodeName: string, nodeObj?: ManagedNodeStatus | null): string {
+  const cfgLbl = nodeObj?.config?.category_label || nodeObj?.category_label
+  if (typeof cfgLbl === 'string' && cfgLbl.trim()) return cfgLbl.trim()
+  if (nodeObj?.type === 'SIM') return '外部仿真节点'
+  if (nodeObj?.type === 'VIS') return '指控显控节点'
+  if (nodeObj?.type === 'RPI') return '边缘执行节点'
+  if (nodeName === '全局编排判定') return '中心条件与编排'
+  return '受控执行节点'
+}
+
+export function pickDefaultNodeName(nodeOptions: string[], preferred?: string): string {
+  if (preferred && nodeOptions.includes(preferred)) return preferred
+  return nodeOptions[0] || ''
+}
+
+export function pickDefaultSuggestionPath(
+  suggestions: ResourcePathSuggestion[],
+  nodeName: string,
+  kind: 'command' | 'fault' | 'readable' | 'reference'
+): string {
+  const nodePrefix = nodeName ? `/root/${nodeName}/` : '/root/'
+  if (kind === 'fault') {
+    const hit =
+      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && s.path.includes('故障注入控制/注入')) ||
+      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && s.path.includes('注入')) ||
+      suggestions.find(s => s.resourceType === 'Command' && s.path.includes('注入'))
+    return hit?.path || `${nodePrefix}故障注入控制/注入网卡延迟与丢包`
+  }
+  if (kind === 'command') {
+    const hit =
+      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && !s.path.includes('注入')) ||
+      suggestions.find(s => s.resourceType === 'Command')
+    return hit?.path || `${nodePrefix}故障注入控制/清除全部故障`
+  }
+  if (kind === 'reference') {
+    const hit =
+      suggestions.find(s => s.nodeName !== nodeName && s.resourceType === 'Attribute' && s.dataType === 'Double') ||
+      suggestions.find(s => s.resourceType === 'Attribute')
+    return hit?.path || '/root/<参考节点>/<参考属性>'
+  }
+  // readable
+  const businessHit = suggestions.find(
+    s =>
+      s.nodeName === nodeName &&
+      s.resourceType === 'Attribute' &&
+      !isResourceOverheadMetric(s.path) &&
+      !s.path.includes('故障注入控制')
+  )
+  const anyAttr = suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Attribute')
+  return businessHit?.path || anyAttr?.path || `${nodePrefix}主机与进程监控/主机CPU占用率`
+}
 
 /**
  * 仅用于 UI 界面展示层的脱敏与友好化替换，绝不用于修改发往后端 API 或 .tdsl 脚本中的真实路径。
@@ -47,7 +122,9 @@ export function isResourceOverheadMetric(metricPath: string): boolean {
     p.includes('容器内存') ||
     p.includes('可用内存') ||
     p.includes('业务容器CPU') ||
-    p.includes('业务容器内存')
+    p.includes('业务容器内存') ||
+    p.includes('业务进程CPU') ||
+    p.includes('业务进程内存')
   )
 }
 
@@ -73,6 +150,7 @@ export function buildSmartDefaultSeriesMap(seriesList: MetricSeriesMeta[]): Reco
     s =>
       s.node_name === '中心评估指标' ||
       s.metric_path.includes('定位误差') ||
+      s.metric_path.includes('跟踪误差') ||
       s.metric_path.includes('融合置信度')
   )
   const businessSeries = seriesList.filter(
@@ -95,12 +173,15 @@ export function buildSmartDefaultSeriesMap(seriesList: MetricSeriesMeta[]): Reco
       picked.push(faultSeries[0])
     }
   } else {
-    // 仅有容器/主机监控与故障数（如 tc01）：只挑 CPU%，严禁混勾内存 MB！
-    const containerCpu = seriesList.filter(
-      s => s.metric_path.includes('容器CPU占用率') || s.metric_path.includes('业务容器CPU')
+    // 仅有进程/容器/主机监控与故障数：只挑 CPU%，严禁混勾内存 MB！
+    const instanceCpu = seriesList.filter(
+      s =>
+        s.metric_path.includes('容器CPU占用率') ||
+        s.metric_path.includes('业务容器CPU') ||
+        s.metric_path.includes('业务进程CPU')
     )
     const hostCpu = seriesList.filter(s => s.metric_path.includes('主机CPU占用率'))
-    const cpuCandidates = containerCpu.length > 0 ? containerCpu : hostCpu
+    const cpuCandidates = instanceCpu.length > 0 ? instanceCpu : hostCpu
     picked.push(...cpuCandidates.slice(0, 2))
     if (faultSeries.length > 0 && picked.length < 3) {
       picked.push(faultSeries[0])
@@ -120,8 +201,8 @@ export function buildSmartDefaultSeriesMap(seriesList: MetricSeriesMeta[]): Reco
 
 /**
  * 将底层断言表达式转换为人类易读描述：
- * 例如 `/root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1 && /root/岸基指挥节点/CRMS业务状态/协议桥接状态 == "在线已连接"`
- * -> `岸基指挥节点：业务服务在线 = 1，协议桥接状态 = "在线已连接"`
+ * 例如 `/root/node_1/业务状态/业务服务在线 == 1 && /root/node_1/业务状态/协议桥接状态 == "在线已连接"`
+ * -> `node_1：业务服务在线 = 1，协议桥接状态 = "在线已连接"`
  */
 export function formatHumanAssertionExpression(expr: string): string {
   if (!expr || !expr.trim()) return '状态核查条件'

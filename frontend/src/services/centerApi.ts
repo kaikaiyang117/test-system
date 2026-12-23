@@ -12,13 +12,13 @@ export function buildCenterWsUrl(host: string): string {
   return `ws://${host}:${CENTER_WS_PORT}`
 }
 
-async function requestGet(url: string): Promise<any> {
+async function requestGet(url: string, timeoutMs = 120000): Promise<any> {
   if (window.electronAPI?.httpGet) {
-    const res = await window.electronAPI.httpGet(url)
+    const res = await window.electronAPI.httpGet(url, timeoutMs)
     if (res.error) throw new Error(res.error)
     return res.data
   }
-  const resp = await fetch(url)
+  const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
   if (!resp.ok) {
     const txt = await resp.text()
     throw new Error(txt || `HTTP ${resp.status}`)
@@ -26,16 +26,17 @@ async function requestGet(url: string): Promise<any> {
   return resp.json()
 }
 
-async function requestPost(url: string, body: any = {}): Promise<any> {
+async function requestPost(url: string, body: any = {}, timeoutMs = 120000): Promise<any> {
   if (window.electronAPI?.httpPost) {
-    const res = await window.electronAPI.httpPost(url, body)
+    const res = await window.electronAPI.httpPost(url, body, timeoutMs)
     if (res.error) throw new Error(res.error)
     return res.data
   }
   const resp = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs)
   })
   const data = await resp.json().catch(() => ({}))
   if (!resp.ok && data?.error) {
@@ -46,6 +47,10 @@ async function requestPost(url: string, body: any = {}): Promise<any> {
 
 export async function fetchCenterStatus(host: string) {
   return requestGet(`${buildCenterHttpBase(host)}/api/status`)
+}
+
+export async function fetchClusterConfig(host: string) {
+  return requestGet(`${buildCenterHttpBase(host)}/api/cluster`)
 }
 
 export async function fetchGlobalOrNodeTree(host: string, nodeName?: string, forceRefresh = false): Promise<TreeNode> {
@@ -62,13 +67,19 @@ export async function forwardManualCommand(
   host: string,
   nodeName: string,
   path: string,
-  args: Record<string, any>
+  args: Record<string, any>,
+  timeoutMs?: number
 ) {
-  return requestPost(`${buildCenterHttpBase(host)}/api/manual/command`, {
+  const payload: Record<string, any> = {
     node_name: nodeName,
     path,
     args
-  })
+  }
+  if (timeoutMs && timeoutMs > 0) {
+    payload.timeout_ms = timeoutMs
+  }
+  const reqTimeout = timeoutMs && timeoutMs > 0 ? Math.max(timeoutMs + 10000, 120000) : 120000
+  return requestPost(`${buildCenterHttpBase(host)}/api/manual/command`, payload, reqTimeout)
 }
 
 export async function fetchCommandHistory(host: string, pathOrNode = '', limit = 80): Promise<CallHistoryRecord[]> {
@@ -78,7 +89,7 @@ export async function fetchCommandHistory(host: string, pathOrNode = '', limit =
   return (res.history || []) as CallHistoryRecord[]
 }
 
-export async function fetchTestcaseList(host: string): Promise<{ id: string; filename: string }[]> {
+export async function fetchTestcaseList(host: string): Promise<{ id: string; filename: string; case_name?: string }[]> {
   const res = await requestGet(`${buildCenterHttpBase(host)}/api/testcases`)
   return res.testcases || []
 }

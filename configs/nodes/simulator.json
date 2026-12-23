@@ -5,10 +5,66 @@
   "host_ip": "127.0.0.1",
   "username": "mars",
   "type": "SIM",
+  "category_label": "物理环境与真值源",
+  "lane_color": "#D97706",
   "role": "战场物理环境仿真与客观真值采集节点",
+  "runtime": {
+    "mode": "process"
+  },
   "simulator_root": "/home/mars/CLionProjects/unmanned-cluster-simulator",
   "default_scenario": "/home/mars/CLionProjects/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
   "plugin_so": "libsim_replay_ext.so",
+  "simulator_args": [
+    "-m",
+    "simulator",
+    "--ipc",
+    "--crms-7nodes",
+    "--no-record"
+  ],
+  "profile_param_description": "想定配置 (normal / tc07_normal_recovery / tc07_timeout_recovery)",
+  "truth_target_default_id": "可疑目标船",
+  "truth_target_attributes": [
+    {"attr_name": "可疑目标船东向真值m", "field": "east_m", "data_type": "Double", "default_value": 0.0, "precision": 100.0},
+    {"attr_name": "可疑目标船北向真值m", "field": "north_m", "data_type": "Double", "default_value": 0.0, "precision": 100.0},
+    {"attr_name": "可疑目标船航速mps", "field": "speed_mps", "data_type": "Double", "default_value": 0.0, "precision": 100.0}
+  ],
+  "fault_commands": [
+    {
+      "name": "注入仿真故障TC07",
+      "sim_command_type": "fault.inject_tc07",
+      "description": "触发仿真环境预置的 TC07 伴随艇异常与替补接管场景条件",
+      "success_message": "已向仿真环境注入 TC07 协同故障条件"
+    }
+  ],
+  "cluster_readiness": {
+    "reset_command_name": "重置七节点实验环境",
+    "reset_command_description": "停止运行中的仿真进程，调用 reset_experiment.sh 将七节点容器与 Redis 状态干净归零并等待服务恢复就绪",
+    "reset_timeout_ms": 90000,
+    "reset_script": "/home/mars/CLionProjects/unmanned-cluster-simulator/deploy/scripts/reset_experiment.sh",
+    "reset_script_args": ["--all", "--7nodes", "--variant", "${variant}"],
+    "variant_default": "V1",
+    "variant_description": "部署方案变体 (V1: 1号无人艇融合 / V2: 岸基指挥节点融合)",
+    "variant_focus_nodes": {
+      "V1": "1号无人艇",
+      "V2": "岸基指挥节点"
+    },
+    "focus_node_extra_query": "多源航迹融合/融合状态/服务进程号",
+    "focus_node_extra_label": "TrackFusionService",
+    "ready_summary_template": "七节点 CRMS 容器、42 条二环单播邻居边及全部 BasicService 已恢复就绪 (variant=${variant})",
+    "probe_nodes": [
+      {"name": "岸基指挥节点", "host": "127.0.0.1", "app_slug": "shore", "cli_port": 29898, "sim_port": 29901},
+      {"name": "固定翼无人机", "host": "127.0.0.1", "app_slug": "fixedwing", "cli_port": 39898, "sim_port": 39901},
+      {"name": "多旋翼无人机", "host": "127.0.0.1", "app_slug": "multirotor", "cli_port": 49898, "sim_port": 49901},
+      {"name": "1号无人艇", "host": "127.0.0.1", "app_slug": "usv_1", "cli_port": 19898, "sim_port": 19901},
+      {"name": "2号无人艇", "host": "127.0.0.1", "app_slug": "usv_2", "cli_port": 59898, "sim_port": 59901},
+      {"name": "3号无人艇", "host": "127.0.0.1", "app_slug": "usv_3", "cli_port": 60898, "sim_port": 60901},
+      {"name": "中继浮标节点", "host": "127.0.0.1", "app_slug": "relay", "cli_port": 61898, "sim_port": 61901}
+    ],
+    "node_ready_queries": [
+      "RETRIEVE FROM /root/global;",
+      "RETRIEVE FROM /root/${node_name}/业务服务/服务在线;"
+    ]
+  },
   "center_host": "127.0.0.1",
   "center_tcp_port": 10087,
   "heartbeat_interval_ms": 5000,

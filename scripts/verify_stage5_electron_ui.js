@@ -124,8 +124,14 @@ app.whenReady().then(async () => {
         const kbdCount = modalCard ? modalCard.querySelectorAll('kbd').length : 0;
         const closeBtn = modalCard?.querySelector('.shortcuts-ok-btn') || modalCard?.querySelector('.hdr-close-x');
         if (closeBtn) closeBtn.click();
-        await new Promise(r => setTimeout(r, 250));
-        const closed = !document.querySelector('.shortcuts-modal-card');
+        let closed = false;
+        for (let i = 0; i < 20; i++) {
+          await new Promise(r => setTimeout(r, 80));
+          if (!document.querySelector('.shortcuts-modal-card')) {
+            closed = true;
+            break;
+          }
+        }
         return {
           ok: Boolean(modalCard) && title.includes('操作指南') && kbdCount >= 4 && closed,
           title,

@@ -243,7 +243,7 @@
                     v-model="editingNoteDraft"
                     type="text"
                     class="note-inline-input"
-                    placeholder="备注（如：方案一·艇端融合）"
+                    placeholder="备注（如：方案A / 弱网工况）"
                     maxlength="40"
                     @keydown.enter.prevent="commitRunNote(r.run_id)"
                     @keydown.esc.prevent="cancelEditRunNote"
@@ -570,7 +570,7 @@
                 </tr>
                 <tr v-if="alignedCompareMetrics.length === 0">
                   <td colspan="7" class="empty-td">
-                    当前所选两个测试批次均未包含专项定量评估指标（如航迹融合定位误差 RMSE/MAE 或故障接管恢复耗时），可选择协同搜探或故障接管类正式业务批次进行定量指标比对。
+                    当前所选两个测试批次均未包含专项定量评估指标（如定位跟踪误差 RMSE/MAE 或故障恢复耗时），可选择包含评估规则的正式业务批次进行定量指标比对。
                   </td>
                 </tr>
               </tbody>
@@ -607,7 +607,7 @@
                 v-else-if="!(editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header')"
                 type="button"
                 class="hdr-add-note-btn"
-                title="为当前批次添加方案/工况备注标签（如：方案一·艇端融合、20%丢包弱网）"
+                title="为当前批次添加方案/工况备注标签（如：方案A、高丢包弱网）"
                 @click="startEditRunNote(displayRunSummary.run_id, 'header')"
               >
                 + 备注
@@ -624,7 +624,7 @@
                   v-model="editingNoteDraft"
                   type="text"
                   class="note-inline-input hdr-input"
-                  placeholder="输入当前批次备注（如：方案一·艇端融合 / 20%丢包弱网）..."
+                  placeholder="输入当前批次备注（如：方案A / 高丢包弱网）..."
                   maxlength="40"
                   @keydown.enter.prevent="commitRunNote(displayRunSummary.run_id)"
                   @keydown.esc.prevent="cancelEditRunNote"
@@ -913,7 +913,7 @@
           </div>
         </div>
         <div class="live-metrics-hint" v-else-if="isLiveMode && store.activeRun.running">
-          测试正在运行中：执行阶段结束后中心节点将自动配对汇总航迹融合定位误差（RMSE / MAE）以及故障检出与替补接管恢复耗时指标。
+          测试正在运行中：执行阶段结束后中心节点将按集群 metric_rules 配置自动配对汇总定量评估误差（RMSE / MAE）以及故障检出与恢复耗时指标。
         </div>
       </section>
 
@@ -1766,11 +1766,11 @@ const caseGroupExpandedOverrides = ref<Record<string, boolean>>({})
 
 const RUN_NOTES_STORAGE_KEY = 'thesis.runNotes'
 const BATCH_NOTE_PRESETS = [
-  '方案一·艇端融合',
-  '方案二·岸基融合',
+  '基线方案',
+  '对比方案',
   '常态基线对照',
-  '20%丢包弱网',
-  '断连替补接管'
+  '弱网延迟丢包',
+  '断连替补恢复'
 ]
 
 function loadRunNotesFromStorage(): Record<string, string> {
@@ -1957,21 +1957,12 @@ const enabledResourceSeries = ref<Record<string, boolean>>({})
 const nowTickMs = ref(Date.now())
 let liveClockTimer: ReturnType<typeof setInterval> | null = null
 
-const KNOWN_FORMAL_CASE_KEYWORDS = [
-  '八节点集群基线连通性',
-  '七节点无故障协同搜探',
-  '2号无人艇断连失能与3号无人艇自主替补接管',
-  '基础服务动态卸载容错与在线热重载',
-  '中继浮标与领航艇并发弱网延迟丢包',
-  '相对时间窗口约束与后台事件触发协同守卫'
-]
-
 function isGuaranteedFormalRun(r: TestRunSummary): boolean {
   if (isFormalBusinessRun(r)) return true
   const name = (r.case_name || '').trim()
   const rid = (r.run_id || '').trim()
-  if (/tc0[1-6]/i.test(name) || /tc0[1-6]/i.test(rid)) return true
-  return KNOWN_FORMAL_CASE_KEYWORDS.some(kw => name.includes(kw))
+  if (/tc0[1-9]/i.test(name) || /tc0[1-9]/i.test(rid)) return true
+  return false
 }
 
 const formalFilteredRuns = computed(() =>
@@ -3583,8 +3574,6 @@ const renderedEventMarkers = computed(() => {
     const tp = s.target_path || ''
     const sn = s.step_name || ''
     const shortNode = sanitizeDisplayText(s.node_name || '')
-      .replace('无人艇', '艇')
-      .replace('无人机', '机')
       .replace('节点', '')
 
     if (isFaultInjectionLog(s)) {

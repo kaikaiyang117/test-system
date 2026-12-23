@@ -54,19 +54,34 @@ HttpPortDriver::HttpPortDriver(nlohmann::json node_config, ResourceTree& tree)
     : cfg_(std::move(node_config)), tree_(tree) {
     node_name_ = cfg_.value("name", "node");
     base_path_ = "/root/" + node_name_ + "/端口与接口状态";
+    const std::string default_host = cfg_.value("host_ip", "127.0.0.1");
 
-    auto addIfPresent = [this](const std::string& key, const std::string& label, const std::string& attr) {
+    auto addIfPresent = [this, &default_host](const std::string& key, const std::string& label, const std::string& attr) {
         int p = cfg_.value(key, 0);
         if (p > 0) {
-            ports_.push_back({label, attr, "127.0.0.1", p});
+            ports_.push_back({label, attr, default_host, p});
         }
     };
-    addIfPresent("cli_port",          "CRMS命令端口",     "CLI端口可达");
+    addIfPresent("cli_port",          "主控命令端口",     "CLI端口可达");
     addIfPresent("interop_port",      "互操作脚本端口",   "互操作端口可达");
     addIfPresent("rest_port",         "内核查询端口",     "内核查询端口可达");
-    addIfPresent("sim_port",          "仿真适配端口",     "仿真适配端口可达");
+    addIfPresent("sim_port",          "仿真适配端口",     "仿真适配端口");
     addIfPresent("webview_http_port", "显控HTTP端口",     "显控HTTP端口可达");
     addIfPresent("webview_ws_port",   "显控WebSocket端口","显控WS端口可达");
+
+    // Generic monitored_ports array from node config
+    if (cfg_.contains("monitored_ports") && cfg_["monitored_ports"].is_array()) {
+        for (const auto& item : cfg_["monitored_ports"]) {
+            if (!item.is_object()) continue;
+            int p = item.value("port", 0);
+            std::string attr = item.value("attr", item.value("name", ""));
+            std::string label = item.value("label", attr);
+            std::string host = item.value("host", default_host);
+            if (p > 0 && !attr.empty()) {
+                ports_.push_back({label, attr, host, p});
+            }
+        }
+    }
 }
 
 void HttpPortDriver::initialize() {
@@ -81,11 +96,14 @@ void HttpPortDriver::initialize() {
         {"响应耗时ms", "Double"}
     });
 
+    const std::string def_host = cfg_.value("host_ip", "127.0.0.1");
+    const int def_port = ports_.empty() ? 8080 : ports_.front().port;
+
     tree_.registerCommand(
         base_path_ + "/检测TCP端口",
         {
-            {"host", "String", "127.0.0.1", "目标主机 IP"},
-            {"port", "Int", 19898, "目标 TCP 端口号"},
+            {"host", "String", def_host, "目标主机 IP"},
+            {"port", "Int", def_port, "目标 TCP 端口号"},
             {"timeout_ms", "Int", 500, "连接超时时间 (ms)"}
         },
         [](const nlohmann::json& args) -> CommandResult {
@@ -106,8 +124,8 @@ void HttpPortDriver::initialize() {
     tree_.registerCommand(
         base_path_ + "/请求HTTP状态接口",
         {
-            {"host", "String", "127.0.0.1", "HTTP 服务地址"},
-            {"port", "Int", 28080, "HTTP 服务端口"},
+            {"host", "String", def_host, "HTTP 服务地址"},
+            {"port", "Int", 8080, "HTTP 服务端口"},
             {"path", "String", "/", "HTTP 请求路径"}
         },
         [](const nlohmann::json& args) -> CommandResult {

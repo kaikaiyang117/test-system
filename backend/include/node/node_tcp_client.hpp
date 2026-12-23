@@ -1,11 +1,14 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 #include <nlohmann/json.hpp>
 #include "common/resource_tree.hpp"
 
@@ -34,8 +37,17 @@ public:
     bool isConnected() const { return connected_.load(); }
 
 private:
+    struct DownlinkTask {
+        std::string type;
+        std::string req_id;
+        nlohmann::json payload;
+    };
+
     void connectionLoop();
     void heartbeatLoop();
+    void workerLoop();
+    void controlLoop();
+    void enqueueDownlinkTask(std::string type, std::string req_id, nlohmann::json payload);
 
     nlohmann::json node_config_;
     std::string node_name_;
@@ -54,6 +66,20 @@ private:
 
     std::thread conn_thread_;
     std::thread hb_thread_;
+
+    // Controlled worker pool for normal commands / steps (replaces detached threads)
+    static constexpr std::size_t kWorkerCount = 4;
+    static constexpr std::size_t kMaxTaskQueueSize = 64;
+    std::vector<std::thread> worker_threads_;
+    std::mutex task_mtx_;
+    std::condition_variable task_cv_;
+    std::deque<DownlinkTask> task_queue_;
+
+    // Dedicated high-priority fast channel for MSG_CANCEL_TASK / MSG_CONFIG_SAMPLING
+    std::thread ctrl_thread_;
+    std::mutex ctrl_mtx_;
+    std::condition_variable ctrl_cv_;
+    std::deque<DownlinkTask> ctrl_queue_;
 
     std::mutex sync_mtx_;
     bool has_last_sync_ = false;

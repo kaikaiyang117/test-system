@@ -1,6 +1,7 @@
 #include "center/global_resource_tree.hpp"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numeric>
 #include <sstream>
 #include "common/resource_tree.hpp"
@@ -249,6 +250,90 @@ std::optional<nlohmann::json> GlobalResourceTree::readGlobalValue(const std::str
     }
     nlohmann::json global_tree = getGlobalTreeJson();
     return ResourceTree::queryFrontendTreeJson(global_tree, q);
+}
+
+std::optional<int> GlobalResourceTree::getCommandTimeoutMs(const std::string& path) const {
+    if (path.rfind("/root/", 0) != 0) return std::nullopt;
+    std::string rest = path.substr(6);
+    auto slash = rest.find('/');
+    std::string node_name = (slash == std::string::npos) ? rest : rest.substr(0, slash);
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end() || it->second.subtree.empty()) return std::nullopt;
+
+    std::vector<std::string> parts;
+    std::stringstream ss(path);
+    std::string seg;
+    while (std::getline(ss, seg, '/')) {
+        if (!seg.empty()) parts.push_back(seg);
+    }
+    const nlohmann::json* cur = &it->second.subtree;
+    std::size_t start_idx = (!parts.empty() && parts[0] == "root") ? 1 : 0;
+    for (std::size_t i = start_idx; i < parts.size(); ++i) {
+        if (!cur->contains("children") || !(*cur)["children"].is_array()) return std::nullopt;
+        const nlohmann::json* next = nullptr;
+        for (const auto& ch : (*cur)["children"]) {
+            if (ch.value("resourceName", "") == parts[i]) {
+                next = &ch;
+                break;
+            }
+        }
+        if (!next) return std::nullopt;
+        cur = next;
+    }
+    if (cur->value("resourceType", "") == "Command" && cur->contains("timeout_ms") && (*cur)["timeout_ms"].is_number_integer()) {
+        int tmo = (*cur)["timeout_ms"].get<int>();
+        if (tmo > 0) return tmo;
+    }
+    return std::nullopt;
+}
+
+std::string GlobalResourceTree::resolveNativeCommandPath(const std::string& node_name) const {
+    if (node_name.empty()) return "";
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it != nodes_.end()) {
+        // 1. Search live reported subtree for a Command accepting sql_cmd parameter
+        if (!it->second.subtree.empty()) {
+            std::string found;
+            std::function<void(const nlohmann::json&)> walk = [&](const nlohmann::json& j) {
+                if (!found.empty() || !j.is_object()) return;
+                if (j.value("resourceType", "") == "Command") {
+                    bool has_sql_param = false;
+                    if (j.contains("params") && j["params"].is_object() && j["params"].contains("sql_cmd")) {
+                        has_sql_param = true;
+                    }
+                    if (!has_sql_param && j.contains("paramDefs") && j["paramDefs"].is_array()) {
+                        for (const auto& p : j["paramDefs"]) {
+                            if (p.is_object() && p.value("name", "") == "sql_cmd") {
+                                has_sql_param = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (has_sql_param && j.contains("path") && j["path"].is_string()) {
+                        found = j["path"].get<std::string>();
+                        return;
+                    }
+                }
+                if (j.contains("children") && j["children"].is_array()) {
+                    for (const auto& ch : j["children"]) walk(ch);
+                }
+            };
+            walk(it->second.subtree);
+            if (!found.empty()) return found;
+        }
+        // 2. Check node config business_subtree / native_stmt_command
+        const auto& cfg = it->second.config;
+        if (cfg.is_object()) {
+            std::string sub = cfg.value("business_subtree", "");
+            std::string cmd = cfg.value("native_stmt_command", "");
+            if (!sub.empty() && !cmd.empty()) {
+                return "/root/" + node_name + "/" + sub + "/" + cmd;
+            }
+        }
+    }
+    return "/root/" + node_name + "/CRMS业务状态/执行CRMS语句";
 }
 
 std::vector<std::string> GlobalResourceTree::listConfiguredNodeNames() const {

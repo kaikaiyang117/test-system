@@ -7,6 +7,94 @@
     "ws_port": 10089,
     "tcp_mgmt_port": 10087
   },
+  "assembly_presets": [
+    {
+      "id": "V1",
+      "label": "装配方案一 (艇端融合)",
+      "tooltip": "将七节点协同集群重置为艇端融合实验基线",
+      "confirm_title": "确认执行「装配方案一 (艇端融合)」集群重置？",
+      "description": "将 1号无人艇配置为编队前线融合核心，其余无人平台与岸基指挥节点按艇端融合拓扑协同。\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。",
+      "impact_detail": "受影响节点：7 个协同容器节点（岸基指挥节点、固定翼无人机、多旋翼无人机、1~3号无人艇、中继浮标节点）+ 仿真环境节点。",
+      "confirm_text": "确认装配方案一",
+      "progress_hint": "正在重置七节点容器状态与协同配置",
+      "target_node": "仿真环境节点",
+      "command_path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+      "args": {
+        "variant": "V1"
+      },
+      "timeout_ms": 90000
+    },
+    {
+      "id": "V2",
+      "label": "装配方案二 (岸基融合)",
+      "tooltip": "将七节点协同集群重置为岸基融合实验基线",
+      "confirm_title": "确认执行「装配方案二 (岸基融合)」集群重置？",
+      "description": "将岸基指挥节点配置为中心集中融合核心，各无人艇与无人机前端采集上报。\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。",
+      "impact_detail": "受影响节点：7 个协同容器节点（岸基指挥节点、固定翼无人机、多旋翼无人机、1~3号无人艇、中继浮标节点）+ 仿真环境节点。",
+      "confirm_text": "确认装配方案二",
+      "progress_hint": "正在重置七节点容器状态与协同配置",
+      "target_node": "仿真环境节点",
+      "command_path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+      "args": {
+        "variant": "V2"
+      },
+      "timeout_ms": 90000
+    }
+  ],
+  "fault_clear_action": {
+    "relative_command_path": "故障注入控制/清除全部故障"
+  },
+  "metric_rules": [
+    {
+      "type": "spatial_error_2d",
+      "name_prefix": "航迹融合",
+      "derived_sample_path": "/root/中心评估指标/航迹融合定位误差m",
+      "truth_x_path": "/root/仿真环境节点/客观真值态势/可疑目标船东向真值m",
+      "truth_y_path": "/root/仿真环境节点/客观真值态势/可疑目标船北向真值m",
+      "candidate_sources": [
+        {
+          "node": "1号无人艇",
+          "x_path": "/root/1号无人艇/CRMS业务状态/融合东向坐标m",
+          "y_path": "/root/1号无人艇/CRMS业务状态/融合北向坐标m",
+          "valid_path": "/root/1号无人艇/CRMS业务状态/融合航迹已建立",
+          "valid_value": 1
+        },
+        {
+          "node": "岸基指挥节点",
+          "x_path": "/root/岸基指挥节点/CRMS业务状态/融合东向坐标m",
+          "y_path": "/root/岸基指挥节点/CRMS业务状态/融合北向坐标m",
+          "valid_path": "/root/岸基指挥节点/CRMS业务状态/融合航迹已建立",
+          "valid_value": 1
+        }
+      ],
+      "pair_window_ms": 600,
+      "min_dedup_interval_ms": 40,
+      "threshold": 25.0,
+      "unit": "m",
+      "rmse_metric_name": "航迹融合定位RMSE",
+      "mae_metric_name": "航迹融合平均误差MAE",
+      "max_metric_name": "航迹融合最大误差Max",
+      "count_metric_name": "航迹融合配对样本数",
+      "count_unit": "点"
+    },
+    {
+      "type": "fault_recovery_latency",
+      "fault_action_patterns": [
+        "/故障注入控制/注入",
+        "/故障注入控制/暂停",
+        "注入仿真故障TC07"
+      ],
+      "fallback_fault_patterns": [
+        "/停止基础服务"
+      ],
+      "detect_attr_suffix": "南侧故障已检出",
+      "detect_metric_name": "故障检出耗时",
+      "recovery_attr_suffix": "替补接替已就位",
+      "recovery_metric_name": "替补接管恢复耗时",
+      "recovery_label": "3号无人艇 替补接替已就位",
+      "unit": "ms"
+    }
+  ],
   "nodes": [
     {
       "name": "岸基指挥节点",
@@ -15,7 +103,14 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "VIS",
+      "category_label": "指挥指控节点",
+      "lane_color": "#15803D",
       "role": "岸基任务指控与态势显控节点",
+      "runtime": {
+        "mode": "docker",
+        "container": "crms-shore",
+        "aux_container": "redis-shore"
+      },
       "crms_container": "crms-shore",
       "redis_container": "redis-shore",
       "cli_port": 29898,
@@ -40,7 +135,14 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
+      "category_label": "空中侦察节点",
+      "lane_color": "#2563EB",
       "role": "广域巡逻侦察节点",
+      "runtime": {
+        "mode": "docker",
+        "container": "crms-fixedwing",
+        "aux_container": "redis-fixedwing"
+      },
       "crms_container": "crms-fixedwing",
       "redis_container": "redis-fixedwing",
       "cli_port": 39898,
@@ -64,7 +166,14 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
+      "category_label": "空中侦察节点",
+      "lane_color": "#2563EB",
       "role": "抵近光电查证节点",
+      "runtime": {
+        "mode": "docker",
+        "container": "crms-multirotor",
+        "aux_container": "redis-multirotor"
+      },
       "crms_container": "crms-multirotor",
       "redis_container": "redis-multirotor",
       "cli_port": 49898,
@@ -89,7 +198,14 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
+      "category_label": "水面协同节点",
+      "lane_color": "#1D6FE2",
       "role": "护航编队主领航与航迹融合节点",
+      "runtime": {
+        "mode": "docker",
+        "container": "crms-usv-1",
+        "aux_container": "redis-usv-1"
+      },
       "crms_container": "crms-usv-1",
       "redis_container": "redis-usv-1",
       "cli_port": 19898,
@@ -121,7 +237,14 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
+      "category_label": "水面协同节点",
+      "lane_color": "#1D6FE2",
       "role": "护航编队右翼协同节点",
+      "runtime": {
+        "mode": "docker",
+        "container": "crms-usv-2",
+        "aux_container": "redis-usv-2"
+      },
       "crms_container": "crms-usv-2",
       "redis_container": "redis-usv-2",
       "cli_port": 59898,
@@ -147,7 +270,14 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
+      "category_label": "水面协同节点",
+      "lane_color": "#1D6FE2",
       "role": "护航编队左翼与备份接管节点",
+      "runtime": {
+        "mode": "docker",
+        "container": "crms-usv-3",
+        "aux_container": "redis-usv-3"
+      },
       "crms_container": "crms-usv-3",
       "redis_container": "redis-usv-3",
       "cli_port": 60898,
@@ -173,7 +303,14 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
+      "category_label": "通信中继节点",
+      "lane_color": "#14B8A6",
       "role": "跨域通信链路中继节点",
+      "runtime": {
+        "mode": "docker",
+        "container": "crms-relay",
+        "aux_container": "redis-relay"
+      },
       "crms_container": "crms-relay",
       "redis_container": "redis-relay",
       "cli_port": 61898,
@@ -197,7 +334,12 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "SIM",
+      "category_label": "物理环境与真值源",
+      "lane_color": "#D97706",
       "role": "战场物理环境仿真与客观真值采集节点",
+      "runtime": {
+        "mode": "process"
+      },
       "simulator_root": "/home/mars/CLionProjects/unmanned-cluster-simulator",
       "default_scenario": "/home/mars/CLionProjects/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
       "plugin_so": "libsim_replay_ext.so"

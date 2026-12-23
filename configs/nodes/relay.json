@@ -5,7 +5,14 @@
   "host_ip": "127.0.0.1",
   "username": "mars",
   "type": "RPI",
+  "category_label": "通信中继节点",
+  "lane_color": "#14B8A6",
   "role": "跨域通信链路中继节点",
+  "runtime": {
+    "mode": "docker",
+    "container": "crms-relay",
+    "aux_container": "redis-relay"
+  },
   "crms_container": "crms-relay",
   "redis_container": "redis-relay",
   "cli_port": 61898,
@@ -15,6 +22,42 @@
   "webview_http_port": 61880,
   "webview_ws_port": 61999,
   "plugin_so": "libcrms_protocol_ext.so",
+  "business_subtree": "CRMS业务状态",
+  "native_stmt_command": "执行CRMS语句",
+  "forbidden_truth_keys": [
+    "truth_target",
+    "truth_position_m",
+    "truth_velocity_mps",
+    "truth_identity",
+    "可疑目标船"
+  ],
+  "watched_attributes": [
+    {"source_path": "业务服务/服务在线", "local_name": "业务服务在线", "data_type": "Int", "default_value": 0},
+    {"source_path": "业务服务/已加载服务列表", "local_name": "已加载服务列表", "data_type": "String", "default_value": ""},
+    {"source_path": "业务服务/活跃服务数", "local_name": "活跃服务数", "data_type": "Int", "default_value": 0},
+    {"source_path": "业务服务/最近互操作脚本", "local_name": "最近互操作脚本", "data_type": "String", "default_value": ""},
+    {"source_path": "业务服务/互操作执行计数", "local_name": "互操作执行计数", "data_type": "Int", "default_value": 0},
+    {"source_path": "中继转发/中继转发使能", "local_name": "中继转发使能", "data_type": "Int", "default_value": 0},
+    {"source_path": "中继转发/空中链路可达", "local_name": "空中链路可达", "data_type": "Int", "default_value": 0},
+    {"source_path": "中继转发/累计转发计数", "local_name": "累计转发计数", "data_type": "Int", "default_value": 0}
+  ],
+  "watched_tables": [
+    {
+      "source_path": "中继转发/空中航迹中继表",
+      "local_name": "空中航迹中继表",
+      "row_limit": 60,
+      "columns": [
+        ["sim_time_ms", "Int"],
+        ["relay_seq", "Int"],
+        ["origin_node", "String"],
+        ["via_node", "String"],
+        ["track_id", "String"],
+        ["est_east_m", "Double"],
+        ["est_north_m", "Double"],
+        ["confidence", "Double"]
+      ]
+    }
+  ],
   "expected_services": [
     "BuoyRelayService"
   ],

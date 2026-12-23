@@ -1,5 +1,9 @@
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #include <csignal>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -56,6 +60,16 @@ int main(int argc, char** argv) {
     const std::string db_path = center_cfg.value("sqlite_db_path", "/home/mars/thesis-project/runtime/test_records.db");
     std::filesystem::create_directories(std::filesystem::path(db_path).parent_path());
 
+    const std::string lock_path = db_path + ".lock";
+    int lock_fd = ::open(lock_path.c_str(), O_CREAT | O_RDWR, 0644);
+    if (lock_fd >= 0) {
+        if (::flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
+            std::cerr << "已有 test_center 实例正在运行 (lock=" << lock_path << ")，拒绝重复启动!\n";
+            ::close(lock_fd);
+            return 3;
+        }
+    }
+
     thesis::SqliteStore store;
     if (!store.open(db_path)) {
         return 1;
@@ -109,5 +123,9 @@ int main(int argc, char** argv) {
     tcp_server.stop();
     ws_server.stop();
     store.close();
+    if (lock_fd >= 0) {
+        ::flock(lock_fd, LOCK_UN);
+        ::close(lock_fd);
+    }
     return 0;
 }

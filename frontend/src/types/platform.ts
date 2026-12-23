@@ -4,13 +4,36 @@ export type PlatformType = 'RPI' | 'SIM' | 'VIS'
 export type WorkspaceTab = 'topology' | 'editor' | 'monitor' | 'reports'
 
 export interface HostMetrics {
+  runtime_mode?: 'docker' | 'systemd' | 'process' | 'none' | string
   cpu_percent?: number
   mem_percent?: number
   mem_avail_mb?: number
   container_cpu_percent?: number
   container_mem_mb?: number
+  process_cpu_percent?: number
+  process_mem_mb?: number
+  process_state?: string
   crms_container_state?: string
   redis_container_state?: string
+}
+
+export interface AssemblyPresetConfig {
+  id: string
+  label: string
+  tooltip?: string
+  confirm_title?: string
+  description?: string
+  impact_detail?: string
+  confirm_text?: string
+  progress_hint?: string
+  target_node: string
+  command_path: string
+  args?: Record<string, any>
+  timeout_ms?: number
+}
+
+export interface FaultClearActionConfig {
+  relative_command_path: string
 }
 
 export interface ManagedNodeStatus {
@@ -19,6 +42,8 @@ export interface ManagedNodeStatus {
   ip: string
   type: PlatformType
   role: string
+  category_label?: string
+  lane_color?: string
   online: boolean
   last_heartbeat_ms: number
   remote_endpoint: string

@@ -276,7 +276,8 @@ void ResourceTree::registerCommand(const std::string& path,
                                    const std::vector<CommandParamDef>& params,
                                    CommandHandler handler,
                                    const std::string& description,
-                                   const std::vector<std::string>& lock_prefixes) {
+                                   const std::vector<std::string>& lock_prefixes,
+                                   int timeout_ms) {
     auto parts = splitPath(path);
     if (parts.empty()) return;
     std::string leaf_name = parts.back();
@@ -319,6 +320,16 @@ void ResourceTree::registerCommand(const std::string& path,
     node->description = description;
     node->exec_status = "Idle";
     node->lock_prefixes = std::move(effective_locks);
+    node->timeout_ms = timeout_ms;
+}
+
+bool ResourceTree::setCommandTimeoutMs(const std::string& path, int timeout_ms) {
+    std::string norm = normalizePath(path);
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    auto it = index_.find(norm);
+    if (it == index_.end() || it->second->kind != ResourceKind::Command) return false;
+    it->second->timeout_ms = timeout_ms;
+    return true;
 }
 
 CommandResult ResourceTree::invokeCommand(const std::string& path, const nlohmann::json& args) {
@@ -598,6 +609,7 @@ nlohmann::json ResourceTree::serializeNodeToFrontend(const ResourceNode::Ptr& no
         j["description"] = node->description;
         j["execStatus"] = node->exec_status;
         j["lockPrefixes"] = node->lock_prefixes;
+        j["timeout_ms"] = node->timeout_ms > 0 ? node->timeout_ms : 30000;
     }
     return j;
 }

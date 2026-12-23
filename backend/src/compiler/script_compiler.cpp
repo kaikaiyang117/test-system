@@ -650,6 +650,9 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 addDiag(line + sub_ln - 1, col + sub_col - 1, "error",
                         "内嵌 DRMS 语句 ANTLR4 语法校验未通过: " + antlr_err);
             }
+            std::string native_cmd_path = global_tree
+                ? global_tree->resolveNativeCommandPath(node_name)
+                : ("/root/" + node_name + "/CRMS业务状态/执行CRMS语句");
             out = {
                 {"_line", line},
                 {"_col", col},
@@ -659,7 +662,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"type", "step"},
                 {"action", "command"},
                 {"category", "command"},
-                {"path", "/root/" + node_name + "/CRMS业务状态/执行CRMS语句"},
+                {"path", native_cmd_path},
                 {"args", {{"sql_cmd", stmt}}},
                 {"drms_statement", stmt}
             };
@@ -1249,7 +1252,13 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         if (node.empty() && s.contains("path") && s["path"].is_string()) {
             node = AssertionEvaluator::extractOwnerNodeFromPath(s["path"].get<std::string>());
         }
-        if (node.empty()) node = "岸基指挥节点";
+        if (node.empty()) {
+            if (global_tree) {
+                auto configured = global_tree->listConfiguredNodeNames();
+                if (!configured.empty()) node = configured.front();
+            }
+            if (node.empty()) node = "node_1";
+        }
         return pad + "步骤 " + sid + " [" + node + "] " + formatTimeWindow(s) + formatStepActionOnly(s);
     };
 

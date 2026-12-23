@@ -75,24 +75,41 @@ fi
 echo "[verify_stage5_ui] 中心服务 ${CENTER_URL} 与 8 个受控节点已就绪。"
 
 check_vite_ready() {
-    curl -fsS --noproxy '*' --max-time 2 "${VITE_URL}" >/dev/null 2>&1
+    local url="${1:-${VITE_URL}}"
+    curl -fsS --noproxy '*' --max-time 2 "${url}" >/dev/null 2>&1 || return 1
+    local probe_path body
+    for probe_path in "/src/stores/testPlatform.ts" "/src/components/views/ClusterTopologyView.vue" "/src/components/views/FlowScriptEditorView.vue"; do
+        body="$(curl -fsS --noproxy '*' --max-time 3 "${url%/}${probe_path}" 2>/dev/null || true)"
+        if [ -z "${body}" ] || grep -q 'write EPIPE\|Internal Server Error\|ErrorOverlay' <<< "${body}"; then
+            return 1
+        fi
+    done
+    return 0
 }
 
-# 4. 检测 http://127.0.0.1:5173/ 是否就绪；若未运行则在后台临时启动 Vite
-if check_vite_ready; then
+# 4. 检测 http://127.0.0.1:5173/ 是否就绪且编译健康；若不可用或 esbuild 异常则在后台临时启动 Vite
+if check_vite_ready "${VITE_URL}"; then
     echo "[verify_stage5_ui] 复用已在线的前端服务 ${VITE_URL}"
 else
-    echo "[verify_stage5_ui] 未检测到 ${VITE_URL}，在后台启动临时 Vite 服务..."
+    VITE_PORT=5173
+    if curl -fsS --noproxy '*' --max-time 1 "${VITE_URL}" >/dev/null 2>&1; then
+        echo "[verify_stage5_ui] 检测到 ${VITE_URL} 已有响应但模块转译异常 (可能 esbuild 已断开)，改用独立端口 5174 启动临时 Vite..."
+        VITE_PORT=5174
+        VITE_URL="http://127.0.0.1:${VITE_PORT}/"
+        export STAGE5_URL="${VITE_URL}"
+    else
+        echo "[verify_stage5_ui] 未检测到 ${VITE_URL}，在后台启动临时 Vite 服务..."
+    fi
     (
         cd "${FRONTEND_DIR}"
-        exec npx vite --config vite.web.config.ts --host 127.0.0.1 --port 5173 --strictPort
+        exec npx vite --config vite.web.config.ts --host 127.0.0.1 --port "${VITE_PORT}" --strictPort
     ) > "${RUNTIME_DIR}/stage5_vite.log" 2>&1 &
     VITE_PID=$!
     STARTED_VITE=1
 
     VITE_OK=0
     for _ in $(seq 1 50); do
-        if check_vite_ready; then
+        if check_vite_ready "${VITE_URL}"; then
             VITE_OK=1
             break
         fi
@@ -103,11 +120,11 @@ else
     done
 
     if [ "${VITE_OK}" -ne 1 ]; then
-        echo "[verify_stage5_ui] 错误: Vite 启动失败或端口 5173 等待超时，日志如下:" >&2
+        echo "[verify_stage5_ui] 错误: Vite 启动失败或端口 ${VITE_PORT} 等待超时，日志如下:" >&2
         cat "${RUNTIME_DIR}/stage5_vite.log" >&2 || true
         exit 1
     fi
-    echo "[verify_stage5_ui] 临时 Vite 服务已就绪 (PID=${VITE_PID})。"
+    echo "[verify_stage5_ui] 临时 Vite 服务已就绪 (${VITE_URL}, PID=${VITE_PID})。"
 fi
 
 # 5. 自动检测本地可用 X11 DISPLAY 或回退使用 xvfb-run

@@ -11,7 +11,7 @@
     <!-- Node Selector -->
     <div class="node-picker">
       <select v-model="pickedNode" @change="onPickNode" class="node-select">
-        <option value="ALL">全局汇总资源树 (8 个受控节点)</option>
+        <option value="ALL">全局汇总资源树 ({{ store.nodes.length }} 个受控节点)</option>
         <option v-for="n in store.nodes" :key="n.name" :value="n.name">
           {{ n.online ? '●' : '○' }} {{ n.name }} ({{ n.ip }})
         </option>
@@ -250,7 +250,8 @@ function copyPath() {
 function insertToEditor() {
   if (!store.selectedTreePath || !store.selectedTreeNode) return
   const owner =
-    store.selectedTreeNode.platform || (pickedNode.value !== 'ALL' ? pickedNode.value : '1号无人艇')
+    store.selectedTreeNode.platform ||
+    (pickedNode.value !== 'ALL' ? pickedNode.value : store.nodes[0]?.name || 'node_1')
   if (store.selectedTreeNode.resourceType === 'Command') {
     store.appendDslSnippet(`  步骤 S_CMD [${owner}] 调用 ${store.selectedTreePath} {}`)
   } else {

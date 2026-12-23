@@ -978,7 +978,11 @@ import type {
   EventWatcherSpec,
   EventWatcherActionSpec
 } from '@/types/platform'
-import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import {
+  sanitizeDisplayText,
+  pickDefaultNodeName,
+  pickDefaultSuggestionPath
+} from '@/utils/displayFormatters'
 import { requestConfirm, pushToast } from '@/utils/uxFeedback'
 import { cancelTestRun, sendDebugAction } from '@/services/centerApi'
 import DslCodeEditor from '@/components/editor/DslCodeEditor.vue'
@@ -988,15 +992,6 @@ import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.v
 import MultiNodeSwimlaneTimeline from '@/components/common/MultiNodeSwimlaneTimeline.vue'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
 import { usePersistedPaneSize } from '@/utils/resizableLayout'
-
-const STANDARD_CASE_TITLES: Record<string, string> = {
-  tc01_cluster_baseline_health: '八节点集群基线连通性与故障超时恢复',
-  tc02_full_coop_mission_normal: '七节点无故障协同搜探融合与双侧围控',
-  tc03_usv2_disconnect_backup_takeover: '2号无人艇断连失能与3号无人艇替补接管',
-  tc04_basic_service_unload_reload: '协同软件基础服务动态卸载容错与热重载恢复',
-  tc05_weak_network_delay_loss: '中继浮标与领航艇并发弱网下融合航迹保持',
-  tc06_timeline_event_driven_guard: '相对时间窗口约束与后台事件触发协同守卫'
-}
 
 const store = useTestPlatformStore()
 const selectedId = ref(store.currentTestcaseId)
@@ -1343,14 +1338,13 @@ function formatCaseBadge(id: string): string {
 }
 
 function resolveCaseFriendlyTitle(id: string): string {
-  if (STANDARD_CASE_TITLES[id]) return STANDARD_CASE_TITLES[id]
   if (id === store.currentTestcaseId && store.flowGraph.case_name) {
     return sanitizeDisplayText(store.flowGraph.case_name)
   }
-  const prefixMatch = Object.entries(STANDARD_CASE_TITLES).find(([k]) =>
-    id.startsWith(k.slice(0, 4))
-  )
-  if (prefixMatch && id in STANDARD_CASE_TITLES) return prefixMatch[1]
+  const found = store.testcaseList.find(t => t.id === id)
+  if (found?.case_name) {
+    return sanitizeDisplayText(found.case_name)
+  }
   return sanitizeDisplayText(id)
 }
 
@@ -3293,10 +3287,17 @@ function jumpToDiagnostic(d: CompilerDiagnostic) {
   })
 }
 
+function resolveTemplateNodeName(): string {
+  return pickDefaultNodeName(
+    store.knownNodeNames,
+    store.selectedNodeName !== 'ALL' ? store.selectedNodeName : undefined
+  ) || 'node_1'
+}
+
 function insertSelectedTreePath() {
   if (!store.selectedTreePath) return
   const n = store.selectedTreeNode
-  const owner = n?.platform || (store.selectedNodeName !== 'ALL' ? store.selectedNodeName : '1号无人艇')
+  const owner = n?.platform || resolveTemplateNodeName()
   if (n?.resourceType === 'Command') {
     store.appendDslSnippet(`  步骤 S_NEW [${owner}] 调用 ${store.selectedTreePath} {}`)
   } else {
@@ -3305,22 +3306,29 @@ function insertSelectedTreePath() {
 }
 
 function insertConditionTemplate() {
+  const node = resolveTemplateNodeName()
+  const attrPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'readable')
+  const clearPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'command')
   store.appendDslSnippet(
-    `  如果 IF_CHK (/root/1号无人艇/CRMS业务状态/业务服务在线 == 1) {\n` +
-    `    步骤 T_OK [1号无人艇] 断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0\n` +
+    `  如果 IF_CHK (${attrPath} == 1) {\n` +
+    `    步骤 T_OK [${node}] 断言 /root/${node}/故障注入控制/当前激活故障数 == 0\n` +
     `  } 否则 {\n` +
-    `    步骤 T_FIX [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}\n` +
+    `    步骤 T_FIX [${node}] 调用 ${clearPath} {}\n` +
     `  }`
   )
 }
 
 function insertAssertionTemplate() {
-  store.appendDslSnippet(`  步骤 A_CHK [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/业务服务在线 == 1 限时 5000ms`)
+  const node = resolveTemplateNodeName()
+  const attrPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'readable')
+  store.appendDslSnippet(`  步骤 A_CHK [${node}] 断言 ${attrPath} == 1 限时 5000ms`)
 }
 
 function insertFaultTemplate() {
+  const node = resolveTemplateNodeName()
+  const faultPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'fault')
   store.appendDslSnippet(
-    `  步骤 F_NET [1号无人艇] 注入故障 /root/1号无人艇/故障注入控制/注入网卡延迟与丢包 { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 }`
+    `  步骤 F_NET [${node}] 注入故障 ${faultPath} { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 }`
   )
 }
 </script>

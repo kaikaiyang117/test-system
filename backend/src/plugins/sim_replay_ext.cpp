@@ -1,6 +1,7 @@
 #include "plugin/extension_plugin.hpp"
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <netdb.h>
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -11,10 +12,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
@@ -33,6 +36,16 @@ std::string shellQuoteArg(const std::string& s) {
     return q;
 }
 
+std::string replaceAll(std::string s, const std::string& from, const std::string& to) {
+    if (from.empty()) return s;
+    std::size_t pos = 0;
+    while ((pos = s.find(from, pos)) != std::string::npos) {
+        s.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+    return s;
+}
+
 std::pair<int, std::string> runShellCapture(const std::string& cmd) {
     FILE* pipe = ::popen(cmd.c_str(), "r");
     if (!pipe) return {-1, "popen failed"};
@@ -47,8 +60,9 @@ std::pair<int, std::string> runShellCapture(const std::string& cmd) {
     return {exit_code, out};
 }
 
-bool probeLoopbackTcpPort(int port, int timeout_ms = 150) {
+bool probeTcpHostPort(const std::string& host, int port, int timeout_ms = 150) {
     if (port <= 0 || port > 65535) return false;
+    const std::string eff_host = host.empty() ? "127.0.0.1" : host;
     int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return false;
     int flags = ::fcntl(fd, F_GETFL, 0);
@@ -57,7 +71,15 @@ bool probeLoopbackTcpPort(int port, int timeout_ms = 150) {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port));
-    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    if (::inet_pton(AF_INET, eff_host.c_str(), &addr.sin_addr) <= 0) {
+        hostent* he = ::gethostbyname(eff_host.c_str());
+        if (he && he->h_addr_list[0]) {
+            std::memcpy(&addr.sin_addr, he->h_addr_list[0], sizeof(in_addr));
+        } else {
+            ::close(fd);
+            return false;
+        }
+    }
 
     int rc = ::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
     bool ok = false;
@@ -79,22 +101,21 @@ bool probeLoopbackTcpPort(int port, int timeout_ms = 150) {
     return ok;
 }
 
-struct CrmsEndpointSpec {
-    const char* name;
-    const char* app_slug;
-    int cli_port;
-    int sim_port;
+struct ProbeEndpointSpec {
+    std::string name;
+    std::string host = "127.0.0.1";
+    std::string app_slug;
+    int cli_port = 0;
+    int sim_port = 0;
 };
 
-constexpr std::array<CrmsEndpointSpec, 7> kCrmsClusterNodes = {{
-    {"岸基指挥节点", "shore",      29898, 29901},
-    {"固定翼无人机", "fixedwing",  39898, 39901},
-    {"多旋翼无人机", "multirotor", 49898, 49901},
-    {"1号无人艇",    "usv_1",      19898, 19901},
-    {"2号无人艇",    "usv_2",      59898, 59901},
-    {"3号无人艇",    "usv_3",      60898, 60901},
-    {"中继浮标节点", "relay",      61898, 61901},
-}};
+struct TruthTargetAttrDef {
+    std::string attr_name;
+    std::string field;
+    std::string data_type = "Double";
+    nlohmann::json default_val = 0.0;
+    double precision = 100.0;
+};
 
 }  // namespace
 
@@ -102,15 +123,53 @@ class SimReplayExtension final : public ITestExtensionPlugin {
 public:
     ~SimReplayExtension() override { shutdown(); }
 
-    std::string pluginName() const override { return "战场仿真与离线回放扩展动态库"; }
+    std::string pluginName() const override { return "物理仿真与离线回放扩展动态库"; }
 
     bool initialize(const nlohmann::json& node_config, ResourceTree& tree) override {
         cfg_ = node_config;
-        node_name_ = cfg_.value("name", "仿真环境节点");
-        sim_root_ = cfg_.value("simulator_root", "/home/mars/CLionProjects/unmanned-cluster-simulator");
-        ctrl_path_ = "/root/" + node_name_ + "/仿真引擎控制";
-        truth_path_ = "/root/" + node_name_ + "/客观真值态势";
+        node_name_ = cfg_.value("name", "仿真节点");
+        sim_root_ = cfg_.value("simulator_root", "");
+        bridge_bin_ = cfg_.value("crms_bridge_bin",
+                                 sim_root_.empty() ? "" : (sim_root_ + "/connector/control-bridge/build/crms-control-bridge"));
+        const std::string ctrl_subtree = cfg_.value("control_subtree", "仿真引擎控制");
+        const std::string truth_subtree = cfg_.value("truth_subtree", "客观真值态势");
+        ctrl_path_ = "/root/" + node_name_ + "/" + ctrl_subtree;
+        truth_path_ = "/root/" + node_name_ + "/" + truth_subtree;
         tree_ptr_ = &tree;
+
+        truth_target_default_id_ = cfg_.value("truth_target_default_id", "真值目标");
+
+        if (cfg_.contains("simulator_args") && cfg_["simulator_args"].is_array()) {
+            for (const auto& a : cfg_["simulator_args"]) {
+                if (a.is_string()) simulator_args_.push_back(a.get<std::string>());
+            }
+        }
+        if (simulator_args_.empty()) {
+            simulator_args_ = {"-m", "simulator", "--ipc", "--no-record"};
+        }
+
+        if (cfg_.contains("truth_target_attributes") && cfg_["truth_target_attributes"].is_array()) {
+            for (const auto& ta : cfg_["truth_target_attributes"]) {
+                if (!ta.is_object()) continue;
+                std::string aname = ta.value("attr_name", "");
+                std::string field = ta.value("field", "");
+                if (aname.empty() || field.empty()) continue;
+                truth_attrs_.push_back({
+                    aname,
+                    field,
+                    ta.value("data_type", "Double"),
+                    ta.contains("default_value") ? ta["default_value"] : nlohmann::json(0.0),
+                    ta.value("precision", 100.0)
+                });
+            }
+        }
+        if (truth_attrs_.empty()) {
+            truth_attrs_ = {
+                {"目标东向真值m", "east_m", "Double", 0.0, 100.0},
+                {"目标北向真值m", "north_m", "Double", 0.0, 100.0},
+                {"目标航速mps", "speed_mps", "Double", 0.0, 100.0}
+            };
+        }
 
         tree.registerAttribute(ctrl_path_ + "/仿真进程状态", "String", "stopped", true);
         tree.registerAttribute(ctrl_path_ + "/当前仿真时间秒", "Double", 0.0, true);
@@ -118,9 +177,9 @@ public:
         tree.registerAttribute(ctrl_path_ + "/已接入CRMS节点数", "Int", 0, true);
         tree.registerAttribute(ctrl_path_ + "/累计仿真事件数", "Int", 0, true);
 
-        tree.registerAttribute(truth_path_ + "/可疑目标船东向真值m", "Double", 0.0, true);
-        tree.registerAttribute(truth_path_ + "/可疑目标船北向真值m", "Double", 0.0, true);
-        tree.registerAttribute(truth_path_ + "/可疑目标船航速mps", "Double", 0.0, true);
+        for (const auto& ta : truth_attrs_) {
+            tree.registerAttribute(truth_path_ + "/" + ta.attr_name, ta.data_type, ta.default_val, true);
+        }
 
         tree.registerDataTable(truth_path_ + "/真值态势表", {
             {"平台名称", "String"},
@@ -207,56 +266,92 @@ private:
             tree_ptr_->setAttributeValue(ctrl_path_ + "/当前想定阶段", "未启动");
             tree_ptr_->setAttributeValue(ctrl_path_ + "/已接入CRMS节点数", 0);
             tree_ptr_->setAttributeValue(ctrl_path_ + "/累计仿真事件数", 0);
-            tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船东向真值m", 0.0);
-            tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船北向真值m", 0.0);
-            tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船航速mps", 0.0);
+            for (const auto& ta : truth_attrs_) {
+                tree_ptr_->setAttributeValue(truth_path_ + "/" + ta.attr_name, ta.default_val);
+            }
             tree_ptr_->setDataTableRows(ctrl_path_ + "/仿真事件记录表", {});
             tree_ptr_->setDataTableRows(truth_path_ + "/真值态势表", {});
         }
     }
 
-    bool waitSevenNodeClusterReady(const std::string& variant, int timeout_ms, std::string& detail_out) {
-        const std::string bridge_bin =
-            sim_root_ + "/connector/control-bridge/build/crms-control-bridge";
-        const std::string fusion_host = (variant == "V2") ? "岸基指挥节点" : "1号无人艇";
+    bool waitConfiguredClusterReady(const nlohmann::json& readiness_cfg,
+                                    const std::string& variant,
+                                    int timeout_ms,
+                                    std::string& detail_out) {
+        std::vector<ProbeEndpointSpec> probe_nodes;
+        if (readiness_cfg.contains("probe_nodes") && readiness_cfg["probe_nodes"].is_array()) {
+            for (const auto& item : readiness_cfg["probe_nodes"]) {
+                if (!item.is_object()) continue;
+                ProbeEndpointSpec ep;
+                ep.name = item.value("name", "");
+                ep.host = item.value("host", "127.0.0.1");
+                ep.app_slug = item.value("app_slug", item.value("slug", "node"));
+                ep.cli_port = item.value("cli_port", 0);
+                ep.sim_port = item.value("sim_port", 0);
+                if (!ep.name.empty() && ep.cli_port > 0) {
+                    probe_nodes.push_back(std::move(ep));
+                }
+            }
+        }
+        if (probe_nodes.empty()) {
+            detail_out = "集群环境重置脚本执行完成";
+            return true;
+        }
+
+        std::string focus_host;
+        if (readiness_cfg.contains("variant_focus_nodes") && readiness_cfg["variant_focus_nodes"].is_object()) {
+            focus_host = readiness_cfg["variant_focus_nodes"].value(variant, "");
+        }
+        const std::string extra_query_rel = readiness_cfg.value("focus_node_extra_query", "");
+        const std::string extra_label = readiness_cfg.value("focus_node_extra_label", "FocusService");
+        const std::string ready_tpl = readiness_cfg.value(
+            "ready_summary_template", "受控节点与业务服务已全部恢复就绪 (variant=${variant})");
+
         const int64_t deadline = nowSteadyMs() + std::max(5000, timeout_ms);
+        const int expected_peers = static_cast<int>(probe_nodes.size()) - 1;
 
         std::string last_pending = "waiting for ports";
         while (nowSteadyMs() < deadline) {
-            bool all_sim_ports_up = true;
-            for (const auto& ep : kCrmsClusterNodes) {
-                if (!probeLoopbackTcpPort(ep.sim_port, 150) || !probeLoopbackTcpPort(ep.cli_port, 150)) {
-                    all_sim_ports_up = false;
-                    last_pending = std::string(ep.name) + " SimAdapter/CLI 端口未就绪";
+            bool all_ports_up = true;
+            for (const auto& ep : probe_nodes) {
+                const bool sim_ok = (ep.sim_port <= 0) || probeTcpHostPort(ep.host, ep.sim_port, 150);
+                const bool cli_ok = probeTcpHostPort(ep.host, ep.cli_port, 150);
+                if (!sim_ok || !cli_ok) {
+                    all_ports_up = false;
+                    last_pending = ep.name + " SimAdapter/CLI 端口未就绪";
                     break;
                 }
             }
-            if (!all_sim_ports_up) {
+            if (!all_ports_up) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(300));
                 continue;
             }
 
+            if (bridge_bin_.empty()) {
+                detail_out = replaceAll(ready_tpl, "${variant}", variant);
+                return true;
+            }
+
             bool all_services_up = true;
-            for (const auto& ep : kCrmsClusterNodes) {
-                const bool is_fusion_host = (fusion_host == ep.name);
+            for (const auto& ep : probe_nodes) {
+                const bool is_focus = (!focus_host.empty() && focus_host == ep.name && !extra_query_rel.empty());
                 std::ostringstream cmd;
-                cmd << shellQuoteArg(bridge_bin)
-                    << " --host 127.0.0.1"
+                cmd << shellQuoteArg(bridge_bin_)
+                    << " --host " << shellQuoteArg(ep.host)
                     << " --port " << ep.cli_port
                     << " --app-name " << shellQuoteArg(std::string("thesis_obs_") + ep.app_slug)
                     << " --timeout-ms 2500"
                     << " --cmd " << shellQuoteArg("RETRIEVE FROM /root/global;")
-                    << " --cmd " << shellQuoteArg(std::string("RETRIEVE FROM /root/") + ep.name + "/业务服务/服务在线;");
-                if (is_fusion_host) {
-                    cmd << " --cmd " << shellQuoteArg(
-                        std::string("RETRIEVE FROM /root/") + ep.name + "/多源航迹融合/融合状态/服务进程号;");
+                    << " --cmd " << shellQuoteArg("RETRIEVE FROM /root/" + ep.name + "/业务服务/服务在线;");
+                if (is_focus) {
+                    cmd << " --cmd " << shellQuoteArg("RETRIEVE FROM /root/" + ep.name + "/" + extra_query_rel + ";");
                 }
                 cmd << " 2>/dev/null";
 
                 auto [rc, out] = runShellCapture(cmd.str());
                 if (rc != 0 || out.empty()) {
                     all_services_up = false;
-                    last_pending = std::string(ep.name) + " CRMS 查询尚未就绪";
+                    last_pending = ep.name + " 协议桥接查询尚未就绪";
                     break;
                 }
 
@@ -264,32 +359,33 @@ private:
                     auto j = nlohmann::json::parse(out);
                     if (!j.contains("results") || !j["results"].is_array() || j["results"].size() < 2) {
                         all_services_up = false;
-                        last_pending = std::string(ep.name) + " 返回结构不完整";
+                        last_pending = ep.name + " 返回结构不完整";
                         break;
                     }
 
-                    // 1. Check 2nd-loop neighborLiveness (6 peers)
-                    int live_peers = 0;
-                    const auto& r_global = j["results"][0];
-                    if (r_global.value("ok", false) &&
-                        r_global.contains("responses") && !r_global["responses"].empty()) {
-                        const auto& gc = r_global["responses"][0].value("content", nlohmann::json::object());
-                        if (gc.contains("neighborLiveness") && gc["neighborLiveness"].is_object()) {
-                            for (const auto& peer : kCrmsClusterNodes) {
-                                if (std::string(peer.name) == ep.name) continue;
-                                if (gc["neighborLiveness"].value(peer.name, false)) {
-                                    ++live_peers;
+                    if (expected_peers > 0) {
+                        int live_peers = 0;
+                        const auto& r_global = j["results"][0];
+                        if (r_global.value("ok", false) &&
+                            r_global.contains("responses") && !r_global["responses"].empty()) {
+                            const auto& gc = r_global["responses"][0].value("content", nlohmann::json::object());
+                            if (gc.contains("neighborLiveness") && gc["neighborLiveness"].is_object()) {
+                                for (const auto& peer : probe_nodes) {
+                                    if (peer.name == ep.name) continue;
+                                    if (gc["neighborLiveness"].value(peer.name, false)) {
+                                        ++live_peers;
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (live_peers < 6) {
-                        all_services_up = false;
-                        last_pending = std::string(ep.name) + " 二环邻居同步中 (" + std::to_string(live_peers) + "/6)";
-                        break;
+                        if (live_peers < expected_peers) {
+                            all_services_up = false;
+                            last_pending = ep.name + " 邻居同步中 (" + std::to_string(live_peers) + "/" +
+                                           std::to_string(expected_peers) + ")";
+                            break;
+                        }
                     }
 
-                    // 2. Check BasicService online == 1
                     int64_t svc_online = 0;
                     const auto& r_svc = j["results"][1];
                     if (r_svc.value("ok", false) &&
@@ -301,12 +397,11 @@ private:
                     }
                     if (svc_online != 1) {
                         all_services_up = false;
-                        last_pending = std::string(ep.name) + " 业务服务尚未在线";
+                        last_pending = ep.name + " 业务服务尚未在线";
                         break;
                     }
 
-                    // 3. Check TrackFusionService PID > 0 on active fusion host
-                    if (is_fusion_host && j["results"].size() >= 3) {
+                    if (is_focus && j["results"].size() >= 3) {
                         int64_t fpid = 0;
                         const auto& r_fus = j["results"][2];
                         if (r_fus.value("ok", false) &&
@@ -318,25 +413,25 @@ private:
                         }
                         if (fpid <= 0) {
                             all_services_up = false;
-                            last_pending = fusion_host + " TrackFusionService 尚未就绪";
+                            last_pending = focus_host + " " + extra_label + " 尚未就绪";
                             break;
                         }
                     }
                 } catch (...) {
                     all_services_up = false;
-                    last_pending = std::string(ep.name) + " JSON 解析等待重试";
+                    last_pending = ep.name + " JSON 解析等待重试";
                     break;
                 }
             }
 
             if (all_services_up) {
-                detail_out = "七节点 CRMS 容器、42 条二环单播邻居边及全部 BasicService 已恢复就绪 (variant=" + variant + ")";
+                detail_out = replaceAll(ready_tpl, "${variant}", variant);
                 return true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(400));
         }
 
-        detail_out = "等待七节点集群恢复超时: " + last_pending;
+        detail_out = "等待集群恢复超时: " + last_pending;
         return false;
     }
 
@@ -359,7 +454,7 @@ private:
             return false;
         }
         if (pid == 0) {
-            if (::chdir(sim_root_.c_str()) != 0) {
+            if (!sim_root_.empty() && ::chdir(sim_root_.c_str()) != 0) {
                 ::_exit(126);
             }
             ::dup2(in_pipe[0], STDIN_FILENO);
@@ -372,13 +467,16 @@ private:
             ::close(in_pipe[0]); ::close(in_pipe[1]);
             ::close(out_pipe[0]); ::close(out_pipe[1]);
 
-            std::vector<const char*> argv_ptrs = {
-                "python3", "-m", "simulator",
-                "--ipc", "--crms-7nodes", "--no-record",
-                "--profile", profile.c_str()
-            };
-            if (autostart) argv_ptrs.push_back("--autostart");
-            if (auto_task) argv_ptrs.push_back("--crms-auto-task");
+            std::vector<std::string> argv_strs = {"python3"};
+            argv_strs.insert(argv_strs.end(), simulator_args_.begin(), simulator_args_.end());
+            argv_strs.push_back("--profile");
+            argv_strs.push_back(profile);
+            if (autostart) argv_strs.push_back("--autostart");
+            if (auto_task) argv_strs.push_back("--crms-auto-task");
+
+            std::vector<const char*> argv_ptrs;
+            argv_ptrs.reserve(argv_strs.size() + 1);
+            for (const auto& s : argv_strs) argv_ptrs.push_back(s.c_str());
             argv_ptrs.push_back(nullptr);
 
             ::execvp("python3", const_cast<char* const*>(argv_ptrs.data()));
@@ -537,12 +635,20 @@ private:
                     extractEastNorth(tt, east, north);
                     double spd = safeDouble(tt, "speed_mps", 0.0);
                     double hdg = safeDouble(tt, "heading_deg", 0.0);
-                    tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船东向真值m", std::round(east * 100.0) / 100.0);
-                    tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船北向真值m", std::round(north * 100.0) / 100.0);
-                    tree_ptr_->setAttributeValue(truth_path_ + "/可疑目标船航速mps", std::round(spd * 100.0) / 100.0);
+
+                    for (const auto& ta : truth_attrs_) {
+                        double val = 0.0;
+                        if (ta.field == "east_m") val = east;
+                        else if (ta.field == "north_m") val = north;
+                        else if (ta.field == "speed_mps") val = spd;
+                        else if (ta.field == "heading_deg") val = hdg;
+                        else val = safeDouble(tt, ta.field, 0.0);
+                        double rounded = (ta.precision > 0.0) ? (std::round(val * ta.precision) / ta.precision) : val;
+                        tree_ptr_->setAttributeValue(truth_path_ + "/" + ta.attr_name, rounded);
+                    }
 
                     truth_rows.push_back({
-                        {"平台名称", safeStr(tt, "target_id", "可疑目标船")},
+                        {"平台名称", safeStr(tt, "target_id", truth_target_default_id_)},
                         {"角色类别", "非合作真值目标"},
                         {"东向真值m", std::round(east * 100.0) / 100.0},
                         {"北向真值m", std::round(north * 100.0) / 100.0},
@@ -590,57 +696,83 @@ private:
     }
 
     void setupCommands(ResourceTree& tree) {
-        tree.registerCommand(
-            ctrl_path_ + "/重置七节点实验环境",
-            {
-                {"variant", "String", "V1", "部署方案变体 (V1: 1号无人艇融合 / V2: 岸基指挥节点融合)"},
-                {"wait_timeout_ms", "Int", 45000, "等待七节点业务服务与二环邻居收敛超时时间 (ms)"}
-            },
-            [this](const nlohmann::json& args) -> CommandResult {
-                std::string variant = args.value("variant", "V1");
-                if (variant != "V1" && variant != "V2") {
-                    return {false, "非法部署方案 variant (仅支持 V1 或 V2): " + variant, {}};
-                }
-                int wait_tmo_ms = args.value("wait_timeout_ms", 45000);
+        if (cfg_.contains("cluster_readiness") && cfg_["cluster_readiness"].is_object()) {
+            const auto rcfg = cfg_["cluster_readiness"];
+            const std::string reset_cmd_name = rcfg.value("reset_command_name", "");
+            if (!reset_cmd_name.empty()) {
+                const int reset_tmo_ms = rcfg.value("reset_timeout_ms", 90000);
+                const std::string reset_desc = rcfg.value("reset_command_description", "重置实验环境并等待集群恢复就绪");
+                const std::string var_def = rcfg.value("variant_default", "V1");
+                const std::string var_desc = rcfg.value("variant_description", "部署方案变体");
 
-                // 1. Safely stop any running simulation daemon and clear local truth/event state
-                stopSimDaemon();
-                resetLocalSimAttributes();
+                tree.registerCommand(
+                    ctrl_path_ + "/" + reset_cmd_name,
+                    {
+                        {"variant", "String", var_def, var_desc},
+                        {"wait_timeout_ms", "Int", 45000, "等待受控节点业务服务收敛超时时间 (ms)"}
+                    },
+                    [this, rcfg, var_def](const nlohmann::json& args) -> CommandResult {
+                        std::string variant = args.value("variant", var_def);
+                        if (rcfg.contains("variant_focus_nodes") && rcfg["variant_focus_nodes"].is_object() &&
+                            !rcfg["variant_focus_nodes"].empty() &&
+                            !rcfg["variant_focus_nodes"].contains(variant)) {
+                            return {false, "非法部署方案 variant: " + variant, {}};
+                        }
+                        int wait_tmo_ms = args.value("wait_timeout_ms", 45000);
 
-                // 2. Run external reset_experiment.sh --all --7nodes --variant <V1|V2>
-                const std::string reset_script = sim_root_ + "/deploy/scripts/reset_experiment.sh";
-                std::ostringstream cmd;
-                cmd << "cd " << shellQuoteArg(sim_root_)
-                    << " && bash " << shellQuoteArg(reset_script)
-                    << " --all --7nodes --variant " << shellQuoteArg(variant)
-                    << " 2>&1";
-                LOG_INFO("SimReplayExtension", "开始重置七节点 CRMS 实验环境 (variant=" + variant + ")...");
-                auto [rc, script_out] = runShellCapture(cmd.str());
-                if (rc != 0) {
-                    return {
-                        false,
-                        "执行 reset_experiment.sh 失败 (rc=" + std::to_string(rc) + "): " + script_out,
-                        {{"variant", variant}, {"rc", rc}, {"output", script_out}}
-                    };
-                }
+                        stopSimDaemon();
+                        resetLocalSimAttributes();
 
-                // 3. Wait until all 7 nodes' SimAdapter ports, BasicServices, and 42 2nd-loop edges are ready
-                std::string ready_detail;
-                bool ready = waitSevenNodeClusterReady(variant, wait_tmo_ms, ready_detail);
-                return {
-                    ready,
-                    ready_detail,
-                    {{"variant", variant}, {"ready", ready}, {"reset_output", script_out}}
-                };
-            },
-            "停止运行中的仿真进程，调用 reset_experiment.sh 将七节点容器与 Redis 状态干净归零并等待服务恢复就绪");
+                        const std::string reset_script = rcfg.value("reset_script", "");
+                        if (!reset_script.empty()) {
+                            std::ostringstream cmd;
+                            if (!sim_root_.empty()) {
+                                cmd << "cd " << shellQuoteArg(sim_root_) << " && ";
+                            }
+                            cmd << "bash " << shellQuoteArg(reset_script);
+                            if (rcfg.contains("reset_script_args") && rcfg["reset_script_args"].is_array()) {
+                                for (const auto& a : rcfg["reset_script_args"]) {
+                                    if (!a.is_string()) continue;
+                                    cmd << " " << shellQuoteArg(replaceAll(a.get<std::string>(), "${variant}", variant));
+                                }
+                            }
+                            cmd << " 2>&1";
+                            LOG_INFO("SimReplayExtension", "开始重置实验环境 (variant=" + variant + ")...");
+                            auto [rc, script_out] = runShellCapture(cmd.str());
+                            if (rc != 0) {
+                                return {
+                                    false,
+                                    "执行重置脚本失败 (rc=" + std::to_string(rc) + "): " + script_out,
+                                    {{"variant", variant}, {"rc", rc}, {"output", script_out}}
+                                };
+                            }
 
+                            std::string ready_detail;
+                            bool ready = waitConfiguredClusterReady(rcfg, variant, wait_tmo_ms, ready_detail);
+                            return {
+                                ready,
+                                ready_detail,
+                                {{"variant", variant}, {"ready", ready}, {"reset_output", script_out}}
+                            };
+                        }
+
+                        std::string ready_detail;
+                        bool ready = waitConfiguredClusterReady(rcfg, variant, wait_tmo_ms, ready_detail);
+                        return {ready, ready_detail, {{"variant", variant}, {"ready", ready}}};
+                    },
+                    reset_desc,
+                    {},
+                    reset_tmo_ms);
+            }
+        }
+
+        const std::string prof_desc = cfg_.value("profile_param_description", "想定配置名称");
         tree.registerCommand(
             ctrl_path_ + "/启动仿真进程",
             {
-                {"profile", "String", "normal", "想定配置 (normal / tc07_normal_recovery / tc07_timeout_recovery)"},
+                {"profile", "String", "normal", prof_desc},
                 {"autostart", "Bool", true, "启动后立即推进仿真时钟"},
-                {"auto_task", "Bool", false, "t=20s 自动触发岸基协同任务请求"}
+                {"auto_task", "Bool", false, "是否自动触发初始协同任务"}
             },
             [this](const nlohmann::json& args) -> CommandResult {
                 std::string prof = args.value("profile", "normal");
@@ -650,7 +782,7 @@ private:
                 return {ok, ok ? ("联合仿真进程已启动 (profile=" + prof + ")") : "启动联合仿真进程失败",
                         {{"profile", prof}, {"autostart", autostart}}};
             },
-            "以 JSON Lines IPC 联合实验模式启动战场物理环境仿真引擎并连接七个 CRMS 节点");
+            "以 JSON Lines IPC 模式启动物理环境仿真引擎并接入被测节点");
 
         tree.registerCommand(
             ctrl_path_ + "/停止仿真进程", {},
@@ -658,7 +790,7 @@ private:
                 stopSimDaemon();
                 return {true, "联合仿真进程已停止", {}};
             },
-            "停止运行中的战场物理环境仿真进程");
+            "停止运行中的物理环境仿真进程");
 
         tree.registerCommand(
             ctrl_path_ + "/暂停仿真推进", {},
@@ -697,13 +829,25 @@ private:
             },
             "动态调整仿真时钟推进倍速");
 
-        tree.registerCommand(
-            ctrl_path_ + "/注入仿真故障TC07", {},
-            [this](const nlohmann::json&) -> CommandResult {
-                bool ok = sendSimCommand("fault.inject_tc07");
-                return {ok, ok ? "已向仿真环境注入 TC07 协同故障条件" : "仿真进程未启动", {}};
-            },
-            "触发仿真环境预置的 TC07 伴随艇异常与替补接管场景条件");
+        // Config-driven simulation fault commands
+        if (cfg_.contains("fault_commands") && cfg_["fault_commands"].is_array()) {
+            for (const auto& fc : cfg_["fault_commands"]) {
+                if (!fc.is_object()) continue;
+                const std::string fname = fc.value("name", "");
+                const std::string cmd_type = fc.value("sim_command_type", "");
+                const std::string fdesc = fc.value("description", "触发仿真环境预置故障条件");
+                const std::string ok_msg = fc.value("success_message", "已向仿真环境注入故障条件");
+                if (fname.empty() || cmd_type.empty()) continue;
+
+                tree.registerCommand(
+                    ctrl_path_ + "/" + fname, {},
+                    [this, cmd_type, ok_msg](const nlohmann::json&) -> CommandResult {
+                        bool ok = sendSimCommand(cmd_type);
+                        return {ok, ok ? ok_msg : "仿真进程未启动", {}};
+                    },
+                    fdesc);
+            }
+        }
 
         tree.registerCommand(
             ctrl_path_ + "/清除仿真故障", {},
@@ -728,8 +872,12 @@ private:
     nlohmann::json cfg_;
     std::string node_name_;
     std::string sim_root_;
+    std::string bridge_bin_;
     std::string ctrl_path_;
     std::string truth_path_;
+    std::string truth_target_default_id_;
+    std::vector<std::string> simulator_args_;
+    std::vector<TruthTargetAttrDef> truth_attrs_;
     ResourceTree* tree_ptr_ = nullptr;
 
     std::mutex proc_mtx_;

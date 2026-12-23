@@ -4,6 +4,7 @@ import type { TreeNode } from '@/types/tree'
 import type {
   WorkspaceTab,
   ManagedNodeStatus,
+  AssemblyPresetConfig,
   CompilerDiagnostic,
   FlowGraphSpec,
   ActiveRunState,
@@ -17,17 +18,6 @@ import type {
 } from '@/types/platform'
 import * as api from '@/services/centerApi'
 import { resolveVerdictDisplay } from '@/utils/reportExporter'
-
-const FALLBACK_NODE_NAMES = [
-  '岸基指挥节点',
-  '固定翼无人机',
-  '多旋翼无人机',
-  '1号无人艇',
-  '2号无人艇',
-  '3号无人艇',
-  '中继浮标节点',
-  '仿真环境节点'
-]
 
 const TABLE_RESOURCE_TYPES = new Set([
   'DataTable',
@@ -123,9 +113,9 @@ function extractSuggestionsFromTree(root: TreeNode | null): ResourcePathSuggesti
 }
 
 function buildOfflineFallbackSuggestions(nodeNames: string[]): ResourcePathSuggestion[] {
-  const names = nodeNames.length > 0 ? nodeNames : FALLBACK_NODE_NAMES
+  if (nodeNames.length === 0) return []
   const out: ResourcePathSuggestion[] = []
-  for (const n of names) {
+  for (const n of nodeNames) {
     out.push(
       {
         path: `/root/${n}/主机与进程监控/主机CPU占用率`,
@@ -146,7 +136,7 @@ function buildOfflineFallbackSuggestions(nodeNames: string[]): ResourcePathSugge
         resourceType: 'Command',
         nodeName: n,
         label: '注入网卡延迟与丢包',
-        detail: '容器业务网卡 tc netem 故障注入'
+        detail: '受控业务网卡 tc netem 故障注入'
       },
       {
         path: `/root/${n}/故障注入控制/清除全部故障`,
@@ -156,62 +146,6 @@ function buildOfflineFallbackSuggestions(nodeNames: string[]): ResourcePathSugge
         detail: '立即清除节点激活故障'
       }
     )
-    if (n === '仿真环境节点') {
-      out.push(
-        {
-          path: `/root/${n}/仿真引擎控制/启动仿真进程`,
-          resourceType: 'Command',
-          nodeName: n,
-          label: '启动仿真进程',
-          detail: '启动战场物理环境仿真'
-        },
-        {
-          path: `/root/${n}/仿真引擎控制/停止仿真进程`,
-          resourceType: 'Command',
-          nodeName: n,
-          label: '停止仿真进程',
-          detail: '停止仿真守护进程'
-        },
-        {
-          path: `/root/${n}/客观真值态势/可疑目标船东向真值m`,
-          resourceType: 'Attribute',
-          nodeName: n,
-          label: '可疑目标船东向真值m',
-          detail: 'Double · 客观真值'
-        },
-        {
-          path: `/root/${n}/客观真值态势/可疑目标船北向真值m`,
-          resourceType: 'Attribute',
-          nodeName: n,
-          label: '可疑目标船北向真值m',
-          detail: 'Double · 客观真值'
-        },
-        {
-          path: `/root/${n}/客观真值态势/真值态势表.#rowCount`,
-          resourceType: 'TableQuery',
-          nodeName: n,
-          label: '真值态势表.#rowCount',
-          detail: '数据表总行数查询'
-        }
-      )
-    } else {
-      out.push(
-        {
-          path: `/root/${n}/CRMS业务状态/业务服务在线`,
-          resourceType: 'Attribute',
-          nodeName: n,
-          label: '业务服务在线',
-          detail: 'Int · 只读属性'
-        },
-        {
-          path: `/root/${n}/CRMS业务状态/执行CRMS语句`,
-          resourceType: 'Command',
-          nodeName: n,
-          label: '执行CRMS语句',
-          detail: '通过桥接程序执行原生 DRMSCLI 语句'
-        }
-      )
-    }
   }
   return out
 }
@@ -224,9 +158,16 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const showRightTree = ref(false)
   const statusBanner = ref('正在连接中心编排控制端...')
 
-  // 8 Managed Nodes & Resource Tree
+  // Managed Nodes, Cluster Config & Resource Tree
+  const clusterConfig = ref<Record<string, any>>({})
+  const assemblyPresets = computed<AssemblyPresetConfig[]>(() =>
+    Array.isArray(clusterConfig.value?.assembly_presets) ? clusterConfig.value.assembly_presets : []
+  )
+  const faultClearRelativePath = computed<string>(
+    () => clusterConfig.value?.fault_clear_action?.relative_command_path || '故障注入控制/清除全部故障'
+  )
   const nodes = ref<ManagedNodeStatus[]>([])
-  const selectedNodeName = ref<string>('1号无人艇')
+  const selectedNodeName = ref<string>('')
   const currentTree = ref<TreeNode | null>(null)
   const globalTree = ref<TreeNode | null>(null)
   const selectedTreePath = ref<string>('')
@@ -234,8 +175,8 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const treeLoading = ref(false)
 
   // Test Script & Flowchart Editor
-  const testcaseList = ref<{ id: string; filename: string }[]>([])
-  const currentTestcaseId = ref<string>('tc01_cluster_baseline_health')
+  const testcaseList = ref<{ id: string; filename: string; case_name?: string }[]>([])
+  const currentTestcaseId = ref<string>('')
   const dslText = ref<string>('')
   const savedDslSnapshot = ref<string>('')
   const editorDirty = computed(() => dslText.value !== savedDslSnapshot.value)
@@ -283,10 +224,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     nodes.value.find(n => n.name === selectedNodeName.value) || null
   )
 
-  const knownNodeNames = computed(() => {
-    if (nodes.value.length > 0) return nodes.value.map(n => n.name)
-    return FALLBACK_NODE_NAMES
-  })
+  const knownNodeNames = computed(() => nodes.value.map(n => n.name))
 
   const globalResourcePaths = computed<ResourcePathSuggestion[]>(() => {
     const fromGlobal = extractSuggestionsFromTree(globalTree.value)
@@ -393,11 +331,36 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  async function loadClusterConfig() {
+    try {
+      const res = await api.fetchClusterConfig(centerHost.value)
+      if (res?.config && typeof res.config === 'object') {
+        clusterConfig.value = res.config
+      }
+      if (Array.isArray(res?.nodes) && nodes.value.length === 0) {
+        nodes.value = res.nodes
+        if (!selectedNodeName.value && nodes.value.length > 0) {
+          selectedNodeName.value = nodes.value[0].name
+        }
+      }
+    } catch (err) {
+      console.warn('Load cluster config failed:', err)
+    }
+  }
+
   async function refreshClusterStatus() {
     try {
       const st = await api.fetchCenterStatus(centerHost.value)
       centerOnline.value = true
       nodes.value = st.nodes || []
+      if (nodes.value.length > 0) {
+        if (
+          !selectedNodeName.value ||
+          (selectedNodeName.value !== 'ALL' && !nodes.value.some(n => n.name === selectedNodeName.value))
+        ) {
+          selectedNodeName.value = nodes.value[0].name
+        }
+      }
       if (st.active_run && Object.keys(st.active_run).length > 0) {
         const prevDecisions = activeRun.value.branch_decisions || {}
         const incoming = st.active_run as ActiveRunState
@@ -462,7 +425,9 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
 
   async function loadTestcaseList() {
     try {
-      testcaseList.value = await api.fetchTestcaseList(centerHost.value)
+      const list = await api.fetchTestcaseList(centerHost.value)
+      list.sort((a, b) => a.id.localeCompare(b.id))
+      testcaseList.value = list
       if (testcaseList.value.length > 0 && !testcaseList.value.some(t => t.id === currentTestcaseId.value)) {
         currentTestcaseId.value = testcaseList.value[0].id
       }
@@ -899,7 +864,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   }
 
   async function initializePlatform() {
-    await refreshClusterStatus()
+    await Promise.all([refreshClusterStatus(), loadClusterConfig()])
     connectWebSocket()
     await Promise.all([
       loadGlobalTree(),
@@ -913,6 +878,9 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     if (pollTimer) clearInterval(pollTimer)
     pollTimer = setInterval(async () => {
       await refreshClusterStatus()
+      if (Object.keys(clusterConfig.value).length === 0) {
+        await loadClusterConfig()
+      }
       if (!activeRun.value.running) {
         await Promise.all([loadResourceTree(false), loadGlobalTree()])
       }
@@ -945,6 +913,9 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     activeTab,
     showRightTree,
     statusBanner,
+    clusterConfig,
+    assemblyPresets,
+    faultClearRelativePath,
     nodes,
     knownNodeNames,
     onlineNodeCount,
@@ -982,6 +953,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     initializePlatform,
     disposePlatform,
     refreshClusterStatus,
+    loadClusterConfig,
     loadGlobalTree,
     loadResourceTree,
     selectNode,

@@ -16,30 +16,56 @@ public:
     nlohmann::json collectHostMetrics();
 
 private:
+    enum class RuntimeMode {
+        None,
+        Docker,
+        Systemd,
+        Process
+    };
+
     enum class CgroupMode {
         Unknown,
         V2,
         V1,
-        DockerStatsFallback
+        DockerStatsFallback,
+        ProcPid
     };
 
     double sampleCpuPercent();
     void sampleMemStats(double& used_pct, int64_t& avail_mb);
     std::string inspectContainerState(const std::string& container_name);
+    std::string inspectRuntimeStateLocked(int64_t* out_pid = nullptr);
+    int64_t resolveProcessPidLocked() const;
 
     void invalidateContainerCache();
     void invalidateContainerCacheLocked();
     bool resolveContainerCgroupLocked();
+    bool resolvePidCgroupLocked(int64_t pid, const std::string& cid_str);
     bool readCgroupMetricsLocked(uint64_t& out_cpu_us, uint64_t& out_mem_bytes);
+    bool readProcPidMetricsLocked(int64_t pid, uint64_t& out_cpu_us, uint64_t& out_mem_bytes);
     bool fallbackDockerStatsLocked();
     void refreshContainerMetrics(int64_t min_interval_ms = 250);
 
     nlohmann::json cfg_;
     std::string node_name_;
     std::string base_path_;
+    RuntimeMode runtime_mode_ = RuntimeMode::None;
+
+    // Docker runtime fields
     std::string crms_container_;
     std::string redis_container_;
-    std::string sim_repo_;
+
+    // Systemd runtime fields
+    std::string unit_name_;
+
+    // Native process runtime fields
+    std::string pid_file_;
+    std::string process_match_;
+    std::string start_cmd_;
+    std::string stop_cmd_;
+    std::string restart_cmd_;
+    std::string workdir_;
+
     ResourceTree& tree_;
 
     std::mutex cpu_mtx_;

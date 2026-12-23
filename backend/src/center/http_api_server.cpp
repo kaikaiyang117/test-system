@@ -144,8 +144,9 @@ void HttpApiServer::registerRoutes() {
             node_name = AssertionEvaluator::extractOwnerNodeFromPath(path);
         }
         nlohmann::json args = body.value("args", nlohmann::json::object());
-        int default_tmo = (path.find("重置七节点实验环境") != std::string::npos) ? 90000 : 12000;
+        int default_tmo = global_tree_.getCommandTimeoutMs(path).value_or(30000);
         int timeout_ms = body.value("timeout_ms", default_tmo);
+        if (timeout_ms <= 0) timeout_ms = default_tmo;
         auto out = dispatcher_.forwardManualCommand(node_name, path, args, timeout_ms);
         sendJson(res, out);
     });
@@ -158,9 +159,32 @@ void HttpApiServer::registerRoutes() {
                 if (!entry.is_regular_file()) continue;
                 if (entry.path().extension() == ".tdsl") {
                     std::string stem = entry.path().stem().string();
+                    std::string case_name;
+                    fs::path flow_path = fs::path(testcase_dir_) / (stem + ".flow.json");
+                    if (fs::exists(flow_path)) {
+                        try {
+                            std::ifstream ffs(flow_path);
+                            auto fj = nlohmann::json::parse(ffs);
+                            case_name = fj.value("case_name", "");
+                        } catch (...) {
+                        }
+                    }
+                    if (case_name.empty()) {
+                        std::ifstream tfs(entry.path());
+                        std::string line;
+                        while (std::getline(tfs, line)) {
+                            auto q1 = line.find('"');
+                            auto q2 = (q1 != std::string::npos) ? line.find('"', q1 + 1) : std::string::npos;
+                            if (line.find("用例") != std::string::npos && q1 != std::string::npos && q2 != std::string::npos) {
+                                case_name = line.substr(q1 + 1, q2 - q1 - 1);
+                                break;
+                            }
+                        }
+                    }
                     list.push_back({
                         {"id", stem},
-                        {"filename", entry.path().filename().string()}
+                        {"filename", entry.path().filename().string()},
+                        {"case_name", case_name}
                     });
                 }
             }

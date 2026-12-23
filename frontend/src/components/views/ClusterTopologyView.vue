@@ -6,16 +6,16 @@
         <div class="readiness-pill" :class="{ ready: allNodesOnline }">
           <span class="rp-dot"></span>
           <span class="rp-label">受控节点在线</span>
-          <strong class="rp-val">{{ store.onlineNodeCount }} / {{ store.nodes.length || 8 }}</strong>
+          <strong class="rp-val">{{ store.onlineNodeCount }} / {{ store.nodes.length }}</strong>
         </div>
 
         <div class="readiness-pill" :class="{ ready: allBusinessContainersRunning }">
-          <span class="rp-label">业务容器运行</span>
+          <span class="rp-label">业务实例运行</span>
           <strong class="rp-val">{{ runningBusinessContainerCount }} / {{ totalBusinessNodeCount }}</strong>
         </div>
 
-        <div class="readiness-pill" :class="{ ready: simNodeOnline }">
-          <span class="rp-label">仿真环境节点</span>
+        <div v-if="simNode" class="readiness-pill" :class="{ ready: simNodeOnline }">
+          <span class="rp-label">{{ simNode.name }}</span>
           <strong class="rp-val">{{ simNodeStatusLabel }}</strong>
         </div>
 
@@ -27,23 +27,15 @@
 
       <div class="assembly-actions">
         <button
+          v-for="preset in store.assemblyPresets"
+          :key="preset.id"
           class="asm-btn"
           :disabled="Boolean(assemblyBusy)"
-          @click="runAssemblyVariant('V1')"
-          title="将七节点协同集群重置为艇端融合实验基线"
+          @click="runAssemblyPreset(preset)"
+          :title="preset.tooltip || preset.description || preset.label"
         >
-          <span v-if="assemblyBusy === 'V1'" class="btn-spinner"></span>
-          <span>{{ assemblyBusy === 'V1' ? '装配方案一执行中...' : '装配方案一 (艇端融合)' }}</span>
-        </button>
-
-        <button
-          class="asm-btn"
-          :disabled="Boolean(assemblyBusy)"
-          @click="runAssemblyVariant('V2')"
-          title="将七节点协同集群重置为岸基融合实验基线"
-        >
-          <span v-if="assemblyBusy === 'V2'" class="btn-spinner"></span>
-          <span>{{ assemblyBusy === 'V2' ? '装配方案二执行中...' : '装配方案二 (岸基融合)' }}</span>
+          <span v-if="assemblyBusy === preset.id" class="btn-spinner"></span>
+          <span>{{ assemblyBusy === preset.id ? `${preset.label}执行中...` : preset.label }}</span>
         </button>
 
         <button
@@ -80,12 +72,12 @@
     <div v-if="assemblyBusy" class="assembly-progress-strip">
       <div class="ap-main">
         <span class="btn-spinner"></span>
-        <template v-if="assemblyBusy === 'V1' || assemblyBusy === 'V2'">
+        <template v-if="activeAssemblyPreset">
           <strong class="ap-title">
-            {{ assemblyBusy === 'V1' ? '装配方案一 (艇端融合)' : '装配方案二 (岸基融合)' }}
+            {{ activeAssemblyPreset.label }}
           </strong>
           <span class="ap-hint">
-            正在重置七节点容器状态与协同配置 · 已耗时 {{ assemblyElapsedSec.toFixed(1) }}s...
+            {{ activeAssemblyPreset.progress_hint || '正在重置受控节点状态与协同配置' }} · 已耗时 {{ assemblyElapsedSec.toFixed(1) }}s...
           </span>
           <span class="ap-phase-pill">{{ assemblyStageSubHint }}</span>
         </template>
@@ -408,7 +400,7 @@ import { forwardManualCommand } from '@/services/centerApi'
 import { unwrapVariant } from '@/services/variant'
 import { sanitizeDisplayText } from '@/utils/displayFormatters'
 import { requestConfirm, pushToast } from '@/utils/uxFeedback'
-import type { ManagedNodeStatus } from '@/types/platform'
+import type { ManagedNodeStatus, AssemblyPresetConfig } from '@/types/platform'
 import type { TreeNode } from '@/types/tree'
 import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.vue'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
@@ -609,7 +601,10 @@ function onTopoRowSplitMove(offsetPx: number) {
   setTopoTopRatio(topoRowSplitOrigin + deltaPct)
 }
 
-const assemblyBusy = ref<'' | 'V1' | 'V2' | 'CLEAR'>('')
+const assemblyBusy = ref<string>('')
+const activeAssemblyPreset = computed<AssemblyPresetConfig | null>(
+  () => store.assemblyPresets.find((p) => p.id === assemblyBusy.value) || null
+)
 const assemblyFeedback = ref<{ ok: boolean; text: string } | null>(null)
 const assemblyElapsedSec = ref(0)
 const clearCompletedCount = ref(0)
@@ -697,11 +692,49 @@ const allNodesOnline = computed(
   () => store.nodes.length > 0 && store.onlineNodeCount === store.nodes.length
 )
 
+function findNodeSubAttrByLeaf(nodeName: string, leafName: string): string | null {
+  const roots = [store.globalTree, store.currentTree]
+  for (const r of roots) {
+    if (!r) continue
+    const prefix = `/root/${nodeName}/`
+    const walk = (node: TreeNode, parentPath: string): string | null => {
+      const rawName = node.resourceName || node.name || ''
+      const curPath = node.path
+        ? node.path
+        : parentPath
+          ? `${parentPath}/${rawName}`
+          : `/${rawName}`
+      if (
+        curPath.startsWith(prefix) &&
+        rawName === leafName &&
+        node.resourceType === 'Attribute' &&
+        node.data !== undefined
+      ) {
+        return unwrapVariant(node.data)
+      }
+      if (Array.isArray(node.children)) {
+        for (const ch of node.children) {
+          const hit = walk(ch, curPath === '/' ? '' : curPath)
+          if (hit !== null) return hit
+        }
+      }
+      return null
+    }
+    const found = walk(r, '')
+    if (found !== null) return found
+  }
+  return null
+}
+
 const businessNodes = computed(() => store.nodes.filter((n) => n.type !== 'SIM'))
-const totalBusinessNodeCount = computed(() => businessNodes.value.length || 7)
+const totalBusinessNodeCount = computed(() => businessNodes.value.length)
 const runningBusinessContainerCount = computed(
   () =>
-    businessNodes.value.filter((n) => n.host_metrics?.crms_container_state === 'running').length
+    businessNodes.value.filter(
+      (n) =>
+        n.host_metrics?.process_state === 'running' ||
+        n.host_metrics?.crms_container_state === 'running'
+    ).length
 )
 const allBusinessContainersRunning = computed(
   () =>
@@ -710,14 +743,16 @@ const allBusinessContainersRunning = computed(
 )
 
 const simNode = computed(
-  () => store.nodes.find((n) => n.type === 'SIM' || n.name === '仿真环境节点') || null
+  () => store.nodes.find((n) => n.type === 'SIM') || null
 )
 const simNodeOnline = computed(() => Boolean(simNode.value?.online))
 
 const simNodeStatusLabel = computed(() => {
   if (!simNode.value) return '未加载'
   if (!simNode.value.online) return '离线'
-  const proc = readGlobalOrCurrentAttr('/root/仿真环境节点/仿真引擎控制/仿真进程状态')
+  const proc =
+    readGlobalOrCurrentAttr(`/root/${simNode.value.name}/仿真引擎控制/仿真进程状态`) ??
+    findNodeSubAttrByLeaf(simNode.value.name, '仿真进程状态')
   if (proc === 'running') return '在线 · 引擎运行中'
   return '在线 · 守护就绪'
 })
@@ -774,10 +809,8 @@ function nodeStrokeColor(n: ManagedNodeStatus, faults: number): string {
 function fmtNodeCpu(n: ManagedNodeStatus): string {
   const hm = n.host_metrics
   if (!hm) return '-'
-  const val =
-    n.type !== 'SIM' && hm.container_cpu_percent !== undefined
-      ? hm.container_cpu_percent
-      : hm.cpu_percent
+  const instCpu = hm.process_cpu_percent ?? hm.container_cpu_percent
+  const val = n.type !== 'SIM' && instCpu !== undefined ? instCpu : hm.cpu_percent
   if (val === undefined || val === null) return '-'
   return `${val.toFixed(1)}%`
 }
@@ -785,12 +818,14 @@ function fmtNodeCpu(n: ManagedNodeStatus): string {
 function fmtNodeMem(n: ManagedNodeStatus): string {
   const hm = n.host_metrics
   if (!hm) return '-'
+  const instMem = hm.process_mem_mb ?? hm.container_mem_mb
+  const instState = hm.process_state ?? hm.crms_container_state
   if (
     n.type !== 'SIM' &&
-    hm.container_mem_mb !== undefined &&
-    hm.crms_container_state !== 'not_applicable'
+    instMem !== undefined &&
+    instState !== 'not_applicable'
   ) {
-    return `${hm.container_mem_mb.toFixed(1)} MB`
+    return `${instMem.toFixed(1)} MB`
   }
   if (hm.mem_percent !== undefined && hm.mem_percent !== null) {
     return `${hm.mem_percent.toFixed(1)}%`
@@ -801,14 +836,16 @@ function fmtNodeMem(n: ManagedNodeStatus): string {
 function formatServiceStatus(n: ManagedNodeStatus): string {
   if (n.type === 'SIM') {
     if (!n.online) return '节点离线'
-    const proc = readGlobalOrCurrentAttr(`/root/${n.name}/仿真引擎控制/仿真进程状态`)
+    const proc =
+      readGlobalOrCurrentAttr(`/root/${n.name}/仿真引擎控制/仿真进程状态`) ??
+      findNodeSubAttrByLeaf(n.name, '仿真进程状态')
     return proc === 'running' ? '仿真引擎运行中' : '仿真守护就绪'
   }
-  const rawState = n.host_metrics?.crms_container_state || ''
-  const svcOnline = readGlobalOrCurrentAttr(`/root/${n.name}/CRMS业务状态/业务服务在线`)
+  const rawState = n.host_metrics?.process_state || n.host_metrics?.crms_container_state || ''
+  const svcOnline = findNodeSubAttrByLeaf(n.name, '业务服务在线')
   if (rawState === 'running') {
-    if (svcOnline === '1') return sanitizeDisplayText('业务容器运行中 · 协同服务在线')
-    return sanitizeDisplayText('业务容器运行中 (running)')
+    if (svcOnline === '1') return sanitizeDisplayText('业务实例运行中 · 协同服务在线')
+    return sanitizeDisplayText('业务实例运行中 (running)')
   }
   if (!rawState || rawState === 'not_applicable') return '-'
   return sanitizeDisplayText(rawState)
@@ -822,34 +859,33 @@ async function refreshTopologyAndTree() {
   ])
 }
 
-async function runAssemblyVariant(variant: 'V1' | 'V2') {
-  const label = variant === 'V1' ? '装配方案一 (艇端融合)' : '装配方案二 (岸基融合)'
-  const schemeDesc =
-    variant === 'V1'
-      ? '将 1号无人艇配置为编队前线融合核心，其余无人平台与岸基指挥节点按艇端融合拓扑协同。'
-      : '将岸基指挥节点配置为中心集中融合核心，各无人艇与无人机前端采集上报。'
+async function runAssemblyPreset(preset: AssemblyPresetConfig) {
+  const label = preset.label || preset.id
+  const schemeDesc = preset.description || `即将执行环境装配预设「${label}」`
   const activeRunWarning = store.activeRun.running
     ? `\n⚠ 警告：当前存在正在执行的测试任务（${sanitizeDisplayText(store.activeRun.case_name || store.activeRun.run_id || '运行中任务')}），此时重置集群将中断或干扰当前测试结论！`
     : ''
+  const impactBase = preset.impact_detail || `受影响节点：当前受控集群 (${store.nodes.length} 个节点)。`
 
   const confirmed = await requestConfirm({
-    title: `确认执行「${label}」集群重置？`,
-    message: `${schemeDesc}\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。`,
-    impactDetail: `受影响节点：7 个协同容器节点（岸基指挥节点、固定翼无人机、多旋翼无人机、1~3号无人艇、中继浮标节点）+ 仿真环境节点。${activeRunWarning}`,
+    title: preset.confirm_title || `确认执行「${label}」环境装配？`,
+    message: schemeDesc,
+    impactDetail: `${impactBase}${activeRunWarning}`,
     tone: store.activeRun.running ? 'danger' : 'warn',
-    confirmText: variant === 'V1' ? '确认装配方案一' : '确认装配方案二'
+    confirmText: preset.confirm_text || `确认执行 ${label}`
   })
   if (!confirmed) return
 
-  assemblyBusy.value = variant
+  assemblyBusy.value = preset.id
   assemblyFeedback.value = null
   startAssemblyTimer()
   try {
     const res = await forwardManualCommand(
       store.centerHost,
-      '仿真环境节点',
-      '/root/仿真环境节点/仿真引擎控制/重置七节点实验环境',
-      { variant }
+      preset.target_node,
+      preset.command_path,
+      preset.args || {},
+      preset.timeout_ms || 90000
     )
     const ok = Boolean(res?.ok)
     const dur = res?.duration_ms !== undefined ? ` (${Number(res.duration_ms).toFixed(0)} ms)` : ''
@@ -903,12 +939,13 @@ async function clearAllOnlineNodeFaults() {
   const confirmed = await requestConfirm({
     title: '确认在全部在线节点清除残留故障？',
     message: '中心控制端将向所有在线受控节点并发下发故障恢复指令，立即移除网卡延迟、丢包、断连等已注入故障规则。',
-    impactDetail: `受影响节点：当前在线的 ${onlineList.length} 个受控节点（覆盖 7 协同容器节点与仿真环境节点，当前检测到激活故障 ${totalClusterFaults.value} 项）。${activeRunWarning}`,
+    impactDetail: `受影响节点：当前在线的 ${onlineList.length} 个受控节点（当前检测到激活故障 ${totalClusterFaults.value} 项）。${activeRunWarning}`,
     tone: store.activeRun.running ? 'danger' : 'warn',
     confirmText: '确认清除全部故障'
   })
   if (!confirmed) return
 
+  const relClearPath = store.faultClearRelativePath.replace(/^\/+/, '')
   assemblyBusy.value = 'CLEAR'
   assemblyFeedback.value = null
   clearCompletedCount.value = 0
@@ -919,7 +956,7 @@ async function clearAllOnlineNodeFaults() {
         forwardManualCommand(
           store.centerHost,
           n.name,
-          `/root/${n.name}/故障注入控制/清除全部故障`,
+          `/root/${n.name}/${relClearPath}`,
           {}
         ).finally(() => {
           clearCompletedCount.value = Math.min(

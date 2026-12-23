@@ -79,7 +79,7 @@
           <div class="path-combo">
             <input
               v-model="form.path"
-              placeholder="/root/1号无人艇/..."
+              placeholder="/root/<节点名>/<资源路径>"
               @focus="showPathDropdown = true"
               @input="showPathDropdown = true"
               @blur="hidePathDropdownSoon"
@@ -132,7 +132,7 @@
             class="json-area"
             rows="2"
             spellcheck="false"
-            placeholder="RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;"
+            placeholder="RETRIEVE FROM /root/<节点名>/<资源路径>;"
           ></textarea>
         </div>
 
@@ -180,7 +180,7 @@
             <label>复合断言条件表达式</label>
             <input
               v-model="form.conditionExpr"
-              placeholder="/root/1号无人艇/... == 1 && /root/2号无人艇/... == 1"
+              placeholder="/root/<节点A>/<属性> == 1 && /root/<节点B>/<属性> == 1"
             />
           </div>
 
@@ -218,7 +218,7 @@
                 <label>对标参考路径 (如仿真客观真值路径)</label>
                 <input
                   v-model="form.refPath"
-                  placeholder="/root/仿真环境节点/客观真值态势/可疑目标船东向真值m"
+                  placeholder="/root/<参考节点>/<参考属性>"
                 />
               </div>
             </div>
@@ -274,7 +274,7 @@
             <div class="inline-pair">
               <input
                 v-model="form.path"
-                placeholder="/root/1号无人艇/..."
+                placeholder="/root/<节点名>/<资源路径>"
                 @focus="showPathDropdown = true"
                 @input="showPathDropdown = true"
                 @blur="hidePathDropdownSoon"
@@ -308,7 +308,7 @@
             <label>跨节点分支判断条件表达式 (支持 ==, !=, &gt;=, &lt;=, &amp;&amp;, ||)</label>
             <input
               v-model="form.conditionExpr"
-              placeholder="/root/1号无人艇/... == 1"
+              placeholder="/root/<节点名>/<属性> == 1"
             />
           </div>
         </template>
@@ -358,7 +358,11 @@ import type {
   StageName,
   ResourcePathSuggestion
 } from '@/types/platform'
-import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import {
+  sanitizeDisplayText,
+  pickDefaultNodeName,
+  pickDefaultSuggestionPath
+} from '@/utils/displayFormatters'
 
 type ActionKind = 'call' | 'fault' | 'assert' | 'condition' | 'wait' | 'wait_until' | 'drms'
 
@@ -386,16 +390,16 @@ const form = ref({
   stage: '测试执行' as StageName,
   branchPlacement: 'then' as 'main' | 'then' | 'else',
   actionKind: 'call' as ActionKind,
-  nodeName: '1号无人艇',
-  path: '/root/1号无人艇/CRMS业务状态/业务服务在线',
+  nodeName: '',
+  path: '',
   argsJson: '{}',
-  drmsStatement: 'RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;',
+  drmsStatement: 'RETRIEVE FROM /root/<节点名>/<资源路径>;',
   op: '==',
   expected: '1',
-  refPath: '/root/仿真环境节点/客观真值态势/可疑目标船东向真值m',
+  refPath: '',
   tolerance: 25,
   useCompoundExpr: false,
-  conditionExpr: '/root/1号无人艇/CRMS业务状态/业务服务在线 == 1',
+  conditionExpr: '',
   timingMode: 'within' as 'immediate' | 'within' | 'hold',
   timingMs: 5000,
   extendedObserveMs: 0,
@@ -513,10 +517,14 @@ function parseInputLiteral(raw: string): any {
 
 function populateFromExistingNode(fn: FlowGraphNode) {
   const sp = fn.spec || {}
+  const fallbackNode = pickDefaultNodeName(props.nodeOptions)
   form.value.stepId = fn.id
   form.value.stage = fn.stage
-  form.value.nodeName = fn.node_name || sp.node_name || props.nodeOptions[0] || '1号无人艇'
+  form.value.nodeName = fn.node_name || sp.node_name || fallbackNode
   form.value.extendedObserveMs = Number(sp.extended_observe_ms || 0)
+  const defaultReadable = pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'readable')
+  form.value.refPath = pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'reference')
+  form.value.drmsStatement = `RETRIEVE FROM /root/${form.value.nodeName || '<节点名>'}/业务服务/已加载服务列表;`
 
   if (sp.time_window && typeof sp.time_window === 'object') {
     form.value.enableTimeWindow = true
@@ -532,7 +540,7 @@ function populateFromExistingNode(fn: FlowGraphNode) {
 
   if (fn.kind === 'condition' || sp.type === 'if_branch') {
     form.value.actionKind = 'condition'
-    form.value.path = sp.path || '/root/1号无人艇/CRMS业务状态/业务服务在线'
+    form.value.path = sp.path || defaultReadable
     form.value.op = sp.op && sp.op !== 'abs_diff_le' ? sp.op : '=='
     form.value.expected = formatLiteralForInput(sp.expected ?? 1)
     form.value.conditionExpr =
@@ -548,10 +556,10 @@ function populateFromExistingNode(fn: FlowGraphNode) {
     const isLogicCompound = ctree && typeof ctree === 'object' && ctree.kind === 'logic'
     form.value.useCompoundExpr = Boolean(isLogicCompound)
     form.value.conditionExpr = sp.condition_text || ''
-    form.value.path = sp.path || '/root/1号无人艇/CRMS业务状态/业务服务在线'
+    form.value.path = sp.path || defaultReadable
     form.value.op = sp.op || '=='
     if (form.value.op === 'abs_diff_le' && sp.expected && typeof sp.expected === 'object') {
-      form.value.refPath = sp.expected.ref_path || ''
+      form.value.refPath = sp.expected.ref_path || form.value.refPath
       form.value.tolerance = Number(sp.expected.tolerance ?? 25)
     } else {
       form.value.expected = formatLiteralForInput(sp.expected ?? 1)
@@ -586,7 +594,7 @@ function populateFromExistingNode(fn: FlowGraphNode) {
 
   if (fn.kind === 'fault' || sp.category === 'fault') {
     form.value.actionKind = 'fault'
-    form.value.path = sp.path || `/root/${form.value.nodeName}/故障注入控制/注入网卡延迟与丢包`
+    form.value.path = sp.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'fault')
     form.value.argsJson = JSON.stringify(
       sp.args || { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
       null,
@@ -596,14 +604,16 @@ function populateFromExistingNode(fn: FlowGraphNode) {
   }
 
   form.value.actionKind = 'call'
-  form.value.path = sp.path || `/root/${form.value.nodeName}/故障注入控制/清除全部故障`
+  form.value.path = sp.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'command')
   form.value.argsJson = JSON.stringify(sp.args || {}, null, 2)
 }
 
 function populateForNewStep() {
   const anchor = props.targetNode
   const stg: StageName = anchor?.stage || '测试执行'
-  const defaultNode = anchor?.node_name || props.nodeOptions[0] || '1号无人艇'
+  const defaultNode = pickDefaultNodeName(props.nodeOptions, anchor?.node_name)
+  const defaultReadable = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'readable')
+  const defaultCmd = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'command')
   form.value.stage = stg
   form.value.branchPlacement = 'then'
   form.value.nodeName = defaultNode
@@ -612,14 +622,14 @@ function populateForNewStep() {
   form.value.stepId = generateNextId(prefix)
   form.value.path =
     props.selectedTreePath ||
-    (form.value.actionKind === 'assert'
-      ? `/root/${defaultNode}/CRMS业务状态/业务服务在线`
-      : `/root/${defaultNode}/故障注入控制/清除全部故障`)
+    (form.value.actionKind === 'assert' ? defaultReadable : defaultCmd)
   form.value.argsJson = '{}'
+  form.value.drmsStatement = `RETRIEVE FROM /root/${defaultNode || '<节点名>'}/业务服务/已加载服务列表;`
+  form.value.refPath = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'reference')
   form.value.op = '=='
   form.value.expected = '1'
   form.value.useCompoundExpr = false
-  form.value.conditionExpr = `/root/${defaultNode}/CRMS业务状态/业务服务在线 == 1`
+  form.value.conditionExpr = `${defaultReadable} == 1`
   form.value.timingMode = 'within'
   form.value.timingMs = 5000
   form.value.extendedObserveMs = 0
@@ -645,14 +655,14 @@ watch(
 
 function onActionKindChange() {
   const k = form.value.actionKind
-  const n = form.value.nodeName || '1号无人艇'
+  const n = pickDefaultNodeName(props.nodeOptions, form.value.nodeName)
   if (props.mode !== 'edit') {
     if (k === 'condition') form.value.stepId = generateNextId('IF_')
     else if (k === 'fault') form.value.stepId = generateNextId('F_')
     else if (k === 'assert') form.value.stepId = generateNextId('A_')
   }
   if (k === 'fault' && !form.value.path.includes('故障')) {
-    form.value.path = `/root/${n}/故障注入控制/注入网卡延迟与丢包`
+    form.value.path = pickDefaultSuggestionPath(props.pathSuggestions, n, 'fault')
     form.value.argsJson = JSON.stringify(
       { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
       null,
@@ -994,7 +1004,7 @@ function handleConfirm() {
     }
     const ctree = parseConditionTextToTree(expr)
     if (!ctree) {
-      validationError.value = '条件表达式格式无效，示例: /root/1号无人艇/主机与进程监控/主机CPU占用率 >= 0'
+      validationError.value = '条件表达式格式无效，示例: /root/<节点名>/主机与进程监控/主机CPU占用率 >= 0'
       return
     }
     kind = 'condition'

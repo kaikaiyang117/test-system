@@ -1,8 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  httpGet: (url: string) => ipcRenderer.invoke('http:get', { url }),
-  httpPost: (url: string, body?: any) => ipcRenderer.invoke('http:post', { url, body }),
+  httpGet: (url: string, timeoutMs?: number) => ipcRenderer.invoke('http:get', { url, timeoutMs }),
+  httpPost: (url: string, body?: any, timeoutMs?: number) => ipcRenderer.invoke('http:post', { url, body, timeoutMs }),
   openFile: (filters?: { name: string; extensions: string[] }[]) =>
     ipcRenderer.invoke('dialog:openFile', { filters }),
   readDefaultConfig: () => ipcRenderer.invoke('config:readDefault'),

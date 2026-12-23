@@ -27,6 +27,11 @@ NodeTcpClient::~NodeTcpClient() {
 
 void NodeTcpClient::start() {
     if (running_.exchange(true)) return;
+    ctrl_thread_ = std::thread(&NodeTcpClient::controlLoop, this);
+    worker_threads_.reserve(kWorkerCount);
+    for (std::size_t i = 0; i < kWorkerCount; ++i) {
+        worker_threads_.emplace_back(&NodeTcpClient::workerLoop, this);
+    }
     conn_thread_ = std::thread(&NodeTcpClient::connectionLoop, this);
     hb_thread_ = std::thread(&NodeTcpClient::heartbeatLoop, this);
 }
@@ -39,8 +44,16 @@ void NodeTcpClient::stop() {
         ::close(sock_fd_);
         sock_fd_ = -1;
     }
+    task_cv_.notify_all();
+    ctrl_cv_.notify_all();
+
     if (conn_thread_.joinable()) conn_thread_.join();
     if (hb_thread_.joinable()) hb_thread_.join();
+    if (ctrl_thread_.joinable()) ctrl_thread_.join();
+    for (auto& w : worker_threads_) {
+        if (w.joinable()) w.join();
+    }
+    worker_threads_.clear();
 }
 
 bool NodeTcpClient::sendUplink(const std::string& msg_type,
@@ -49,6 +62,92 @@ bool NodeTcpClient::sendUplink(const std::string& msg_type,
     if (!connected_.load() || sock_fd_ < 0) return false;
     nlohmann::json env = proto::makeEnvelope(msg_type, node_name_, payload, req_id);
     return proto::sendFrame(sock_fd_, env, write_mtx_);
+}
+
+void NodeTcpClient::enqueueDownlinkTask(std::string type, std::string req_id, nlohmann::json payload) {
+    if (!running_.load() || !downlink_handler_) return;
+
+    if (type == proto::MSG_CANCEL_TASK || type == proto::MSG_CONFIG_SAMPLING) {
+        std::lock_guard<std::mutex> lk(ctrl_mtx_);
+        ctrl_queue_.push_back({std::move(type), std::move(req_id), std::move(payload)});
+        ctrl_cv_.notify_one();
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(task_mtx_);
+        if (task_queue_.size() >= kMaxTaskQueueSize) {
+            LOG_WARN("NodeTcpClient:" + node_name_,
+                     "下行任务队列已满 (" + std::to_string(kMaxTaskQueueSize) + ")，拒绝过载请求: " + type);
+            if (!req_id.empty()) {
+                const std::string resp_type =
+                    (type == proto::MSG_EXEC_STEPS) ? proto::MSG_STEP_RESULT : proto::MSG_CMD_RESULT;
+                sendUplink(resp_type, {
+                    {"ok", false},
+                    {"message", "节点执行队列繁忙，请稍后重试"}
+                }, req_id);
+            }
+            return;
+        }
+        task_queue_.push_back({std::move(type), std::move(req_id), std::move(payload)});
+    }
+    task_cv_.notify_one();
+}
+
+void NodeTcpClient::workerLoop() {
+    while (true) {
+        DownlinkTask task;
+        {
+            std::unique_lock<std::mutex> lk(task_mtx_);
+            task_cv_.wait(lk, [this]() {
+                return !running_.load() || !task_queue_.empty();
+            });
+            if (!running_.load() && task_queue_.empty()) {
+                break;
+            }
+            if (task_queue_.empty()) continue;
+            task = std::move(task_queue_.front());
+            task_queue_.pop_front();
+        }
+        if (downlink_handler_) {
+            try {
+                downlink_handler_(task.type, task.req_id, task.payload);
+            } catch (const std::exception& ex) {
+                LOG_ERROR("NodeTcpClient:" + node_name_,
+                          std::string("下行任务执行异常: ") + ex.what());
+            } catch (...) {
+                LOG_ERROR("NodeTcpClient:" + node_name_, "下行任务执行发生未知异常");
+            }
+        }
+    }
+}
+
+void NodeTcpClient::controlLoop() {
+    while (true) {
+        DownlinkTask task;
+        {
+            std::unique_lock<std::mutex> lk(ctrl_mtx_);
+            ctrl_cv_.wait(lk, [this]() {
+                return !running_.load() || !ctrl_queue_.empty();
+            });
+            if (!running_.load() && ctrl_queue_.empty()) {
+                break;
+            }
+            if (ctrl_queue_.empty()) continue;
+            task = std::move(ctrl_queue_.front());
+            ctrl_queue_.pop_front();
+        }
+        if (downlink_handler_) {
+            try {
+                downlink_handler_(task.type, task.req_id, task.payload);
+            } catch (const std::exception& ex) {
+                LOG_ERROR("NodeTcpClient:" + node_name_,
+                          std::string("控制信道任务执行异常: ") + ex.what());
+            } catch (...) {
+                LOG_ERROR("NodeTcpClient:" + node_name_, "控制信道任务执行发生未知异常");
+            }
+        }
+    }
 }
 
 void NodeTcpClient::connectionLoop() {
@@ -136,10 +235,7 @@ void NodeTcpClient::connectionLoop() {
                 continue;
             }
             if (downlink_handler_) {
-                // Run in detached worker or inline depending on command; use worker thread so recv loop never blocks
-                std::thread([this, type, req_id, payload]() {
-                    downlink_handler_(type, req_id, payload);
-                }).detach();
+                enqueueDownlinkTask(type, req_id, payload);
             }
         }
 

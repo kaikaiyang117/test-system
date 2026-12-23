@@ -12,7 +12,9 @@ public:
     // persists derived localization error curve into `metric_samples` and
     // quantitative summary indicators into `run_metrics`, and returns the
     // computed_metrics JSON array.
-    static nlohmann::json analyzeAndPersist(const std::string& run_id, SqliteStore& store);
+    static nlohmann::json analyzeAndPersist(const std::string& run_id,
+                                            SqliteStore& store,
+                                            const nlohmann::json& cluster_config = nlohmann::json::object());
 };
 
 }  // namespace thesis

@@ -70,11 +70,14 @@ void WsPushServer::broadcastEvent(const std::string& event_type, const nlohmann:
         {"timestamp_ms", nowEpochMs()},
         {"data", data}
     };
-    const std::string serialized = msg.dump();
+    const std::string serialized = msg.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     std::lock_guard<std::mutex> lk(conn_mtx_);
     for (const auto& hdl : connections_) {
-        websocketpp::lib::error_code ec;
-        server_.send(hdl, serialized, websocketpp::frame::opcode::text, ec);
+        try {
+            websocketpp::lib::error_code ec;
+            server_.send(hdl, serialized, websocketpp::frame::opcode::text, ec);
+        } catch (...) {
+        }
     }
 }
 

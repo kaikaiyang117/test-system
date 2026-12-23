@@ -56,7 +56,7 @@
               <input
                 ref="condInputEl"
                 v-model="form.conditionText"
-                placeholder="/root/1号无人艇/... == 1"
+                placeholder="/root/<节点名>/<属性> == 1"
                 @focus="showCondDropdown = true"
                 @input="showCondDropdown = true"
                 @blur="hideCondDropdownSoon"
@@ -125,7 +125,7 @@
             <div class="path-combo">
               <input
                 v-model="form.actionPath"
-                placeholder="/root/1号无人艇/..."
+                placeholder="/root/<节点名>/<资源路径>"
                 @focus="showActionDropdown = true"
                 @input="showActionDropdown = true"
                 @blur="hideActionDropdownSoon"
@@ -224,7 +224,7 @@
                 <label>对标参考路径</label>
                 <input
                   v-model="form.assertRefPath"
-                  placeholder="/root/仿真环境节点/客观真值态势/可疑目标船东向真值m"
+                  placeholder="/root/<参考节点>/<参考属性>"
                 />
               </div>
             </div>
@@ -260,7 +260,11 @@ import type {
   EventWatcherActionSpec,
   ResourcePathSuggestion
 } from '@/types/platform'
-import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import {
+  sanitizeDisplayText,
+  pickDefaultNodeName,
+  pickDefaultSuggestionPath
+} from '@/utils/displayFormatters'
 
 type WatcherActionKind = 'call' | 'fault' | 'assert' | 'wait'
 
@@ -289,16 +293,16 @@ let actBlurTimer: ReturnType<typeof setTimeout> | null = null
 const form = ref({
   watcherId: 'W1',
   stage: '测试执行' as StageName,
-  monitorNodeName: '1号无人艇',
-  conditionText: '/root/1号无人艇/CRMS业务状态/业务服务在线 == 1',
+  monitorNodeName: '',
+  conditionText: '',
   delayMs: 200,
-  actionNodeName: '1号无人艇',
+  actionNodeName: '',
   actionKind: 'call' as WatcherActionKind,
-  actionPath: '/root/1号无人艇/端口与接口状态/检测TCP端口',
+  actionPath: '',
   argsJson: '{}',
   assertOp: '==',
   assertExpected: '1',
-  assertRefPath: '/root/仿真环境节点/客观真值态势/可疑目标船东向真值m',
+  assertRefPath: '',
   assertTolerance: 25,
   assertMode: 'within' as 'immediate' | 'within' | 'hold',
   assertTimingMs: 5000,
@@ -523,14 +527,15 @@ function populateFromExisting(w: EventWatcherSpec) {
     (w.path ? `${w.path} ${w.op || '=='} ${formatLiteralForInput(w.expected ?? 1)}` : '')
   form.value.conditionText = condStr
   const monOwner = extractOwnerNode(w.path || condStr)
-  form.value.monitorNodeName = monOwner || props.nodeOptions[0] || '1号无人艇'
+  form.value.monitorNodeName = pickDefaultNodeName(props.nodeOptions, monOwner)
   form.value.delayMs = Math.max(0, Number(w.delay_ms ?? 0))
+  form.value.assertRefPath = pickDefaultSuggestionPath(props.pathSuggestions, form.value.monitorNodeName, 'reference')
 
   const act = Array.isArray(w.actions) && w.actions.length > 0 ? w.actions[0] : null
   if (!act) {
     form.value.actionNodeName = form.value.monitorNodeName
     form.value.actionKind = 'call'
-    form.value.actionPath = `/root/${form.value.actionNodeName}/故障注入控制/清除全部故障`
+    form.value.actionPath = pickDefaultSuggestionPath(props.pathSuggestions, form.value.actionNodeName, 'command')
     form.value.argsJson = '{}'
     return
   }
@@ -540,10 +545,11 @@ function populateFromExisting(w: EventWatcherSpec) {
 
   if (act.type === 'assertion') {
     form.value.actionKind = 'assert'
-    form.value.actionPath = act.path || `/root/${form.value.actionNodeName}/CRMS业务状态/业务服务在线`
+    form.value.actionPath =
+      act.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.actionNodeName, 'readable')
     form.value.assertOp = act.op || '=='
     if (form.value.assertOp === 'abs_diff_le' && act.expected && typeof act.expected === 'object') {
-      form.value.assertRefPath = act.expected.ref_path || ''
+      form.value.assertRefPath = act.expected.ref_path || form.value.assertRefPath
       form.value.assertTolerance = Number(act.expected.tolerance ?? 25)
     } else {
       form.value.assertExpected = formatLiteralForInput(act.expected ?? 1)
@@ -559,7 +565,7 @@ function populateFromExisting(w: EventWatcherSpec) {
   } else if (act.category === 'fault') {
     form.value.actionKind = 'fault'
     form.value.actionPath =
-      act.path || `/root/${form.value.actionNodeName}/故障注入控制/注入网卡延迟与丢包`
+      act.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.actionNodeName, 'fault')
     form.value.argsJson = JSON.stringify(
       act.args || { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
       null,
@@ -568,19 +574,18 @@ function populateFromExisting(w: EventWatcherSpec) {
   } else {
     form.value.actionKind = 'call'
     form.value.actionPath =
-      act.path || `/root/${form.value.actionNodeName}/故障注入控制/清除全部故障`
+      act.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.actionNodeName, 'command')
     form.value.argsJson = JSON.stringify(act.args || {}, null, 2)
   }
 }
 
 function populateForNew() {
-  const defaultNode = props.nodeOptions.includes('1号无人艇')
-    ? '1号无人艇'
-    : (props.nodeOptions[0] || '1号无人艇')
+  const defaultNode = pickDefaultNodeName(props.nodeOptions)
+  const defaultReadable = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'readable')
   form.value.watcherId = generateNextId('W')
   form.value.stage = '测试执行'
   form.value.monitorNodeName = defaultNode
-  form.value.conditionText = `/root/${defaultNode}/CRMS业务状态/业务服务在线 == 1`
+  form.value.conditionText = `${defaultReadable} == 1`
   form.value.delayMs = 200
   form.value.actionNodeName = defaultNode
   form.value.actionKind = 'call'
@@ -589,13 +594,14 @@ function populateForNew() {
     s => s.nodeName === defaultNode && s.resourceType === 'Command' && !s.path.includes('注入')
   )
   form.value.actionPath =
-    defaultCmd?.path || `/root/${defaultNode}/故障注入控制/清除全部故障`
+    defaultCmd?.path || pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'command')
   form.value.argsJson = '{}'
   if (defaultCmd) {
     fillDefaultCommandParamsFor(defaultCmd)
   }
   form.value.assertOp = '=='
   form.value.assertExpected = '1'
+  form.value.assertRefPath = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'reference')
   form.value.assertMode = 'within'
   form.value.assertTimingMs = 5000
   form.value.waitMs = 1000
@@ -662,10 +668,10 @@ function applyActionSuggestion(item: ResourcePathSuggestion) {
 
 function onActionNodeOrKindChange() {
   const k = form.value.actionKind
-  const n = form.value.actionNodeName || '1号无人艇'
+  const n = pickDefaultNodeName(props.nodeOptions, form.value.actionNodeName)
   if (k === 'fault') {
     if (!form.value.actionPath.startsWith(`/root/${n}/`) || !form.value.actionPath.includes('故障')) {
-      form.value.actionPath = `/root/${n}/故障注入控制/注入网卡延迟与丢包`
+      form.value.actionPath = pickDefaultSuggestionPath(props.pathSuggestions, n, 'fault')
       form.value.argsJson = JSON.stringify(
         { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
         null,
@@ -677,16 +683,13 @@ function onActionNodeOrKindChange() {
       const candidate = props.pathSuggestions.find(
         s => s.nodeName === n && s.resourceType === 'Command' && !s.path.includes('注入')
       )
-      form.value.actionPath = candidate?.path || `/root/${n}/故障注入控制/清除全部故障`
+      form.value.actionPath = candidate?.path || pickDefaultSuggestionPath(props.pathSuggestions, n, 'command')
       if (candidate) fillDefaultCommandParamsFor(candidate)
       else form.value.argsJson = '{}'
     }
   } else if (k === 'assert') {
     if (!form.value.actionPath.startsWith(`/root/${n}/`)) {
-      const candidate = props.pathSuggestions.find(
-        s => s.nodeName === n && s.resourceType !== 'Command'
-      )
-      form.value.actionPath = candidate?.path || `/root/${n}/CRMS业务状态/业务服务在线`
+      form.value.actionPath = pickDefaultSuggestionPath(props.pathSuggestions, n, 'readable')
     }
   }
 }
@@ -788,13 +791,13 @@ function handleConfirm() {
   const parsedCond = parseConditionTextToTree(condText)
   if (!parsedCond) {
     validationError.value =
-      '触发条件表达式语法无效，示例: /root/1号无人艇/主机与进程监控/主机CPU占用率 >= 0'
+      '触发条件表达式语法无效，示例: /root/<节点名>/主机与进程监控/主机CPU占用率 >= 0'
     return
   }
 
   const delayMs = Math.max(0, Math.round(Number(f.delayMs) || 0))
   const actStepId = resolveUniqueActionStepId(wid)
-  const actNode = f.actionNodeName.trim() || '1号无人艇'
+  const actNode = pickDefaultNodeName(props.nodeOptions, f.actionNodeName.trim())
   let primaryAction: EventWatcherActionSpec
 
   if (f.actionKind === 'call' || f.actionKind === 'fault') {

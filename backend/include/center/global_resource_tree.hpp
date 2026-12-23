@@ -68,6 +68,8 @@ public:
     nlohmann::json getClusterConfigJson() const;
 
     std::optional<nlohmann::json> readGlobalValue(const std::string& query) const;
+    std::optional<int> getCommandTimeoutMs(const std::string& path) const;
+    std::string resolveNativeCommandPath(const std::string& node_name) const;
     std::vector<std::string> listConfiguredNodeNames() const;
 
     void recordCommandTrace(CommandTraceRecord rec) { history_.record(std::move(rec)); }

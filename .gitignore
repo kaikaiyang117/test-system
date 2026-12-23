@@ -9,3 +9,5 @@ runtime/*.db-shm
 runtime/*.db-wal
 runtime/*.log
 runtime/*.pid
+runtime/*.lock
+runtime/.*.lock

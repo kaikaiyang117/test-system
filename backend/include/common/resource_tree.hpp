@@ -86,6 +86,7 @@ struct ResourceNode {
     std::string exec_status = "Idle";
     CommandHandler handler;
     std::vector<std::string> lock_prefixes;
+    int timeout_ms = 0;
 
     // Object children (ordered)
     std::vector<Ptr> children;
@@ -125,7 +126,10 @@ public:
                          const std::vector<CommandParamDef>& params,
                          CommandHandler handler,
                          const std::string& description,
-                         const std::vector<std::string>& lock_prefixes);
+                         const std::vector<std::string>& lock_prefixes,
+                         int timeout_ms = 0);
+
+    bool setCommandTimeoutMs(const std::string& path, int timeout_ms);
 
     CommandResult invokeCommand(const std::string& path, const nlohmann::json& args = nlohmann::json::object());
 

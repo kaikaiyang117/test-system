@@ -353,7 +353,7 @@ const acItems = computed<ResourcePathSuggestion[]>(() => {
   const tail = q.length > 6 ? q.slice(6) : ''
   const lineCtx = acLineContext.value
 
-  // Extract bracketed target node on current line if present: e.g. 步骤 S1 [1号无人艇] 调用 /root/
+  // Extract bracketed target node on current line if present: e.g. 步骤 S1 [node_1] 调用 /root/
   const bracketMatch = lineCtx.match(/\[([^\[\]\r\n]+)\]/)
   const preferredNode = bracketMatch ? bracketMatch[1].replace(/^"|"$/g, '').trim() : ''
 

@@ -63,18 +63,24 @@ function execScript(scriptPath: string): Promise<{ ok: boolean; output: string }
   })
 }
 
-function httpRequestJson(method: 'GET' | 'POST', urlStr: string, bodyObj?: any): Promise<{ status: number; data: any; error: string | null }> {
+function httpRequestJson(
+  method: 'GET' | 'POST',
+  urlStr: string,
+  bodyObj?: any,
+  timeoutMs = 120000
+): Promise<{ status: number; data: any; error: string | null }> {
   return new Promise((resolve) => {
     try {
       const parsed = new URL(urlStr)
       const payload = bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined
+      const effTimeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : 120000
       const req = http.request(
         {
           hostname: parsed.hostname,
           port: parsed.port || 80,
           path: parsed.pathname + parsed.search,
           method,
-          timeout: 18000,
+          timeout: effTimeout,
           headers: payload
             ? {
                 'Content-Type': 'application/json; charset=utf-8',
@@ -144,8 +150,12 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
-ipcMain.handle('http:get', (_evt, { url }: { url: string }) => httpRequestJson('GET', url))
-ipcMain.handle('http:post', (_evt, { url, body }: { url: string; body?: any }) => httpRequestJson('POST', url, body))
+ipcMain.handle('http:get', (_evt, { url, timeoutMs }: { url: string; timeoutMs?: number }) =>
+  httpRequestJson('GET', url, undefined, timeoutMs)
+)
+ipcMain.handle('http:post', (_evt, { url, body, timeoutMs }: { url: string; body?: any; timeoutMs?: number }) =>
+  httpRequestJson('POST', url, body, timeoutMs)
+)
 
 ipcMain.handle('app:getVersion', () => app.getVersion())
 

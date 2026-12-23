@@ -10,6 +10,7 @@
 #include <cstring>
 #include <mutex>
 #include <sstream>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include "common/logger.hpp"
@@ -20,30 +21,6 @@ namespace thesis {
 
 namespace {
 
-bool containsForbiddenTruth(const nlohmann::json& j) {
-    static const std::vector<std::string> kForbidden = {
-        "truth_target", "truth_position_m", "truth_velocity_mps", "truth_identity", "可疑目标船"
-    };
-    if (j.is_object()) {
-        for (auto it = j.begin(); it != j.end(); ++it) {
-            for (const auto& fk : kForbidden) {
-                if (it.key() == fk) return true;
-            }
-            if (containsForbiddenTruth(it.value())) return true;
-        }
-    } else if (j.is_array()) {
-        for (const auto& item : j) {
-            if (containsForbiddenTruth(item)) return true;
-        }
-    } else if (j.is_string()) {
-        const std::string s = j.get<std::string>();
-        for (const auto& fk : kForbidden) {
-            if (s.find(fk) != std::string::npos) return true;
-        }
-    }
-    return false;
-}
-
 int64_t extractRowOrderKey(const nlohmann::json& row, const char* key, int64_t fallback) {
     if (!row.is_object()) return fallback;
     auto it = row.find(key);
@@ -53,14 +30,38 @@ int64_t extractRowOrderKey(const nlohmann::json& row, const char* key, int64_t f
     return fallback;
 }
 
-// Persistent pipe wrapper for `crms-control-bridge --rest-port <rest> --jsonl-stdio`
+std::string jsonScalarToPlain(const nlohmann::json& v) {
+    if (v.is_string()) return v.get<std::string>();
+    if (v.is_boolean()) return v.get<bool>() ? "true" : "false";
+    if (v.is_number_integer()) return std::to_string(v.get<int64_t>());
+    if (v.is_number_float()) {
+        std::ostringstream oss;
+        oss << v.get<double>();
+        return oss.str();
+    }
+    if (v.is_null()) return "";
+    return v.dump();
+}
+
+std::string replaceAll(std::string s, const std::string& from, const std::string& to) {
+    if (from.empty()) return s;
+    std::size_t pos = 0;
+    while ((pos = s.find(from, pos)) != std::string::npos) {
+        s.replace(pos, from.size(), to);
+        pos += to.size();
+    }
+    return s;
+}
+
+// Persistent pipe wrapper for `crms-control-bridge --host <host> --rest-port <rest> --jsonl-stdio`
 class PersistentBridgeSession {
 public:
     PersistentBridgeSession() = default;
     ~PersistentBridgeSession() { closeSession(); }
 
-    void configure(std::string bin_path, int cli_port, int rest_port, std::string app_name) {
+    void configure(std::string bin_path, std::string host_ip, int cli_port, int rest_port, std::string app_name) {
         bin_path_ = std::move(bin_path);
+        host_ip_ = host_ip.empty() ? "127.0.0.1" : std::move(host_ip);
         cli_port_ = cli_port;
         rest_port_ = rest_port;
         app_name_ = std::move(app_name);
@@ -140,8 +141,9 @@ private:
             pid_ = -1;
             closeSessionUnlocked();
         }
+        if (bin_path_.empty()) return false;
         int target_port = (rest_port_ > 0) ? rest_port_ : cli_port_;
-        if (!HttpPortDriver::probeTcpPort("127.0.0.1", target_port, 120)) {
+        if (!HttpPortDriver::probeTcpPort(host_ip_, target_port, 120)) {
             return false;
         }
 
@@ -174,7 +176,7 @@ private:
             std::string rest_s = std::to_string(rest_port_);
             if (rest_port_ > 0) {
                 ::execl(bin_path_.c_str(), bin_path_.c_str(),
-                        "--host", "127.0.0.1",
+                        "--host", host_ip_.c_str(),
                         "--port", port_s.c_str(),
                         "--rest-port", rest_s.c_str(),
                         "--app-name", app_name_.c_str(),
@@ -183,7 +185,7 @@ private:
                         static_cast<char*>(nullptr));
             } else {
                 ::execl(bin_path_.c_str(), bin_path_.c_str(),
-                        "--host", "127.0.0.1",
+                        "--host", host_ip_.c_str(),
                         "--port", port_s.c_str(),
                         "--app-name", app_name_.c_str(),
                         "--timeout-ms", "2500",
@@ -202,6 +204,7 @@ private:
     }
 
     std::string bin_path_;
+    std::string host_ip_ = "127.0.0.1";
     int cli_port_ = 0;
     int rest_port_ = 0;
     std::string app_name_;
@@ -214,7 +217,6 @@ private:
 };
 
 std::pair<int, std::string> runOneShotBridge(const std::vector<std::string>& argv_list) {
-    // Build safely quoted shell invocation since args come from internal structured fields
     auto shellQuote = [](const std::string& s) {
         std::string q = "'";
         for (char c : s) {
@@ -245,7 +247,7 @@ std::pair<int, std::string> runOneShotBridge(const std::vector<std::string>& arg
 
 class CrmsProtocolExtension final : public ITestExtensionPlugin {
 public:
-    std::string pluginName() const override { return "CRMS软件协议扩展动态库"; }
+    std::string pluginName() const override { return "软件协议桥接扩展动态库"; }
 
     bool initialize(const nlohmann::json& node_config, ResourceTree& tree) override {
         cfg_ = node_config;
@@ -254,19 +256,35 @@ public:
         for (char& c : slug_) {
             if (c == '-') c = '_';
         }
+        host_ip_ = cfg_.value("host_ip", "127.0.0.1");
         cli_port_ = cfg_.value("cli_port", 19898);
         interop_port_ = cfg_.value("interop_port", 19888);
         rest_port_ = cfg_.value("rest_port", 11121);
-        bridge_bin_ = cfg_.value("crms_bridge_bin",
-            "/home/mars/CLionProjects/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge");
-        base_path_ = "/root/" + node_name_ + "/CRMS业务状态";
+        bridge_bin_ = cfg_.value("crms_bridge_bin", "");
+        business_subtree_ = cfg_.value("business_subtree", "CRMS业务状态");
+        native_stmt_cmd_ = cfg_.value("native_stmt_command", "执行CRMS语句");
+        base_path_ = "/root/" + node_name_ + "/" + business_subtree_;
 
-        rest_session_.configure(bridge_bin_, cli_port_, rest_port_, "thesis_obs_" + slug_);
+        // Load truth-isolation keywords from node config (always retain core generic truth keys)
+        forbidden_truth_keys_ = {"truth_target", "truth_position_m", "truth_velocity_mps", "truth_identity"};
+        if (cfg_.contains("forbidden_truth_keys") && cfg_["forbidden_truth_keys"].is_array()) {
+            for (const auto& k : cfg_["forbidden_truth_keys"]) {
+                if (k.is_string()) {
+                    const std::string ks = k.get<std::string>();
+                    if (!ks.empty() &&
+                        std::find(forbidden_truth_keys_.begin(), forbidden_truth_keys_.end(), ks) ==
+                            forbidden_truth_keys_.end()) {
+                        forbidden_truth_keys_.push_back(ks);
+                    }
+                }
+            }
+        }
 
-        // Common attributes
+        rest_session_.configure(bridge_bin_, host_ip_, cli_port_, rest_port_, "thesis_obs_" + slug_);
+
         tree.registerAttribute(base_path_ + "/协议桥接状态", "String", "待连接", true);
-        setupWatchedCrmsAttributes(tree);
-        setupWatchedCrmsTables(tree);
+        setupWatchedAttributesFromConfig(tree);
+        setupWatchedTablesFromConfig(tree);
         setupCommands(tree);
         pollRefresh(tree);
         return true;
@@ -279,7 +297,7 @@ public:
         if (!watched_attrs_.empty()) {
             nlohmann::json batch = nlohmann::json::array();
             for (const auto& w : watched_attrs_) {
-                batch.push_back(w.crms_path);
+                batch.push_back(w.source_full_path);
             }
             auto resp = rest_session_.requestJson({
                 {"batch_retrieve", batch},
@@ -288,7 +306,6 @@ public:
             if (!resp.has_value() || containsForbiddenTruth(*resp) || !resp->value("ok", false)) {
                 tree.setAttributeValue(base_path_ + "/协议桥接状态", "未连接");
                 if (resp.has_value() && !resp->value("ok", false)) {
-                    // Reset SDK session if container was recreated so next poll reconnects cleanly
                     rest_session_.closeSession();
                 }
                 return;
@@ -297,12 +314,26 @@ public:
 
             if (resp->contains("results") && (*resp)["results"].is_array()) {
                 const auto& results = (*resp)["results"];
-                for (std::size_t i = 0; i < watched_attrs_.size() && i < results.size(); ++i) {
+                for (std::size_t i = 0; i < results.size(); ++i) {
                     const auto& item = results[i];
                     if (!item.is_object()) continue;
+
+                    std::size_t target_idx = i;
+                    const std::string item_to = item.value("to", "");
+                    if (!item_to.empty()) {
+                        auto mit = attr_idx_by_source_.find(item_to);
+                        if (mit != attr_idx_by_source_.end()) {
+                            target_idx = mit->second;
+                        } else {
+                            continue;
+                        }
+                    }
+                    if (target_idx >= watched_attrs_.size()) continue;
+                    const auto& wa = watched_attrs_[target_idx];
+
                     if (!item.value("ok", false)) {
                         if (item.value("status_name", "") == "Resource_not_exist") {
-                            tree.setAttributeValue(watched_attrs_[i].local_path, watched_attrs_[i].default_val);
+                            tree.setAttributeValue(wa.local_path, wa.default_val);
                         }
                         continue;
                     }
@@ -310,16 +341,24 @@ public:
                         const auto& r0 = item["responses"][0];
                         if (r0.contains("content") && r0["content"].is_object() && r0["content"].contains("value")) {
                             const auto& val = r0["content"]["value"];
-                            if (!containsForbiddenTruth(val)) {
-                                tree.setAttributeValue(watched_attrs_[i].local_path, val);
+                            if (containsForbiddenTruth(val)) continue;
+                            if ((wa.data_type == "Int" || wa.data_type == "Double") && val.is_string()) {
+                                const std::string vs = val.get<std::string>();
+                                try {
+                                    std::size_t pos = 0;
+                                    (void)std::stod(vs, &pos);
+                                    if (pos != vs.size()) continue;
+                                } catch (...) {
+                                    continue;
+                                }
                             }
+                            tree.setAttributeValue(wa.local_path, val);
                         }
                     }
                 }
             }
         }
 
-        // Throttled DataTable synchronization (>= 1000ms interval)
         if (!watched_tables_.empty()) {
             const int64_t now_ms = nowSteadyMs();
             if (last_table_sync_ms_ == 0 || (now_ms - last_table_sync_ms_) >= 1000) {
@@ -335,45 +374,103 @@ public:
 
 private:
     struct WatchedAttr {
-        std::string crms_path;
+        std::string source_full_path;
         std::string local_path;
         std::string data_type;
         nlohmann::json default_val;
     };
 
     struct WatchedTable {
-        std::string crms_path;
+        std::string source_full_path;
         std::string local_path;
         int row_limit = 60;
     };
 
-    void addWatched(ResourceTree& tree,
-                    const std::string& crms_rel,
-                    const std::string& local_name,
-                    const std::string& dtype,
-                    const nlohmann::json& init_val) {
-        std::string crms_full = "/root/" + node_name_ + "/" + crms_rel;
-        std::string local_full = base_path_ + "/" + local_name;
-        tree.registerAttribute(local_full, dtype, init_val, true);
-        watched_attrs_.push_back({crms_full, local_full, dtype, init_val});
+    bool containsForbiddenTruth(const nlohmann::json& j) const {
+        if (j.is_object()) {
+            for (auto it = j.begin(); it != j.end(); ++it) {
+                for (const auto& fk : forbidden_truth_keys_) {
+                    if (it.key() == fk) return true;
+                }
+                if (containsForbiddenTruth(it.value())) return true;
+            }
+        } else if (j.is_array()) {
+            for (const auto& item : j) {
+                if (containsForbiddenTruth(item)) return true;
+            }
+        } else if (j.is_string()) {
+            const std::string s = j.get<std::string>();
+            for (const auto& fk : forbidden_truth_keys_) {
+                if (s.find(fk) != std::string::npos) return true;
+            }
+        }
+        return false;
     }
 
-    void addWatchedTable(ResourceTree& tree,
-                         const std::string& crms_rel,
-                         const std::string& local_name,
-                         const std::vector<std::pair<std::string, std::string>>& columns,
-                         int row_limit = 60) {
-        std::string crms_full = "/root/" + node_name_ + "/" + crms_rel;
-        std::string local_full = base_path_ + "/" + local_name;
-        tree.registerDataTable(local_full, columns);
-        watched_tables_.push_back({crms_full, local_full, row_limit});
+    bool containsForbiddenTruthText(const std::string& s) const {
+        for (const auto& fk : forbidden_truth_keys_) {
+            if (!fk.empty() && s.find(fk) != std::string::npos) return true;
+        }
+        return false;
+    }
+
+    std::string resolveSourcePath(const std::string& rel_or_abs) const {
+        if (rel_or_abs.rfind("/root/", 0) == 0) return rel_or_abs;
+        return "/root/" + node_name_ + "/" + rel_or_abs;
+    }
+
+    void setupWatchedAttributesFromConfig(ResourceTree& tree) {
+        if (cfg_.contains("watched_attributes") && cfg_["watched_attributes"].is_array()) {
+            for (const auto& wa : cfg_["watched_attributes"]) {
+                if (!wa.is_object()) continue;
+                const std::string src = wa.value("source_path", "");
+                const std::string local = wa.value("local_name", "");
+                const std::string dtype = wa.value("data_type", "String");
+                const nlohmann::json def_val = wa.contains("default_value") ? wa["default_value"] : nlohmann::json("");
+                if (src.empty() || local.empty()) continue;
+
+                std::string full_src = resolveSourcePath(src);
+                std::string full_local = base_path_ + "/" + local;
+                tree.registerAttribute(full_local, dtype, def_val, true);
+                attr_idx_by_source_[full_src] = watched_attrs_.size();
+                watched_attrs_.push_back({full_src, full_local, dtype, def_val});
+            }
+        }
+    }
+
+    void setupWatchedTablesFromConfig(ResourceTree& tree) {
+        if (cfg_.contains("watched_tables") && cfg_["watched_tables"].is_array()) {
+            for (const auto& wt : cfg_["watched_tables"]) {
+                if (!wt.is_object()) continue;
+                const std::string src = wt.value("source_path", "");
+                const std::string local = wt.value("local_name", "");
+                const int row_limit = std::max(1, wt.value("row_limit", 60));
+                if (src.empty() || local.empty()) continue;
+
+                std::vector<std::pair<std::string, std::string>> cols;
+                if (wt.contains("columns") && wt["columns"].is_array()) {
+                    for (const auto& col : wt["columns"]) {
+                        if (col.is_array() && col.size() >= 2) {
+                            cols.emplace_back(col[0].get<std::string>(), col[1].get<std::string>());
+                        } else if (col.is_object()) {
+                            cols.emplace_back(col.value("name", ""), col.value("type", "String"));
+                        }
+                    }
+                }
+                std::string full_src = resolveSourcePath(src);
+                std::string full_local = base_path_ + "/" + local;
+                tree.registerDataTable(full_local, cols);
+                table_idx_by_source_[full_src] = watched_tables_.size();
+                watched_tables_.push_back({full_src, full_local, row_limit});
+            }
+        }
     }
 
     void syncBusinessDataTablesLocked(ResourceTree& tree) {
         nlohmann::json batch = nlohmann::json::array();
         for (const auto& wt : watched_tables_) {
             batch.push_back({
-                {"path", wt.crms_path},
+                {"path", wt.source_full_path},
                 {"limit", wt.row_limit},
                 {"tail", true}
             });
@@ -390,12 +487,25 @@ private:
         }
 
         const auto& results = (*resp)["results"];
-        for (std::size_t i = 0; i < watched_tables_.size() && i < results.size(); ++i) {
+        for (std::size_t i = 0; i < results.size(); ++i) {
             const auto& item = results[i];
             if (!item.is_object()) continue;
+            std::size_t target_idx = i;
+            const std::string item_to = item.value("to", "");
+            if (!item_to.empty()) {
+                auto mit = table_idx_by_source_.find(item_to);
+                if (mit != table_idx_by_source_.end()) {
+                    target_idx = mit->second;
+                } else {
+                    continue;
+                }
+            }
+            if (target_idx >= watched_tables_.size()) continue;
+            const auto& wt = watched_tables_[target_idx];
+
             if (!item.value("ok", false)) {
                 if (item.value("status_name", "") == "Resource_not_exist") {
-                    tree.setDataTableRows(watched_tables_[i].local_path, {});
+                    tree.setDataTableRows(wt.local_path, {});
                 }
                 continue;
             }
@@ -414,7 +524,6 @@ private:
                 raw_rows.push_back(row);
             }
 
-            // Order chronologically ascending so [0] is earliest and table curves/views read naturally
             std::stable_sort(raw_rows.begin(), raw_rows.end(),
                              [](const nlohmann::json& a, const nlohmann::json& b) {
                                  const int64_t ida = extractRowOrderKey(a, "__default_internal_row_id", -1);
@@ -435,121 +544,7 @@ private:
                 }
                 clean_rows.push_back(std::move(clean));
             }
-            tree.setDataTableRows(watched_tables_[i].local_path, clean_rows);
-        }
-    }
-
-    void setupWatchedCrmsAttributes(ResourceTree& tree) {
-        addWatched(tree, "业务服务/服务在线", "业务服务在线", "Int", 0);
-        addWatched(tree, "业务服务/已加载服务列表", "已加载服务列表", "String", "");
-        addWatched(tree, "业务服务/活跃服务数", "活跃服务数", "Int", 0);
-        addWatched(tree, "业务服务/最近互操作脚本", "最近互操作脚本", "String", "");
-        addWatched(tree, "业务服务/互操作执行计数", "互操作执行计数", "Int", 0);
-
-        if (node_name_ == "岸基指挥节点") {
-            addWatched(tree, "业务服务/部署变体", "部署方案", "String", "");
-            addWatched(tree, "任务管理/阶段状态/任务激活", "任务激活", "Int", 0);
-            addWatched(tree, "任务管理/阶段状态/当前任务编号", "当前任务编号", "String", "");
-            addWatched(tree, "任务管理/阶段状态/当前协同阶段", "当前协同阶段", "String", "IDLE");
-            addWatched(tree, "任务管理/阶段状态/融合宿主节点", "融合宿主节点", "String", "");
-            addWatched(tree, "任务管理/阶段状态/态势移交就绪", "态势移交就绪", "Int", 0);
-            addWatched(tree, "多源航迹融合/融合状态/融合航迹已建立", "融合航迹已建立", "Int", 0);
-            addWatched(tree, "多源航迹融合/融合状态/融合航迹编号", "融合航迹编号", "String", "");
-            addWatched(tree, "多源航迹融合/融合状态/融合东向坐标", "融合东向坐标m", "Double", 0.0);
-            addWatched(tree, "多源航迹融合/融合状态/融合北向坐标", "融合北向坐标m", "Double", 0.0);
-            addWatched(tree, "多源航迹融合/融合状态/融合置信度", "融合置信度", "Double", 0.0);
-            addWatched(tree, "多源航迹融合/融合状态/融合更新次数", "融合更新次数", "Int", 0);
-        } else if (node_name_ == "1号无人艇") {
-            addWatched(tree, "协同编排/角色分配/协同任务编号", "协同任务编号", "String", "");
-            addWatched(tree, "协同编排/角色分配/协同编排阶段", "协同编排阶段", "String", "IDLE");
-            addWatched(tree, "协同编排/角色分配/在线协同成员", "在线协同成员", "String", "");
-            addWatched(tree, "协同编排/角色分配/搜索已下发", "搜索已下发", "Int", 0);
-            addWatched(tree, "协同编排/角色分配/查证已下发", "查证已下发", "Int", 0);
-            addWatched(tree, "协同编排/角色分配/双侧围控激活", "双侧围控激活", "Int", 0);
-            addWatched(tree, "协同编排/角色分配/北侧伴随节点", "北侧伴随节点", "String", "");
-            addWatched(tree, "协同编排/角色分配/南侧伴随节点", "南侧伴随节点", "String", "");
-            addWatched(tree, "协同编排/角色分配/替补备用节点", "替补备用节点", "String", "");
-            addWatched(tree, "协同编排/角色分配/角色绑定版本", "角色绑定版本", "Int", 1);
-            addWatched(tree, "协同编排/围控态势/双侧围控就绪", "双侧围控就绪", "Int", 0);
-            addWatched(tree, "协同编排/围控态势/北侧阵位误差", "北侧阵位误差m", "Double", 0.0);
-            addWatched(tree, "协同编排/围控态势/南侧阵位误差", "南侧阵位误差m", "Double", 0.0);
-            addWatched(tree, "协同编排/围控态势/南侧故障已检出", "南侧故障已检出", "Int", 0);
-            addWatched(tree, "协同编排/围控态势/南侧故障原因", "南侧故障原因", "String", "");
-            addWatched(tree, "协同编排/围控态势/替补接替进行中", "替补接替进行中", "Int", 0);
-            addWatched(tree, "协同编排/围控态势/替补接替已就位", "替补接替已就位", "Int", 0);
-            addWatched(tree, "多源航迹融合/融合状态/融合航迹已建立", "融合航迹已建立", "Int", 0);
-            addWatched(tree, "多源航迹融合/融合状态/融合航迹编号", "融合航迹编号", "String", "");
-            addWatched(tree, "多源航迹融合/融合状态/融合东向坐标", "融合东向坐标m", "Double", 0.0);
-            addWatched(tree, "多源航迹融合/融合状态/融合北向坐标", "融合北向坐标m", "Double", 0.0);
-            addWatched(tree, "多源航迹融合/融合状态/融合置信度", "融合置信度", "Double", 0.0);
-            addWatched(tree, "多源航迹融合/融合状态/融合更新次数", "融合更新次数", "Int", 0);
-        } else if (node_name_ == "多旋翼无人机") {
-            addWatched(tree, "光电查证/查证已指派", "查证已指派", "Int", 0);
-            addWatched(tree, "光电查证/目标已确认", "目标已确认", "Int", 0);
-            addWatched(tree, "光电查证/已确认航迹号", "已确认航迹号", "String", "");
-            addWatched(tree, "光电查证/确认目标类别", "确认目标类别", "String", "");
-            addWatched(tree, "光电查证/已返航待命", "已返航待命", "Int", 0);
-        } else if (node_name_ == "中继浮标节点") {
-            addWatched(tree, "中继转发/中继转发使能", "中继转发使能", "Int", 0);
-            addWatched(tree, "中继转发/空中链路可达", "空中链路可达", "Int", 0);
-            addWatched(tree, "中继转发/累计转发计数", "累计转发计数", "Int", 0);
-        }
-    }
-
-    void setupWatchedCrmsTables(ResourceTree& tree) {
-        static const std::vector<std::pair<std::string, std::string>> kFusionTrackColumns = {
-            {"sim_time_ms", "Int"},
-            {"fused_track_id", "String"},
-            {"host_node", "String"},
-            {"source_count", "Int"},
-            {"sources", "String"},
-            {"east_m", "Double"},
-            {"north_m", "Double"},
-            {"vel_east_mps", "Double"},
-            {"vel_north_mps", "Double"},
-            {"confidence", "Double"}
-        };
-
-        if (node_name_ == "岸基指挥节点") {
-            addWatchedTable(tree, "任务管理/态势移交汇总表", "态势移交汇总表", {
-                {"sim_time_ms", "Int"},
-                {"task_id", "String"},
-                {"fused_track_id", "String"},
-                {"target_confirmed", "Int"},
-                {"confirmed_class", "String"},
-                {"fused_east_m", "Double"},
-                {"fused_north_m", "Double"},
-                {"north_escort_node", "String"},
-                {"south_escort_node", "String"},
-                {"binding_version", "Int"},
-                {"handover_status", "String"}
-            }, 40);
-            addWatchedTable(tree, "多源航迹融合/融合航迹表", "融合航迹表", kFusionTrackColumns, 60);
-        } else if (node_name_ == "1号无人艇") {
-            addWatchedTable(tree, "多源航迹融合/融合航迹表", "融合航迹表", kFusionTrackColumns, 60);
-        } else if (node_name_ == "多旋翼无人机") {
-            addWatchedTable(tree, "光电查证/光电查证确认表", "光电查证确认表", {
-                {"sim_time_ms", "Int"},
-                {"fused_track_id", "String"},
-                {"verifier_node", "String"},
-                {"visual_class", "String"},
-                {"non_cooperative_flag", "Int"},
-                {"range_m", "Double"},
-                {"est_east_m", "Double"},
-                {"est_north_m", "Double"},
-                {"confidence", "Double"}
-            }, 40);
-        } else if (node_name_ == "中继浮标节点") {
-            addWatchedTable(tree, "中继转发/空中航迹中继表", "空中航迹中继表", {
-                {"sim_time_ms", "Int"},
-                {"relay_seq", "Int"},
-                {"origin_node", "String"},
-                {"via_node", "String"},
-                {"track_id", "String"},
-                {"est_east_m", "Double"},
-                {"est_north_m", "Double"},
-                {"confidence", "Double"}
-            }, 60);
+            tree.setDataTableRows(wt.local_path, clean_rows);
         }
     }
 
@@ -565,16 +560,16 @@ private:
 
     void setupCommands(ResourceTree& tree) {
         tree.registerCommand(
-            base_path_ + "/执行CRMS语句",
-            {{"sql_cmd", "String", "RETRIEVE FROM /root/" + node_name_ + "/业务服务/已加载服务列表;", "CRMS 资源操作语句"}},
+            base_path_ + "/" + native_stmt_cmd_,
+            {{"sql_cmd", "String", "RETRIEVE FROM /root/" + node_name_ + "/业务服务/已加载服务列表;", "原生资源操作语句"}},
             [this](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
-                    return {false, "安全拦截：禁止向 CRMS 节点写入仿真真值字段", {}};
+                    return {false, "安全拦截：禁止向被测节点写入仿真真值字段", {}};
                 }
                 std::string sql = args.value("sql_cmd", "");
                 if (sql.empty()) return {false, "sql_cmd 不能为空", {}};
                 auto [rc, out] = runOneShotBridge({
-                    bridge_bin_, "--host", "127.0.0.1",
+                    bridge_bin_, "--host", host_ip_,
                     "--port", std::to_string(cli_port_),
                     "--app-name", "thesis_cmd_" + slug_,
                     "--cmd", sql
@@ -585,19 +580,19 @@ private:
                         return {false, "安全拦截：返回结果包含禁止的客观真值字段", {}};
                     }
                     bool ok = j.value("ok", rc == 0);
-                    return {ok, j.value("detail_message", ok ? "CRMS 语句执行成功" : "CRMS 语句执行失败"), j};
+                    return {ok, j.value("detail_message", ok ? "资源控制语句执行成功" : "资源控制语句执行失败"), j};
                 } catch (...) {
                     return {rc == 0, out.empty() ? "执行失败" : out, {{"raw", out}}};
                 }
             },
-            "通过官方 CmdClient 桥接器向当前 CRMS 节点发送资源操作语句");
+            "通过协议桥接器向当前节点发送原生资源操作语句");
 
         tree.registerCommand(
             base_path_ + "/读取CRMS资源路径",
-            {{"resource_path", "String", "/root/" + node_name_ + "/业务服务/已加载服务列表", "CRMS 资源路径"}},
+            {{"resource_path", "String", "/root/" + node_name_ + "/业务服务/已加载服务列表", "目标资源路径"}},
             [this](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
-                    return {false, "安全拦截：禁止在 CRMS 查询中使用真值关键字", {}};
+                    return {false, "安全拦截：禁止在节点查询中使用真值关键字", {}};
                 }
                 std::string rpath = args.value("resource_path", "");
                 if (rpath.empty()) return {false, "resource_path 不能为空", {}};
@@ -606,21 +601,21 @@ private:
                     {"timeout_ms", 2500}
                 });
                 if (!resp.has_value()) {
-                    return {false, "读取 CRMS 路径超时或节点未连接: " + rpath, {}};
+                    return {false, "读取路径超时或节点未连接: " + rpath, {}};
                 }
                 if (containsForbiddenTruth(*resp)) {
                     return {false, "安全拦截：读取结果包含禁止的客观真值字段", {}};
                 }
                 return {resp->value("ok", true), "读取完成: " + rpath, *resp};
             },
-            "读取当前 CRMS 节点指定资源路径的实时值");
+            "读取当前节点指定资源路径的实时值");
 
         tree.registerCommand(
             base_path_ + "/启动基础服务",
             {{"service_spec", "String", "", "基础服务名称或 Name=/opt/crms-dut/lib/libName.so"}},
             [this, &tree](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
-                    return {false, "安全拦截：禁止向 CRMS 节点写入仿真真值字段", {}};
+                    return {false, "安全拦截：禁止向被测节点写入仿真真值字段", {}};
                 }
                 std::string spec = args.value("service_spec", "");
                 if (spec.empty()) return {false, "service_spec 不能为空", {}};
@@ -628,7 +623,7 @@ private:
                     spec = spec + "=/opt/crms-dut/lib/lib" + spec + ".so";
                 }
                 auto [rc, out] = runOneShotBridge({
-                    bridge_bin_, "--host", "127.0.0.1",
+                    bridge_bin_, "--host", host_ip_,
                     "--port", std::to_string(cli_port_),
                     "--app-name", "thesis_cmd_" + slug_,
                     "--start-service", spec
@@ -646,15 +641,15 @@ private:
 
         tree.registerCommand(
             base_path_ + "/停止基础服务",
-            {{"service_name", "String", "", "基础服务名称 (如 UsvManeuverEscortService)"}},
+            {{"service_name", "String", "", "基础服务名称"}},
             [this, &tree](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
-                    return {false, "安全拦截：禁止向 CRMS 节点写入仿真真值字段", {}};
+                    return {false, "安全拦截：禁止向被测节点写入仿真真值字段", {}};
                 }
                 std::string sname = args.value("service_name", "");
                 if (sname.empty()) return {false, "service_name 不能为空", {}};
                 auto [rc, out] = runOneShotBridge({
-                    bridge_bin_, "--host", "127.0.0.1",
+                    bridge_bin_, "--host", host_ip_,
                     "--port", std::to_string(cli_port_),
                     "--app-name", "thesis_cmd_" + slug_,
                     "--stop-service", sname
@@ -679,12 +674,12 @@ private:
             },
             [this](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
-                    return {false, "安全拦截：禁止向 CRMS 互操作脚本传入仿真真值字段", {}};
+                    return {false, "安全拦截：禁止向互操作脚本传入仿真真值字段", {}};
                 }
                 std::string sname = args.value("script_name", "");
                 if (sname.empty()) return {false, "script_name 不能为空", {}};
                 std::vector<std::string> cmd = {
-                    bridge_bin_, "--host", "127.0.0.1",
+                    bridge_bin_, "--host", host_ip_,
                     "--port", std::to_string(cli_port_),
                     "--interop-port", std::to_string(interop_port_),
                     "--app-name", "thesis_cmd_" + slug_,
@@ -704,62 +699,92 @@ private:
                     return {rc == 0, out, {{"raw", out}}};
                 }
             },
-            "通过 9888 互操作端口触发节点预置互操作脚本");
+            "通过互操作端口触发节点预置互操作脚本");
 
-        if (node_name_ == "岸基指挥节点") {
-            tree.registerCommand(
-                base_path_ + "/下发协同任务请求",
-                {
-                    {"task_id", "String", "TASK-A-01", "协同任务编号"},
-                    {"coordinator_node", "String", "1号无人艇", "编队协同领航节点"},
-                    {"sim_time_ms", "Int", 20000, "任务下发仿真时刻 (ms)"}
-                },
-                [this, &tree](const nlohmann::json& args) -> CommandResult {
-                    if (containsForbiddenTruth(args)) {
-                        return {false, "安全拦截：禁止向 CRMS 协同任务请求传入仿真真值字段", {}};
+        // Config-driven custom commands (e.g. mission dispatch command defined in configs/nodes/*.json)
+        if (cfg_.contains("custom_commands") && cfg_["custom_commands"].is_array()) {
+            for (const auto& cc : cfg_["custom_commands"]) {
+                if (!cc.is_object()) continue;
+                const std::string cname = cc.value("name", "");
+                const std::string cdesc = cc.value("description", "");
+                const std::string sql_tpl = cc.value("sql_template", "");
+                const std::string ok_tpl = cc.value("success_message", "命令执行成功");
+                const int timeout_ms = cc.value("timeout_ms", 0);
+                if (cname.empty() || sql_tpl.empty()) continue;
+
+                std::vector<CommandParamDef> param_defs;
+                if (cc.contains("params") && cc["params"].is_array()) {
+                    for (const auto& pd : cc["params"]) {
+                        if (!pd.is_object()) continue;
+                        param_defs.push_back({
+                            pd.value("name", ""),
+                            pd.value("type", "String"),
+                            pd.contains("default") ? pd["default"] : nlohmann::json(""),
+                            pd.value("description", "")
+                        });
                     }
-                    std::string task_id = args.value("task_id", "TASK-A-01");
-                    std::string coord = args.value("coordinator_node", "1号无人艇");
-                    int sim_ms = args.value("sim_time_ms", 20000);
-                    std::ostringstream sql;
-                    sql << "UPDATE Command(content: Content(Row("
-                        << "sim_time_ms: " << sim_ms
-                        << ", task_id: '" << task_id << "'"
-                        << ", command_type: 'mission.start'"
-                        << ", region_west_m: -500.0, region_east_m: 1500.0"
-                        << ", region_south_m: -500.0, region_north_m: 500.0"
-                        << ", coordinator_node: '" << coord << "'"
-                        << "))) TO /root/岸基指挥节点/任务管理/协同任务请求;";
-                    auto [rc, out] = runOneShotBridge({
-                        bridge_bin_, "--host", "127.0.0.1",
-                        "--port", std::to_string(cli_port_),
-                        "--app-name", "thesis_cmd_" + slug_,
-                        "--cmd", sql.str()
-                    });
-                    forceImmediateRefresh(tree);
-                    try {
-                        auto j = nlohmann::json::parse(out);
-                        bool ok = j.value("ok", rc == 0);
-                        return {ok, ok ? ("已下发协同任务请求: " + task_id) : j.value("detail_message", out), j};
-                    } catch (...) {
-                        return {rc == 0, out, {{"raw", out}}};
-                    }
-                },
-                "向岸基指挥节点下发标准七节点协同搜探查证与围控任务请求");
+                }
+
+                tree.registerCommand(
+                    base_path_ + "/" + cname,
+                    param_defs,
+                    [this, &tree, param_defs, sql_tpl, ok_tpl](const nlohmann::json& args) -> CommandResult {
+                        if (containsForbiddenTruth(args)) {
+                            return {false, "安全拦截：禁止向被测节点请求传入仿真真值字段", {}};
+                        }
+                        std::string sql = sql_tpl;
+                        std::string ok_msg = ok_tpl;
+                        for (const auto& pd : param_defs) {
+                            nlohmann::json val = args.contains(pd.name) ? args[pd.name] : pd.default_value;
+                            std::string s_val = jsonScalarToPlain(val);
+                            sql = replaceAll(sql, "${" + pd.name + "}", s_val);
+                            ok_msg = replaceAll(ok_msg, "${" + pd.name + "}", s_val);
+                        }
+                        if (containsForbiddenTruthText(sql)) {
+                            return {false, "安全拦截：构造语句包含禁止的客观真值字段", {}};
+                        }
+                        auto [rc, out] = runOneShotBridge({
+                            bridge_bin_, "--host", host_ip_,
+                            "--port", std::to_string(cli_port_),
+                            "--app-name", "thesis_cmd_" + slug_,
+                            "--cmd", sql
+                        });
+                        forceImmediateRefresh(tree);
+                        try {
+                            auto j = nlohmann::json::parse(out);
+                            if (containsForbiddenTruth(j)) {
+                                return {false, "安全拦截：返回结果包含禁止的客观真值字段", {}};
+                            }
+                            bool ok = j.value("ok", rc == 0);
+                            return {ok, ok ? ok_msg : j.value("detail_message", out), j};
+                        } catch (...) {
+                            return {rc == 0, out, {{"raw", out}}};
+                        }
+                    },
+                    cdesc,
+                    {},
+                    timeout_ms);
+            }
         }
     }
 
     nlohmann::json cfg_;
     std::string node_name_;
     std::string slug_;
+    std::string host_ip_ = "127.0.0.1";
+    std::string business_subtree_;
+    std::string native_stmt_cmd_;
     std::string base_path_;
     std::string bridge_bin_;
     int cli_port_ = 0;
     int interop_port_ = 0;
     int rest_port_ = 0;
+    std::vector<std::string> forbidden_truth_keys_;
     PersistentBridgeSession rest_session_;
     std::vector<WatchedAttr> watched_attrs_;
+    std::unordered_map<std::string, std::size_t> attr_idx_by_source_;
     std::vector<WatchedTable> watched_tables_;
+    std::unordered_map<std::string, std::size_t> table_idx_by_source_;
     std::mutex poll_mtx_;
     int64_t last_table_sync_ms_ = 0;
 };

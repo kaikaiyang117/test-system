@@ -703,6 +703,7 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { useTestPlatformStore } from '@/stores/testPlatform'
 import type {
   SwimlaneTimelineProps,
   FlowGraphNode,
@@ -714,9 +715,13 @@ import {
   sanitizeDisplayText,
   shortMetricDisplayName,
   formatHumanAssertionExpression,
-  formatHumanAssertionDetail
+  formatHumanAssertionDetail,
+  getNodeColor,
+  getNodeCategoryLabel
 } from '@/utils/displayFormatters'
 import { pushToast } from '@/utils/uxFeedback'
+
+const store = useTestPlatformStore()
 
 const props = defineProps<SwimlaneTimelineProps & { selectedStepId?: string }>()
 const emit = defineEmits<{
@@ -726,17 +731,6 @@ const emit = defineEmits<{
     payload: { stepId: string; relStartSec?: number; nodeName?: string }
   ): void
 }>()
-
-const CANONICAL_NODE_ORDER = [
-  '仿真环境节点',
-  '岸基指挥节点',
-  '1号无人艇',
-  '2号无人艇',
-  '3号无人艇',
-  '固定翼无人机',
-  '多旋翼无人机',
-  '中继浮标节点'
-]
 
 const GLOBAL_ORCH_LANE = '全局编排判定'
 const STAGES: StageName[] = ['环境准备', '测试执行', '环境清理']
@@ -1121,14 +1115,15 @@ function extractNodeFromPath(rawPath?: string): string {
 
 function sortParticipatingNodes(nodeSet: Set<string>, includeGlobal: boolean): string[] {
   const ordered: string[] = []
-  for (const name of CANONICAL_NODE_ORDER) {
+  const configuredOrder = store.nodes.map(n => n.name)
+  for (const name of configuredOrder) {
     if (nodeSet.has(name)) ordered.push(name)
   }
-  for (const name of nodeSet) {
-    if (name !== GLOBAL_ORCH_LANE && !CANONICAL_NODE_ORDER.includes(name)) {
-      ordered.push(name)
-    }
-  }
+  const extra = Array.from(nodeSet).filter(
+    name => name !== GLOBAL_ORCH_LANE && !configuredOrder.includes(name)
+  )
+  extra.sort((a, b) => a.localeCompare(b, 'zh-CN'))
+  ordered.push(...extra)
   if (includeGlobal || nodeSet.has(GLOBAL_ORCH_LANE)) {
     ordered.push(GLOBAL_ORCH_LANE)
   }
@@ -1136,22 +1131,15 @@ function sortParticipatingNodes(nodeSet: Set<string>, includeGlobal: boolean): s
 }
 
 function nodeRoleAccent(nodeName: string): string {
-  if (nodeName === '仿真环境节点') return '#D97706'
-  if (nodeName === '岸基指挥节点') return '#15803D'
   if (nodeName === GLOBAL_ORCH_LANE) return '#7C3AED'
-  if (nodeName.includes('无人机')) return '#2563EB'
-  if (nodeName.includes('浮标')) return '#14B8A6'
-  return '#1D6FE2'
+  const nodeObj = store.nodes.find(n => n.name === nodeName) || null
+  return getNodeColor(nodeName, nodeObj)
 }
 
 function nodeRoleTag(nodeName: string): string {
-  if (nodeName === '仿真环境节点') return '物理环境与真值源'
-  if (nodeName === '岸基指挥节点') return '指挥指控节点'
   if (nodeName === GLOBAL_ORCH_LANE) return '中心条件与编排'
-  if (nodeName.includes('无人艇')) return '水面协同节点'
-  if (nodeName.includes('无人机')) return '空中侦察节点'
-  if (nodeName.includes('浮标')) return '通信中继节点'
-  return '受控执行节点'
+  const nodeObj = store.nodes.find(n => n.name === nodeName) || null
+  return getNodeCategoryLabel(nodeName, nodeObj)
 }
 
 function truncateText(text: string, maxChars: number): string {
