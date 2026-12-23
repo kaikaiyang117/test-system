@@ -522,10 +522,18 @@ bool StageScheduler::runStageItems(const std::string& run_id,
     LOG_INFO("StageScheduler", ">>> 进入阶段 [" + stage_name + "] (run=" + run_id + ")");
 
     // Apply stage-level periodic sampling rules
-    std::unordered_map<std::string, std::pair<int, std::vector<std::string>>> per_node_samples;
+    struct NodeSampleSpec {
+        int interval_ms = 500;
+        int batch_size = 0;
+        std::vector<std::string> paths;
+    };
+    std::unordered_map<std::string, NodeSampleSpec> per_node_samples;
     for (const auto& sr : sampling_rules) {
         if (sr.value("stage", "") != stage_name) continue;
         int iv = sr.value("interval_ms", 500);
+        int bs = (sr.contains("batch_size") && sr["batch_size"].is_number_integer())
+            ? sr["batch_size"].get<int>()
+            : 0;
         std::vector<std::string> all_paths;
         for (const auto& p : sr.value("paths", nlohmann::json::array())) {
             if (p.is_string()) all_paths.push_back(p.get<std::string>());
@@ -534,24 +542,29 @@ bool StageScheduler::runStageItems(const std::string& run_id,
             if (!n.is_string()) continue;
             std::string node_name = n.get<std::string>();
             auto& bucket = per_node_samples[node_name];
-            bucket.first = iv;
+            bucket.interval_ms = iv;
+            if (bs > 0) bucket.batch_size = bs;
             for (const auto& p : all_paths) {
                 std::string owner = AssertionEvaluator::extractOwnerNodeFromPath(p);
                 if (owner.empty() || owner == node_name) {
-                    bucket.second.push_back(p);
+                    bucket.paths.push_back(p);
                 }
             }
         }
     }
-    for (const auto& [node_name, spec_pair] : per_node_samples) {
-        if (!spec_pair.second.empty()) {
-            dispatcher_.configureNodeSampling(node_name, {
+    for (const auto& [node_name, spec_item] : per_node_samples) {
+        if (!spec_item.paths.empty()) {
+            nlohmann::json cfg = {
                 {"enable", true},
                 {"run_id", run_id},
                 {"stage", stage_name},
-                {"interval_ms", spec_pair.first},
-                {"paths", spec_pair.second}
-            });
+                {"interval_ms", spec_item.interval_ms},
+                {"paths", spec_item.paths}
+            };
+            if (spec_item.batch_size > 0) {
+                cfg["batch_size"] = spec_item.batch_size;
+            }
+            dispatcher_.configureNodeSampling(node_name, cfg);
         }
     }
 
@@ -624,16 +637,18 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
             event_watchers);
     }
 
-    // Stop sampling before teardown
+    // Synchronously stop & flush active stage sampling before teardown
     dispatcher_.stopAllNodesSampling();
 
     // Stage 3: 环境清理 (ALWAYS runs even on setup error, timeline conflict, test failure, or cancellation!)
     bool td_ok = runStageItems(
         run_id, "环境清理",
         stages.value("环境清理", nlohmann::json::array()),
-        nlohmann::json::array(),
+        sampling_rules,
         nlohmann::json::array());
 
+    // Ensure any sampling configured during teardown is also synchronously stopped & persisted before clearActiveRun
+    dispatcher_.stopAllNodesSampling();
     sample_agg_.clearActiveRun();
     const nlohmann::json computed_metrics = MetricAnalyzer::analyzeAndPersist(run_id, store_);
 

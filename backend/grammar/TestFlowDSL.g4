@@ -41,9 +41,10 @@ sampleDecl
 
 // 后台异步事件触发器语法（阶段三 EventWatcher 联动支持）
 // 示例：当 W1 (/root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1) 延迟 200ms -> [2号无人艇] 注入故障 ...
+//       当 W1 (/root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1) 延迟 200ms -> 调用 /root/2号无人艇/... {}
 eventWatcherDecl
     : WHEN_KW stepId? LPAREN conditionExpr RPAREN (DELAY_KW durationVal)?
-      (ARROW bracketTarget actionBody SEMI? | LBRACE stageItem* RBRACE)
+      (ARROW bracketTarget? actionBody SEMI? | LBRACE stageItem* RBRACE)
     ;
 
 stageItem

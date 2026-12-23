@@ -848,9 +848,21 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 int64_t delay_ms = ew->durationVal() ? evalDurationMs(ew->durationVal()) : 0;
 
                 nlohmann::json actions = nlohmann::json::array();
-                if (ew->actionBody() && ew->bracketTarget()) {
-                    std::string nn = evalNodeRef(ew->bracketTarget()->nodeRef());
-                    actions.push_back(compileActionBody(ln, col, wid + "_ACT", nn, nullptr, ew->actionBody()));
+                if (ew->actionBody()) {
+                    std::string nn;
+                    if (ew->bracketTarget()) {
+                        nn = evalNodeRef(ew->bracketTarget()->nodeRef());
+                    } else if (ew->actionBody()->drmsAction() || ew->actionBody()->waitAction()) {
+                        nn = AssertionEvaluator::extractOwnerNodeFromPath(first_leaf.value("path", ""));
+                    }
+                    nlohmann::json act_item = compileActionBody(ln, col, wid + "_ACT", nn, nullptr, ew->actionBody());
+                    if (nn.empty()) {
+                        std::string inferred = AssertionEvaluator::extractOwnerNodeFromPath(act_item.value("path", ""));
+                        if (!inferred.empty()) {
+                            act_item["node_name"] = inferred;
+                        }
+                    }
+                    actions.push_back(std::move(act_item));
                 } else {
                     for (auto* si : ew->stageItem()) {
                         actions.push_back(compileStageItem(si));
@@ -1174,10 +1186,16 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         const std::string itype = s.value("type", "step");
 
         if (itype == "assertion") {
+            const bool prefer_cond_text = s.contains("_prefer_condition_text") &&
+                                          s["_prefer_condition_text"].is_boolean() &&
+                                          s["_prefer_condition_text"].get<bool>();
             std::string cond_str;
             if (s.contains("condition_tree") && s["condition_tree"].is_object() &&
-                !s["condition_tree"].empty()) {
+                !s["condition_tree"].empty() && !prefer_cond_text) {
                 cond_str = formatConditionTree(s["condition_tree"]);
+            } else if (s.contains("condition_text") && s["condition_text"].is_string() &&
+                       !s["condition_text"].get<std::string>().empty()) {
+                cond_str = s["condition_text"].get<std::string>();
             } else {
                 std::string op = s.value("op", "==");
                 if (op == "abs_diff_le" && s.contains("expected") && s["expected"].is_object()) {
@@ -1225,8 +1243,13 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
 
     auto formatStepLine = [&](const nlohmann::json& s, int indent_spaces) -> std::string {
         std::string pad(static_cast<std::size_t>(indent_spaces), ' ');
-        std::string sid = s.value("step_id", "S1");
-        std::string node = s.value("node_name", "岸基指挥节点");
+        std::string sid = (s.contains("step_id") && s["step_id"].is_string()) ? s["step_id"].get<std::string>() : "";
+        if (sid.empty()) sid = "S1";
+        std::string node = (s.contains("node_name") && s["node_name"].is_string()) ? s["node_name"].get<std::string>() : "";
+        if (node.empty() && s.contains("path") && s["path"].is_string()) {
+            node = AssertionEvaluator::extractOwnerNodeFromPath(s["path"].get<std::string>());
+        }
+        if (node.empty()) node = "岸基指挥节点";
         return pad + "步骤 " + sid + " [" + node + "] " + formatTimeWindow(s) + formatStepActionOnly(s);
     };
 
@@ -1255,17 +1278,56 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         }
 
         for (const auto& ew : event_watchers) {
+            if (!ew.is_object()) continue;
             if (ew.value("stage", "测试执行") != stg) continue;
-            std::string wid = ew.value("watcher_id", "W1");
-            std::string cstr = ew.contains("condition_tree")
-                ? formatConditionTree(ew["condition_tree"])
-                : ew.value("condition_text", "");
+            std::string wid = (ew.contains("watcher_id") && ew["watcher_id"].is_string() &&
+                               !ew["watcher_id"].get<std::string>().empty())
+                ? ew["watcher_id"].get<std::string>()
+                : "W1";
+            const bool prefer_cond_text = ew.contains("_prefer_condition_text") &&
+                                          ew["_prefer_condition_text"].is_boolean() &&
+                                          ew["_prefer_condition_text"].get<bool>();
+            std::string cstr;
+            if (ew.contains("condition_tree") && ew["condition_tree"].is_object() &&
+                !ew["condition_tree"].empty() && !prefer_cond_text) {
+                cstr = formatConditionTree(ew["condition_tree"]);
+            } else if (ew.contains("condition_text") && ew["condition_text"].is_string()) {
+                cstr = ew["condition_text"].get<std::string>();
+            }
+            if (cstr.empty() && ew.contains("path") && ew["path"].is_string() &&
+                !ew["path"].get<std::string>().empty()) {
+                std::string op = (ew.contains("op") && ew["op"].is_string()) ? ew["op"].get<std::string>() : "==";
+                if (op == "abs_diff_le" && ew.contains("expected") && ew["expected"].is_object()) {
+                    cstr = ew["path"].get<std::string>() + " 误差<= " +
+                           ew["expected"].value("ref_path", "") + ":" +
+                           jsonScalarToPlainStr(ew["expected"].value("tolerance", 25.0));
+                } else {
+                    cstr = ew["path"].get<std::string>() + " " + op + " " +
+                           (ew.contains("expected") ? formatDslLiteral(ew["expected"]) : "1");
+                }
+            }
             dsl << "  当 " << wid << " (" << cstr << ")";
-            if (ew.value("delay_ms", 0) > 0) {
-                dsl << " 延迟 " << ew.value("delay_ms", 0) << "ms";
+            int64_t delay_ms = (ew.contains("delay_ms") && ew["delay_ms"].is_number())
+                ? ew["delay_ms"].get<int64_t>()
+                : 0;
+            if (delay_ms > 0) {
+                dsl << " 延迟 " << delay_ms << "ms";
             }
             dsl << " {\n";
-            for (const auto& act : ew.value("actions", nlohmann::json::array())) {
+            int act_idx = 1;
+            const auto acts = (ew.contains("actions") && ew["actions"].is_array())
+                ? ew["actions"]
+                : nlohmann::json::array();
+            for (const auto& raw_act : acts) {
+                if (!raw_act.is_object()) continue;
+                nlohmann::json act = raw_act;
+                if (!act.contains("step_id") || !act["step_id"].is_string() ||
+                    act["step_id"].get<std::string>().empty()) {
+                    act["step_id"] = (acts.size() == 1)
+                        ? (wid + "_ACT")
+                        : (wid + "_ACT_" + std::to_string(act_idx));
+                }
+                ++act_idx;
                 dsl << formatStepLine(act, 4) << "\n";
             }
             dsl << "  }\n";
@@ -1322,12 +1384,16 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                     fn.value("spec", nlohmann::json::object()).value("type", "") == "if_branch") {
                     const std::string cid = fn.value("id", "IF1");
                     const auto cspec = fn.value("spec", nlohmann::json::object());
+                    const bool prefer_cond_text = cspec.contains("_prefer_condition_text") &&
+                                                  cspec["_prefer_condition_text"].is_boolean() &&
+                                                  cspec["_prefer_condition_text"].get<bool>();
                     std::string cexpr;
                     if (cspec.contains("condition_tree") && cspec["condition_tree"].is_object() &&
-                        !cspec["condition_tree"].empty()) {
+                        !cspec["condition_tree"].empty() && !prefer_cond_text) {
                         cexpr = formatConditionTree(cspec["condition_tree"]);
-                    } else if (!cspec.value("condition_text", "").empty()) {
-                        cexpr = cspec.value("condition_text", "");
+                    } else if (cspec.contains("condition_text") && cspec["condition_text"].is_string() &&
+                               !cspec["condition_text"].get<std::string>().empty()) {
+                        cexpr = cspec["condition_text"].get<std::string>();
                     } else {
                         cexpr = cspec.value("path", "") + " " + cspec.value("op", "==") + " " +
                                 (cspec.contains("expected") ? formatDslLiteral(cspec["expected"]) : "1");

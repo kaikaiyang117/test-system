@@ -184,11 +184,23 @@ bool TaskDispatcher::configureNodeSampling(const std::string& node_name, const n
     return resp.has_value() && resp->value("ok", false);
 }
 
-void TaskDispatcher::stopAllNodesSampling() {
+void TaskDispatcher::stopAllNodesSampling(int timeout_ms) {
+    std::vector<std::string> online_nodes;
     for (const auto& node : global_tree_.listConfiguredNodeNames()) {
         if (global_tree_.isNodeOnline(node)) {
-            tcp_server_.sendAsync(node, proto::MSG_CONFIG_SAMPLING, {{"enable", false}});
+            online_nodes.push_back(node);
         }
+    }
+    std::vector<std::future<void>> futures;
+    futures.reserve(online_nodes.size());
+    for (const auto& node : online_nodes) {
+        futures.push_back(std::async(std::launch::async, [this, node, timeout_ms]() {
+            (void)tcp_server_.sendRequestAndWait(
+                node, proto::MSG_CONFIG_SAMPLING, {{"enable", false}}, timeout_ms);
+        }));
+    }
+    for (auto& f : futures) {
+        f.get();
     }
 }
 

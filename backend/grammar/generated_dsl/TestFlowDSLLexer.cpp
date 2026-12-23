@@ -1,5 +1,5 @@
 
-// Generated from /home/mars/thesis-project/backend/grammar/TestFlowDSL.g4 by ANTLR 4.10.1
+// Generated from backend/grammar/TestFlowDSL.g4 by ANTLR 4.10.1
 
 
 #include "TestFlowDSLLexer.h"

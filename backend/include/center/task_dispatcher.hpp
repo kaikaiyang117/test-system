@@ -34,7 +34,7 @@ public:
                                                         int timeout_ms = 30000);
 
     bool configureNodeSampling(const std::string& node_name, const nlohmann::json& sampling_cfg);
-    void stopAllNodesSampling();
+    void stopAllNodesSampling(int timeout_ms = 3000);
     void cancelAllRunningTasks(bool recover_faults = true);
 
     // Request an immediate fresh subtree snapshot from a node via harmless read or heartbeat sync

@@ -1,5 +1,5 @@
 
-// Generated from /home/mars/thesis-project/backend/grammar/TestFlowDSL.g4 by ANTLR 4.10.1
+// Generated from backend/grammar/TestFlowDSL.g4 by ANTLR 4.10.1
 
 #pragma once
 
@@ -233,13 +233,13 @@ public:
     ConditionExprContext *conditionExpr();
     antlr4::tree::TerminalNode *RPAREN();
     antlr4::tree::TerminalNode *ARROW();
-    BracketTargetContext *bracketTarget();
     ActionBodyContext *actionBody();
     antlr4::tree::TerminalNode *LBRACE();
     antlr4::tree::TerminalNode *RBRACE();
     StepIdContext *stepId();
     antlr4::tree::TerminalNode *DELAY_KW();
     DurationValContext *durationVal();
+    BracketTargetContext *bracketTarget();
     antlr4::tree::TerminalNode *SEMI();
     std::vector<StageItemContext *> stageItem();
     StageItemContext* stageItem(size_t i);

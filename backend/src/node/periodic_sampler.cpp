@@ -31,6 +31,8 @@ void PeriodicSampler::configure(const nlohmann::json& cfg) {
     if (!enable) {
         flushBufferLocked();
         active_ = false;
+        run_id_.clear();
+        stage_.clear();
         paths_.clear();
         return;
     }
@@ -58,6 +60,8 @@ void PeriodicSampler::stopSampling() {
     std::lock_guard<std::mutex> lk(mtx_);
     flushBufferLocked();
     active_ = false;
+    run_id_.clear();
+    stage_.clear();
     paths_.clear();
 }
 
@@ -145,12 +149,14 @@ void PeriodicSampler::sampleLoop() {
 
         {
             std::lock_guard<std::mutex> lk(mtx_);
-            for (auto& s : collected) {
-                buffer_.push_back(std::move(s));
-            }
-            if (buffer_.size() >= batch_size_ || (ts_steady - last_flush_steady) >= 1000) {
-                flushBufferLocked();
-                last_flush_steady = ts_steady;
+            if (active_ && cur_run == run_id_) {
+                for (auto& s : collected) {
+                    buffer_.push_back(std::move(s));
+                }
+                if (buffer_.size() >= batch_size_ || (ts_steady - last_flush_steady) >= 1000) {
+                    flushBufferLocked();
+                    last_flush_steady = ts_steady;
+                }
             }
         }
 
