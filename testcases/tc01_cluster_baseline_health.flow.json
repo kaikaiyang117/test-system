@@ -115,7 +115,7 @@
       "node_name": "1号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 16,
+        "_line": 19,
         "action": "command",
         "args": {},
         "category": "command",
@@ -136,7 +136,7 @@
       "node_name": "2号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 17,
+        "_line": 20,
         "action": "command",
         "args": {},
         "category": "command",
@@ -167,7 +167,7 @@
       "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
       "spec": {
         "_col": 5,
-        "_line": 28,
+        "_line": 36,
         "assertion_id": "P1_1",
         "condition_text": "/root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1 && /root/岸基指挥节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -210,7 +210,7 @@
       "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
       "spec": {
         "_col": 5,
-        "_line": 29,
+        "_line": 37,
         "assertion_id": "P1_2",
         "condition_text": "/root/固定翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/固定翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -253,7 +253,7 @@
       "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
       "spec": {
         "_col": 5,
-        "_line": 30,
+        "_line": 38,
         "assertion_id": "P1_3",
         "condition_text": "/root/多旋翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/多旋翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -296,7 +296,7 @@
       "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
       "spec": {
         "_col": 5,
-        "_line": 31,
+        "_line": 39,
         "assertion_id": "P1_4",
         "condition_text": "/root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -339,7 +339,7 @@
       "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
       "spec": {
         "_col": 5,
-        "_line": 32,
+        "_line": 40,
         "assertion_id": "P1_5",
         "condition_text": "/root/2号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/2号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -382,7 +382,7 @@
       "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
       "spec": {
         "_col": 5,
-        "_line": 33,
+        "_line": 41,
         "assertion_id": "P1_6",
         "condition_text": "/root/3号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/3号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -425,7 +425,7 @@
       "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
       "spec": {
         "_col": 5,
-        "_line": 34,
+        "_line": 42,
         "assertion_id": "P1_7",
         "condition_text": "/root/中继浮标节点/CRMS业务状态/业务服务在线 == 1 && /root/中继浮标节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -466,7 +466,7 @@
       "node_name": "岸基指挥节点",
       "spec": {
         "_col": 3,
-        "_line": 37,
+        "_line": 45,
         "assertion_id": "E1",
         "condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 0 && /root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount >= 0 && /root/多旋翼无人机/CRMS业务状态/光电查证确认表.#rowCount >= 0 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 0",
         "condition_tree": {
@@ -527,7 +527,7 @@
       "node_name": "1号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 39,
+        "_line": 47,
         "action": "command",
         "args": {
           "sql_cmd": "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;"
@@ -551,7 +551,7 @@
       "node_name": "1号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 40,
+        "_line": 48,
         "action": "command",
         "args": {
           "delay_ms": 90,
@@ -578,7 +578,7 @@
       "node_name": "1号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 41,
+        "_line": 49,
         "assertion_id": "E4",
         "condition_text": "/root/1号无人艇/故障注入控制/当前激活故障数 == 1",
         "condition_tree": {
@@ -609,7 +609,7 @@
       "node_name": "1号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 42,
+        "_line": 50,
         "assertion_id": "E5",
         "condition_text": "/root/1号无人艇/故障注入控制/当前激活故障数 == 0 && /root/1号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
         "condition_tree": {
@@ -650,7 +650,7 @@
       "node_name": "1号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 43,
+        "_line": 51,
         "assertion_id": "E6",
         "condition_text": "/root/1号无人艇/故障注入控制/当前激活故障数 == 0",
         "condition_tree": {
@@ -689,7 +689,7 @@
       "node_name": "1号无人艇",
       "spec": {
         "_col": 3,
-        "_line": 47,
+        "_line": 55,
         "action": "command",
         "args": {},
         "category": "command",
@@ -731,7 +731,10 @@
       ],
       "paths": [
         "/root/岸基指挥节点/主机与进程监控/主机CPU占用率",
+        "/root/岸基指挥节点/主机与进程监控/业务容器CPU占用率",
         "/root/1号无人艇/主机与进程监控/主机CPU占用率",
+        "/root/1号无人艇/主机与进程监控/业务容器CPU占用率",
+        "/root/1号无人艇/主机与进程监控/业务容器内存占用MB",
         "/root/1号无人艇/故障注入控制/当前激活故障数",
         "/root/2号无人艇/主机与进程监控/主机内存占用率",
         "/root/仿真环境节点/主机与进程监控/主机CPU占用率"
@@ -740,17 +743,23 @@
     },
     {
       "_col": 3,
-      "_line": 21,
+      "_line": 24,
       "interval_ms": 400,
       "nodes": [
         "岸基指挥节点",
         "1号无人艇",
-        "2号无人艇"
+        "2号无人艇",
+        "仿真环境节点"
       ],
       "paths": [
         "/root/岸基指挥节点/主机与进程监控/主机CPU占用率",
+        "/root/岸基指挥节点/主机与进程监控/业务容器CPU占用率",
+        "/root/1号无人艇/主机与进程监控/主机CPU占用率",
+        "/root/1号无人艇/主机与进程监控/业务容器CPU占用率",
+        "/root/1号无人艇/主机与进程监控/业务容器内存占用MB",
         "/root/1号无人艇/故障注入控制/当前激活故障数",
-        "/root/2号无人艇/主机与进程监控/主机内存占用率"
+        "/root/2号无人艇/主机与进程监控/主机内存占用率",
+        "/root/仿真环境节点/主机与进程监控/主机CPU占用率"
       ],
       "stage": "测试执行"
     }

@@ -93,16 +93,20 @@ app.whenReady().then(async () => {
       })()
     `)
 
-    // 选择含 如果/否则 条件分支的 tc04_basic_service_unload_reload
-    await waitForCondition(
+    // 校验下拉列表已加载 tc01 ~ tc06 六套标准用例，并选择含 如果/否则 条件分支的 tc04
+    const caseOptions = await waitForCondition(
       win,
       `(() => {
         const sel = document.querySelector('select.tb-select');
-        return sel && sel.options.length >= 5;
+        if (!sel || sel.options.length < 6) return null;
+        const vals = Array.from(sel.options).map(o => o.value);
+        const required = ['tc01', 'tc02', 'tc03', 'tc04', 'tc05', 'tc06'];
+        return required.every(p => vals.some(v => v.startsWith(p))) ? vals : null;
       })()`,
       8000,
-      '测试用例下拉列表加载完成'
+      'tc01 ~ tc06 六套标准测试用例下拉列表加载完成'
     )
+    console.log(`  [OK] 测试用例下拉框已加载 (${caseOptions.length} 套):`, JSON.stringify(caseOptions))
 
     await win.webContents.executeJavaScript(`
       (() => {
@@ -133,6 +137,39 @@ app.whenReady().then(async () => {
     )
     console.log('  [OK] 条件分支流程图 SVG 渲染结果:', JSON.stringify(branchRenderInfo))
 
+    // 切换加载新增的综合示范用例 tc06_timeline_event_driven_guard 并核验画布与脚本同步渲染
+    await win.webContents.executeJavaScript(`
+      (() => {
+        const sel = document.querySelector('select.tb-select');
+        const opt = Array.from(sel.options).find(o => o.value.includes('tc06'));
+        if (!opt) throw new Error('下拉框未找到 tc06 用例');
+        sel.value = opt.value;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()
+    `)
+
+    const tc06RenderInfo = await waitForCondition(
+      win,
+      `(() => {
+        const svg = document.querySelector('svg.flow-svg');
+        const ta = document.querySelector('textarea.code-input');
+        if (!svg || !ta) return null;
+        const dsl = ta.value || '';
+        if (!dsl.includes('时间窗口') || !dsl.includes('扩展观察') || !dsl.includes('当 W1')) return null;
+        const nodeGroups = svg.querySelectorAll('g.flow-node-g');
+        const texts = Array.from(svg.querySelectorAll('text')).map(t => t.textContent.trim());
+        const hasE3 = texts.some(t => t.includes('[E3]') || t.includes('E3'));
+        const hasE7 = texts.some(t => t.includes('[E7]') || t.includes('E7'));
+        if (nodeGroups.length >= 12 && hasE3 && hasE7) {
+          return { flowNodes: nodeGroups.length, dslLength: dsl.length, hasE3, hasE7 };
+        }
+        return null;
+      })()`,
+      10000,
+      'tc06 综合示范用例脚本与流程图画布正常渲染'
+    )
+    console.log('  [OK] tc06 综合示范用例流程图画布渲染结果:', JSON.stringify(tc06RenderInfo))
+
     console.log('\n=== [Stage 5 UI - Step 3] 验证 DslCodeEditor 行号、高亮及 /root/ 资源路径自动补全 ===')
     // 切换回 tc01 方便后续快速实跑
     await win.webContents.executeJavaScript(`
@@ -143,7 +180,16 @@ app.whenReady().then(async () => {
         sel.dispatchEvent(new Event('change', { bubbles: true }));
       })()
     `)
-    await sleep(600)
+    await waitForCondition(
+      win,
+      `(() => {
+        const ta = document.querySelector('textarea.code-input');
+        return ta && ta.value.includes('八节点集群基线连通性与故障超时恢复验证');
+      })()`,
+      8000,
+      '切换回 tc01 脚本加载完成'
+    )
+    await sleep(300)
 
     const acResult = await win.webContents.executeJavaScript(`
       (async () => {
