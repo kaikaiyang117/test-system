@@ -1,4 +1,7 @@
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #include <csignal>
 #include <atomic>
 #include <chrono>
@@ -55,6 +58,33 @@ int main(int argc, char** argv) {
     }
     nlohmann::json cfg = nlohmann::json::parse(ifs);
     const std::string node_name = cfg.value("name", "unknown_node");
+    std::string lock_key = cfg.value("slug", "");
+    if (lock_key.empty()) {
+        lock_key = node_name;
+    }
+    for (char& ch : lock_key) {
+        if (ch == '/' || ch == '\\' || ch == ' ' || ch == '\t' || ch == ':') {
+            ch = '_';
+        }
+    }
+    const std::string lock_path = cfg.value("lock_file", "/tmp/thesis_test_node_" + lock_key + ".lock");
+    int instance_lock_fd = ::open(lock_path.c_str(), O_CREAT | O_RDWR, 0666);
+    if (instance_lock_fd < 0) {
+        std::cerr << "无法创建单实例锁文件 (" << lock_path << ")\n";
+        return 3;
+    }
+    if (::flock(instance_lock_fd, LOCK_EX | LOCK_NB) != 0) {
+        std::cerr << "检测到同标识 test_node 实例已在运行，获取单实例锁失败: " << lock_path << "\n";
+        ::close(instance_lock_fd);
+        return 3;
+    }
+    {
+        std::string pid_line = std::to_string(::getpid()) + "\n";
+        if (::ftruncate(instance_lock_fd, 0) == 0) {
+            auto written = ::write(instance_lock_fd, pid_line.data(), pid_line.size());
+            (void)written;
+        }
+    }
 
     LOG_INFO("test_node", "正在启动节点测试执行服务: " + node_name);
 

@@ -328,7 +328,12 @@ void FaultInjectionDriver::initialize() {
 
                 auto [rc, out] = execShell(tc_cmd);
                 if (rc != 0) {
-                    return {false, "tc netem 注入失败: " + out, {}};
+                    std::string err_msg = "tc netem 注入失败: " + out;
+                    if (carrier_mode_ == CarrierMode::HostNic &&
+                        out.find("Operation not permitted") != std::string::npos) {
+                        err_msg += "（宿主机网卡注入需 root 权限或执行 sudo setcap cap_net_admin+ep /usr/sbin/tc）";
+                    }
+                    return {false, err_msg, {}};
                 }
 
                 std::string desc = target_label + " -> netem" + netem_spec +
@@ -380,7 +385,12 @@ void FaultInjectionDriver::initialize() {
 
                 auto [rc, out] = execShell(tc_cmd);
                 if (rc != 0) {
-                    return {false, "网卡断连故障注入失败: " + out, {}};
+                    std::string err_msg = "网卡断连故障注入失败: " + out;
+                    if (carrier_mode_ == CarrierMode::HostNic &&
+                        out.find("Operation not permitted") != std::string::npos) {
+                        err_msg += "（宿主机网卡注入需 root 权限或执行 sudo setcap cap_net_admin+ep /usr/sbin/tc）";
+                    }
+                    return {false, err_msg, {}};
                 }
 
                 std::string desc = target_label + " 业务链路断连 (loss 100%)" +

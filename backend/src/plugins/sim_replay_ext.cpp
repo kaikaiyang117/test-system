@@ -702,7 +702,7 @@ private:
             if (!reset_cmd_name.empty()) {
                 const int reset_tmo_ms = rcfg.value("reset_timeout_ms", 90000);
                 const std::string reset_desc = rcfg.value("reset_command_description", "重置实验环境并等待集群恢复就绪");
-                const std::string var_def = rcfg.value("variant_default", "V1");
+                const std::string var_def = rcfg.value("variant_default", "");
                 const std::string var_desc = rcfg.value("variant_description", "部署方案变体");
 
                 tree.registerCommand(
