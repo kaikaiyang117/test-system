@@ -129,6 +129,33 @@
           "desired_offset_north_m": -200.0
         }
       ]
+    },
+    {
+      "type": "offline_replay_metrics",
+      "relay_table_paths": [
+        "/root/中继浮标节点/CRMS业务状态/空中航迹中继表"
+      ],
+      "relay_seq_col": "relay_seq",
+      "relay_sim_time_col": "sim_time_ms",
+      "relay_expected_step_ms": 1000,
+      "fusion_table_paths": [
+        "/root/1号无人艇/CRMS业务状态/融合航迹表",
+        "/root/岸基指挥节点/CRMS业务状态/融合航迹表"
+      ],
+      "fusion_sim_time_col": "sim_time_ms",
+      "fusion_east_col": "east_m",
+      "fusion_north_col": "north_m",
+      "reference_truth_json_path": "/home/mars/thesis-project/testcases/datasets/sc02_reference_truth.json",
+      "truth_frames_key": "frames",
+      "truth_sim_time_col": "sim_time_ms",
+      "truth_east_col": "truth_east_m",
+      "truth_north_col": "truth_north_m",
+      "startup_spread_metric_name": "四机回放首帧同步极差",
+      "all_frames_max_spread_metric_name": "四机回放全帧最大同步极差",
+      "relay_inorder_metric_name": "中继转发有效保序帧数",
+      "relay_anomaly_metric_name": "中继转发丢帧与乱序数",
+      "fusion_median_latency_metric_name": "离线回放融合中位处理时延",
+      "fusion_rmse_metric_name": "离线回放融合定位RMSE"
     }
   ],
   "nodes": [

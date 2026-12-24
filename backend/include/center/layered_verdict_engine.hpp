@@ -62,6 +62,11 @@ public:
     // verdicts for an array of samples.
     static nlohmann::json evaluateBatchComparison(const nlohmann::json& samples_array);
 
+    // Returns true when step_res failed (!ok) due to a node-local gatekeeper interception flag:
+    // expired, lock_conflict, lease_frozen, frozen_by_lease, precondition_failed, or dep_failed
+    // (checked at top-level, step_res["output"], and step_res["data"]).
+    static bool isNodeGatekeeperRejected(const nlohmann::json& step_res);
+
     // End-of-run synthesis for an executed test run: combines pre-recorded cancelled/unknown
     // item outcomes, step_logs, assertion_results, table_window_rows, metric_samples, and
     // GlobalResourceTree node clock/lag bounds into `test_item_outcomes` rows, persists them

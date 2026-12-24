@@ -1,12 +1,15 @@
 #include "center/metric_analyzer.hpp"
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include "common/logger.hpp"
 
@@ -955,6 +958,405 @@ std::unordered_map<std::string, std::vector<PlatformPoseSample>> extractPlatform
     return by_platform;
 }
 
+bool isStepLogTruthyOk(const nlohmann::json& st) {
+    if (!st.is_object() || !st.contains("ok") || st["ok"].is_null()) return false;
+    const auto& v = st["ok"];
+    if (v.is_boolean()) return v.get<bool>();
+    if (v.is_number_integer()) return v.get<int64_t>() != 0;
+    if (v.is_number_unsigned()) return v.get<uint64_t>() != 0;
+    if (v.is_number_float()) return std::fabs(v.get<double>()) > 1e-9;
+    if (v.is_string()) {
+        const std::string s = asciiToLower(v.get<std::string>());
+        return s == "1" || s == "true";
+    }
+    return false;
+}
+
+bool tryExtractReplayFrameRecords(const nlohmann::json& st, nlohmann::json& frames_out) {
+    if (!isStepLogTruthyOk(st)) return false;
+    const std::string key = st.contains("output_json") ? "output_json" : (st.contains("output") ? "output" : "");
+    if (key.empty()) return false;
+    nlohmann::json out_obj;
+    if (st[key].is_object()) {
+        out_obj = st[key];
+    } else if (st[key].is_string()) {
+        const std::string raw = st[key].get<std::string>();
+        if (raw.empty()) return false;
+        out_obj = nlohmann::json::parse(raw, nullptr, false);
+        if (out_obj.is_discarded() || !out_obj.is_object()) return false;
+    } else {
+        return false;
+    }
+    if (!out_obj.contains("frame_records") ||
+        !out_obj["frame_records"].is_array() ||
+        out_obj["frame_records"].empty()) {
+        return false;
+    }
+    frames_out = std::move(out_obj["frame_records"]);
+    return true;
+}
+
+std::set<std::string> extractConfigStringSet(const nlohmann::json& rule,
+                                             const std::string& array_key,
+                                             const std::string& single_key) {
+    std::set<std::string> out;
+    if (!rule.is_object()) return out;
+    if (rule.contains(array_key) && rule[array_key].is_array()) {
+        for (const auto& item : rule[array_key]) {
+            if (item.is_string() && !item.get<std::string>().empty()) {
+                out.insert(item.get<std::string>());
+            }
+        }
+    }
+    if (rule.contains(single_key) && rule[single_key].is_string()) {
+        const std::string s = rule[single_key].get<std::string>();
+        if (!s.empty()) out.insert(s);
+    }
+    return out;
+}
+
+void evaluateOfflineReplayMetricsRule(
+    const std::string& run_id,
+    const nlohmann::json& rule,
+    const nlohmann::json& step_logs,
+    SqliteStore& store,
+    std::vector<nlohmann::json>& metrics_to_save) {
+    if (!step_logs.is_array() || step_logs.empty()) return;
+
+    const std::string target_stage = jsonStringOr(rule, "stage", "测试执行");
+    std::vector<nlohmann::json> replay_frame_batches;
+
+    if (!target_stage.empty()) {
+        for (const auto& st : step_logs) {
+            if (!st.is_object() || st.value("stage", "") != target_stage) continue;
+            nlohmann::json frames;
+            if (tryExtractReplayFrameRecords(st, frames)) {
+                replay_frame_batches.push_back(std::move(frames));
+            }
+        }
+    }
+    if (replay_frame_batches.empty()) {
+        for (const auto& st : step_logs) {
+            if (!st.is_object()) continue;
+            nlohmann::json frames;
+            if (tryExtractReplayFrameRecords(st, frames)) {
+                replay_frame_batches.push_back(std::move(frames));
+            }
+        }
+    }
+
+    // Auto-skip on non-replay runs without emitting any metrics
+    if (replay_frame_batches.empty()) return;
+
+    std::map<int64_t, std::vector<int64_t>> writes_by_frame;
+    std::unordered_map<int64_t, int64_t> max_write_by_sim;
+
+    for (const auto& batch : replay_frame_batches) {
+        for (const auto& rec : batch) {
+            if (!rec.is_object()) continue;
+            int64_t fidx = 0;
+            int64_t wr_ep = 0;
+            if (!rec.contains("frame_idx") || !parseJsonInt64Value(rec["frame_idx"], fidx)) continue;
+            if (!rec.contains("source_write_epoch_ms") ||
+                !parseJsonInt64Value(rec["source_write_epoch_ms"], wr_ep)) {
+                continue;
+            }
+            writes_by_frame[fidx].push_back(wr_ep);
+
+            int64_t sim_ms = 0;
+            if (rec.contains("sim_time_ms") && parseJsonInt64Value(rec["sim_time_ms"], sim_ms)) {
+                auto it = max_write_by_sim.find(sim_ms);
+                if (it == max_write_by_sim.end()) {
+                    max_write_by_sim[sim_ms] = wr_ep;
+                } else {
+                    it->second = std::max(it->second, wr_ep);
+                }
+            }
+        }
+    }
+
+    if (!writes_by_frame.empty()) {
+        const auto& first_vec = writes_by_frame.begin()->second;
+        const auto [first_min, first_max] = std::minmax_element(first_vec.begin(), first_vec.end());
+        const double startup_spread_ms = static_cast<double>(*first_max - *first_min);
+
+        double max_all_spread_ms = 0.0;
+        for (const auto& [_, vec] : writes_by_frame) {
+            if (vec.empty()) continue;
+            const auto [mn, mx] = std::minmax_element(vec.begin(), vec.end());
+            max_all_spread_ms = std::max(max_all_spread_ms, static_cast<double>(*mx - *mn));
+        }
+
+        const std::string startup_metric_name =
+            jsonStringOr(rule, "startup_spread_metric_name", "回放首帧同步极差");
+        if (!startup_metric_name.empty()) {
+            metrics_to_save.push_back({
+                {"metric_name", startup_metric_name},
+                {"metric_value", round3(startup_spread_ms)},
+                {"unit", "ms"},
+                {"detail", "回放节点数=" + std::to_string(replay_frame_batches.size()) +
+                           ", 总帧数=" + std::to_string(writes_by_frame.size()) +
+                           ", 全帧最大极差=" + formatDouble1(max_all_spread_ms) + "ms"}
+            });
+        }
+
+        if (rule.contains("all_frames_max_spread_metric_name")) {
+            const std::string max_spread_name =
+                jsonStringOr(rule, "all_frames_max_spread_metric_name", "");
+            if (!max_spread_name.empty()) {
+                metrics_to_save.push_back({
+                    {"metric_name", max_spread_name},
+                    {"metric_value", round3(max_all_spread_ms)},
+                    {"unit", "ms"},
+                    {"detail", "回放节点数=" + std::to_string(replay_frame_batches.size()) +
+                               ", 覆盖帧数=" + std::to_string(writes_by_frame.size())}
+                });
+            }
+        }
+    }
+
+    const nlohmann::json all_tw_rows = store.queryTableWindowRows(run_id, "", 0, "", "", 250000);
+    if (!all_tw_rows.is_array()) return;
+
+    // Relay in-order frame count & drop/out-of-order anomaly statistics
+    const std::set<std::string> relay_table_paths =
+        extractConfigStringSet(rule, "relay_table_paths", "relay_table_path");
+    const std::string relay_sub_id = jsonStringOr(rule, "relay_sub_id", "");
+    const std::string relay_seq_col = jsonStringOr(rule, "relay_seq_col", "relay_seq");
+    const std::string relay_sim_time_col = jsonStringOr(rule, "relay_sim_time_col", "sim_time_ms");
+    const int64_t expected_step_ms = jsonInt64Or(rule, "relay_expected_step_ms", int64_t{1000});
+
+    std::vector<std::pair<int64_t, int64_t>> relay_rows;
+    if (!relay_table_paths.empty() || !relay_sub_id.empty()) {
+        for (const auto& entry : all_tw_rows) {
+            if (!entry.is_object()) continue;
+            const std::string tpath = entry.value("table_path", "");
+            const std::string sid = entry.value("sub_id", "");
+            const bool matched =
+                (!relay_table_paths.empty() && relay_table_paths.count(tpath) > 0) ||
+                (!relay_sub_id.empty() && sid == relay_sub_id);
+            if (!matched) continue;
+            if (!entry.contains("row") || !entry["row"].is_object()) continue;
+            const auto& row = entry["row"];
+            int64_t seq = 0;
+            int64_t sim_ms = 0;
+            if (!row.contains(relay_seq_col) || !parseJsonInt64Value(row[relay_seq_col], seq)) continue;
+            if (!row.contains(relay_sim_time_col) ||
+                !parseJsonInt64Value(row[relay_sim_time_col], sim_ms)) {
+                continue;
+            }
+            relay_rows.emplace_back(seq, sim_ms);
+        }
+    }
+
+    if (!relay_rows.empty()) {
+        int64_t inorder_frames = 1;
+        int64_t drop_count = 0;
+        int64_t out_of_order_count = 0;
+        int64_t prev_seq = relay_rows[0].first;
+        int64_t prev_sim = relay_rows[0].second;
+
+        for (std::size_t i = 1; i < relay_rows.size(); ++i) {
+            const int64_t seq_i = relay_rows[i].first;
+            const int64_t sim_i = relay_rows[i].second;
+            if (seq_i <= prev_seq || sim_i <= prev_sim) {
+                ++out_of_order_count;
+            } else {
+                ++inorder_frames;
+                if (seq_i > prev_seq + 1) {
+                    drop_count += (seq_i - prev_seq - 1);
+                } else if (expected_step_ms > 0 && sim_i > prev_sim + expected_step_ms) {
+                    drop_count += ((sim_i - prev_sim) / expected_step_ms - 1);
+                }
+                prev_seq = seq_i;
+                prev_sim = sim_i;
+            }
+        }
+
+        const std::string inorder_name =
+            jsonStringOr(rule, "relay_inorder_metric_name", "中继转发有效保序帧数");
+        if (!inorder_name.empty()) {
+            metrics_to_save.push_back({
+                {"metric_name", inorder_name},
+                {"metric_value", static_cast<double>(inorder_frames)},
+                {"unit", "帧"},
+                {"detail", "有效保序=" + std::to_string(inorder_frames) +
+                           "帧, 丢帧=" + std::to_string(drop_count) +
+                           ", 乱序/重复=" + std::to_string(out_of_order_count)}
+            });
+        }
+
+        if (rule.contains("relay_anomaly_metric_name")) {
+            const std::string anomaly_name = jsonStringOr(rule, "relay_anomaly_metric_name", "");
+            if (!anomaly_name.empty()) {
+                metrics_to_save.push_back({
+                    {"metric_name", anomaly_name},
+                    {"metric_value", static_cast<double>(drop_count + out_of_order_count)},
+                    {"unit", "帧"},
+                    {"detail", "丢帧=" + std::to_string(drop_count) +
+                               ", 乱序/重复=" + std::to_string(out_of_order_count)}
+                });
+            }
+        }
+    }
+
+    // Fusion median processing latency & optional reference truth localization RMSE
+    const std::set<std::string> fusion_table_paths =
+        extractConfigStringSet(rule, "fusion_table_paths", "fusion_table_path");
+    const std::string fusion_sub_id = jsonStringOr(rule, "fusion_sub_id", "");
+    const std::string fusion_sim_time_col = jsonStringOr(rule, "fusion_sim_time_col", "sim_time_ms");
+    const std::string fusion_east_col = jsonStringOr(rule, "fusion_east_col", "east_m");
+    const std::string fusion_north_col = jsonStringOr(rule, "fusion_north_col", "north_m");
+
+    struct DedupFusionEntry {
+        int64_t sim_time_ms = 0;
+        int64_t collect_timestamp_ms = 0;
+        bool has_coords = false;
+        double east_m = 0.0;
+        double north_m = 0.0;
+    };
+    std::vector<DedupFusionEntry> dedup_fusion;
+    std::set<int64_t> seen_fusion_sim;
+
+    if (!fusion_table_paths.empty() || !fusion_sub_id.empty()) {
+        for (const auto& entry : all_tw_rows) {
+            if (!entry.is_object()) continue;
+            const std::string tpath = entry.value("table_path", "");
+            const std::string sid = entry.value("sub_id", "");
+            const bool matched =
+                (!fusion_table_paths.empty() && fusion_table_paths.count(tpath) > 0) ||
+                (!fusion_sub_id.empty() && sid == fusion_sub_id);
+            if (!matched) continue;
+            if (!entry.contains("row") || !entry["row"].is_object()) continue;
+            const auto& row = entry["row"];
+            int64_t sim_ms = 0;
+            if (!row.contains(fusion_sim_time_col) ||
+                !parseJsonInt64Value(row[fusion_sim_time_col], sim_ms)) {
+                continue;
+            }
+            if (!seen_fusion_sim.insert(sim_ms).second) {
+                continue;
+            }
+
+            DedupFusionEntry item;
+            item.sim_time_ms = sim_ms;
+            item.collect_timestamp_ms = jsonInt64Or(
+                entry, "collect_timestamp_ms", jsonInt64Or(entry, "source_timestamp_ms", int64_t{0}));
+            double east_val = 0.0;
+            double north_val = 0.0;
+            if (row.contains(fusion_east_col) && row.contains(fusion_north_col) &&
+                parseJsonDoubleValue(row[fusion_east_col], east_val) &&
+                parseJsonDoubleValue(row[fusion_north_col], north_val)) {
+                item.has_coords = true;
+                item.east_m = east_val;
+                item.north_m = north_val;
+            }
+            dedup_fusion.push_back(item);
+        }
+    }
+
+    if (!dedup_fusion.empty()) {
+        std::vector<double> latencies;
+        latencies.reserve(dedup_fusion.size());
+        for (const auto& item : dedup_fusion) {
+            auto it = max_write_by_sim.find(item.sim_time_ms);
+            if (it == max_write_by_sim.end() || item.collect_timestamp_ms <= 0) continue;
+            const double raw_lat = static_cast<double>(item.collect_timestamp_ms - it->second);
+            latencies.push_back(std::max(0.0, raw_lat));
+        }
+
+        if (!latencies.empty()) {
+            std::sort(latencies.begin(), latencies.end());
+            const std::size_t n = latencies.size();
+            const double median_lat_ms =
+                (n % 2 == 1) ? latencies[n / 2] : 0.5 * (latencies[n / 2 - 1] + latencies[n / 2]);
+            const std::string med_lat_name =
+                jsonStringOr(rule, "fusion_median_latency_metric_name", "离线回放融合中位处理时延");
+            if (!med_lat_name.empty()) {
+                metrics_to_save.push_back({
+                    {"metric_name", med_lat_name},
+                    {"metric_value", round3(median_lat_ms)},
+                    {"unit", "ms"},
+                    {"detail", "配对融合帧=" + std::to_string(n) +
+                               ", 最小=" + formatDouble1(latencies.front()) +
+                               "ms, 最大=" + formatDouble1(latencies.back()) + "ms"}
+                });
+            }
+        }
+
+        const std::string truth_path_str = jsonStringOr(rule, "reference_truth_json_path", "");
+        if (!truth_path_str.empty()) {
+            std::ifstream ifs(truth_path_str);
+            if (ifs.is_open()) {
+                const nlohmann::json truth_doc = nlohmann::json::parse(ifs, nullptr, false);
+                if (!truth_doc.is_discarded() && truth_doc.is_object()) {
+                    const std::string frames_key = jsonStringOr(rule, "truth_frames_key", "frames");
+                    const std::string truth_sim_col =
+                        jsonStringOr(rule, "truth_sim_time_col", "sim_time_ms");
+                    const std::string truth_east_col =
+                        jsonStringOr(rule, "truth_east_col", "truth_east_m");
+                    const std::string truth_north_col =
+                        jsonStringOr(rule, "truth_north_col", "truth_north_m");
+
+                    std::unordered_map<int64_t, std::pair<double, double>> truth_by_sim;
+                    if (truth_doc.contains(frames_key) && truth_doc[frames_key].is_array()) {
+                        for (const auto& f : truth_doc[frames_key]) {
+                            if (!f.is_object()) continue;
+                            int64_t sim_ms = 0;
+                            double te = 0.0;
+                            double tn = 0.0;
+                            if (!f.contains(truth_sim_col) ||
+                                !parseJsonInt64Value(f[truth_sim_col], sim_ms)) {
+                                continue;
+                            }
+                            if (!f.contains(truth_east_col) ||
+                                !parseJsonDoubleValue(f[truth_east_col], te)) {
+                                continue;
+                            }
+                            if (!f.contains(truth_north_col) ||
+                                !parseJsonDoubleValue(f[truth_north_col], tn)) {
+                                continue;
+                            }
+                            truth_by_sim[sim_ms] = {te, tn};
+                        }
+                    }
+
+                    double sum_sq = 0.0;
+                    double max_err_m = 0.0;
+                    std::size_t paired_count = 0;
+                    for (const auto& item : dedup_fusion) {
+                        if (!item.has_coords) continue;
+                        auto it = truth_by_sim.find(item.sim_time_ms);
+                        if (it == truth_by_sim.end()) continue;
+                        const double err_m = std::hypot(
+                            item.east_m - it->second.first, item.north_m - it->second.second);
+                        if (!std::isfinite(err_m)) continue;
+                        sum_sq += err_m * err_m;
+                        max_err_m = std::max(max_err_m, err_m);
+                        ++paired_count;
+                    }
+
+                    if (paired_count > 0) {
+                        const double rmse_m =
+                            std::sqrt(sum_sq / static_cast<double>(paired_count));
+                        const std::string rmse_name =
+                            jsonStringOr(rule, "fusion_rmse_metric_name", "离线回放融合定位RMSE");
+                        if (!rmse_name.empty()) {
+                            metrics_to_save.push_back({
+                                {"metric_name", rmse_name},
+                                {"metric_value", round3(rmse_m)},
+                                {"unit", "m"},
+                                {"detail", "参考真值配对帧=" + std::to_string(paired_count) +
+                                           ", 最大误差=" + formatDouble3(max_err_m) + "m"}
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 }  // namespace
 
 nlohmann::json MetricAnalyzer::evaluateEscortFormationRuleData(
@@ -1666,6 +2068,9 @@ nlohmann::json MetricAnalyzer::analyzeAndPersist(const std::string& run_id,
                         }
                     }
                 }
+            } else if (rtype == "offline_replay_metrics") {
+                evaluateOfflineReplayMetricsRule(
+                    run_id, rule, step_logs, store, metrics_to_save);
             }
         }
     }

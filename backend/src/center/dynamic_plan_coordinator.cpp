@@ -179,6 +179,23 @@ DynamicPlanCoordinator::DynamicPlanCoordinator(TaskDispatcher& dispatcher,
       store_(store),
       ws_server_(ws_server) {}
 
+nlohmann::json DynamicPlanCoordinator::normalizeParametersMap(const nlohmann::json& raw_params) {
+    if (raw_params.is_object()) {
+        return raw_params;
+    }
+    nlohmann::json out = nlohmann::json::object();
+    if (raw_params.is_array()) {
+        for (const auto& entry : raw_params) {
+            if (!entry.is_object()) continue;
+            const std::string name = entry.value("name", "");
+            if (!name.empty() && entry.contains("value")) {
+                out[name] = entry["value"];
+            }
+        }
+    }
+    return out;
+}
+
 void DynamicPlanCoordinator::resetForRun(const std::string& run_id,
                                          int64_t ref_epoch_ms,
                                          uint64_t initial_plan_revision,
@@ -188,7 +205,7 @@ void DynamicPlanCoordinator::resetForRun(const std::string& run_id,
     ref_epoch_ms_ = (ref_epoch_ms > 0) ? ref_epoch_ms : nowEpochMs();
     snapshot_seq_.store(1, std::memory_order_release);
     plan_revision_.store(initial_plan_revision > 0 ? initial_plan_revision : 1, std::memory_order_release);
-    params_ = initial_params.is_object() ? initial_params : nlohmann::json::object();
+    params_ = normalizeParametersMap(initial_params);
     dynamic_item_outcomes_.clear();
     revision_history_.clear();
     unknown_non_idempotent_items_.clear();
@@ -444,8 +461,9 @@ nlohmann::json DynamicPlanCoordinator::applyDynamicTakeover(const nlohmann::json
         if (!target_param.empty() && !takeover_node.empty()) {
             params_[target_param] = takeover_node;
         }
-        if (req.contains("rebind_params") && req["rebind_params"].is_object()) {
-            for (auto it = req["rebind_params"].begin(); it != req["rebind_params"].end(); ++it) {
+        if (req.contains("rebind_params")) {
+            nlohmann::json extra_params = normalizeParametersMap(req["rebind_params"]);
+            for (auto it = extra_params.begin(); it != extra_params.end(); ++it) {
                 params_[it.key()] = it.value();
             }
         }
@@ -491,6 +509,7 @@ nlohmann::json DynamicPlanCoordinator::applyDynamicTakeover(const nlohmann::json
 
     // Group online cancellable shards per node when execute_dispatch == true
     std::unordered_map<std::string, nlohmann::json> live_cancel_acks;
+    bool used_revoke_all_pending = false;
     if (execute_dispatch && !normalized_old_shards.empty()) {
         std::unordered_map<std::string, std::vector<std::string>> per_node_cancel_ids;
         for (const auto& sh : normalized_old_shards) {
@@ -511,10 +530,37 @@ nlohmann::json DynamicPlanCoordinator::applyDynamicTakeover(const nlohmann::json
                 {"reason", "动态接替重规划"}
             });
         }
+    } else if (execute_dispatch && normalized_old_shards.empty() &&
+               req.value("revoke_old_node_pending", false) &&
+               !fault_node.empty() && global_tree_.isNodeOnline(fault_node)) {
+        used_revoke_all_pending = true;
+        live_cancel_acks[fault_node] = dispatcher_.cancelNodeShards(fault_node, {
+            {"run_id", run_id},
+            {"new_plan_revision", next_rev},
+            {"cancel_all_pending", true},
+            {"reason", "动态重绑定撤销原节点待执行分片"}
+        });
     }
 
     nlohmann::json cancelled_shards = nlohmann::json::array();
     nlohmann::json locked_shards = nlohmann::json::array();
+    if (used_revoke_all_pending) {
+        auto ack_it = live_cancel_acks.find(fault_node);
+        if (ack_it != live_cancel_acks.end() && ack_it->second.value("ok", false)) {
+            const auto& ack = ack_it->second;
+            if (ack.contains("cancelled_shards") && ack["cancelled_shards"].is_array()) {
+                for (const auto& cid : ack["cancelled_shards"]) {
+                    if (cid.is_string()) cancelled_shards.push_back(cid);
+                }
+            }
+            if (ack.contains("locked_or_executing_shards") &&
+                ack["locked_or_executing_shards"].is_array()) {
+                for (const auto& lid : ack["locked_or_executing_shards"]) {
+                    if (lid.is_string()) locked_shards.push_back(lid);
+                }
+            }
+        }
+    }
     nlohmann::json offline_frozen_shards = nlohmann::json::array();
     nlohmann::json host_locked_reversible_faults = nlohmann::json::array();
     nlohmann::json old_shard_actions = nlohmann::json::array();

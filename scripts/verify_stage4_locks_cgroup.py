@@ -464,6 +464,18 @@ def verify_plan_revision_interception(base_url: str) -> None:
     assert step_logs.get("C_OK", {}).get("ok") in (1, True), (
         f"环境清理阶段正常新修订号步骤不应受影响: {step_logs.get('C_OK')}"
     )
+    run2_meta = detail2.get("run", {})
+    assert run2_meta.get("verdict") == "FAIL", f"过期拦截顶层 verdict 应保持 FAIL: {run2_meta}"
+    assert run2_meta.get("verdict_category") == "TEST_SYSTEM_EXCEPTION", (
+        f"门禁拦截应归类为 TEST_SYSTEM_EXCEPTION: {run2_meta}"
+    )
+    assert run2_meta.get("verdict_code") == "STIMULUS_NOT_EFFECTIVE", (
+        f"门禁拦截 verdict_code 应为 STIMULUS_NOT_EFFECTIVE: {run2_meta}"
+    )
+    stale_outcomes = [o for o in detail2.get("test_item_outcomes", []) if o.get("item_id") == "E_STALE"]
+    assert stale_outcomes and stale_outcomes[0].get("exec_status") == "STIMULUS_FAILED" and (
+        stale_outcomes[0].get("timing_outcome") == "STIMULUS_NOT_EFFECTIVE"
+    ), f"LayeredVerdictEngine 门禁拦截子项状态异常: {detail2.get('test_item_outcomes')}"
 
 
 def verify_container_cgroup_metrics_and_sampling(base_url: str) -> None:

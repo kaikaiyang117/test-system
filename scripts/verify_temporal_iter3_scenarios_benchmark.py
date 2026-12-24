@@ -13,7 +13,23 @@ from typing import Any, Dict, List, Tuple
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 TESTCASE_DIR = REPO_ROOT / "testcases"
-FORBIDDEN_SCENARIO_TOKENS = ("无人艇", "岸基", "可疑目标船", "TC07", "多旋翼", "中继浮标")
+FORBIDDEN_SCENARIO_TOKENS = (
+    "无人艇",
+    "岸基",
+    "可疑目标船",
+    "TC07",
+    "多旋翼",
+    "中继浮标",
+    "固定翼",
+    "仿真环境节点",
+    "Usv",
+    "ShoreMission",
+    "FixedWing",
+    "Multirotor",
+    "TrackFusionService",
+    "空中航迹中继表",
+    "融合航迹表",
+)
 SCENARIO_FILES = (
     "sc01_cluster_lifecycle_and_migration.tdsl",
     "sc02_offline_replay_cross_deployment.tdsl",
@@ -136,12 +152,12 @@ def run_and_wait(base_url: str, label: str, dsl_text: str, timeout_s: float) -> 
 def check_1_zero_hardcoding() -> None:
     print("=== [1/5] 核心源码零场景硬编码静态扫描 ===", flush=True)
     targets = (
+        REPO_ROOT / "backend" / "grammar",
         REPO_ROOT / "backend" / "include",
         REPO_ROOT / "backend" / "src",
-        REPO_ROOT / "backend" / "grammar" / "TestFlowDSL.g4",
         REPO_ROOT / "frontend" / "src",
     )
-    exts = {".hpp", ".cpp", ".g4", ".ts", ".vue"}
+    exts = {".hpp", ".h", ".cpp", ".g4", ".ts", ".vue"}
     files: List[pathlib.Path] = []
     for tgt in targets:
         assert tgt.exists(), f"扫描路径不存在: {tgt}"
@@ -158,7 +174,10 @@ def check_1_zero_hardcoding() -> None:
         if tok in line
     ]
     assert not hits, "发现场景硬编码残留:\n" + "\n".join(hits[:25])
-    print(f"  [OK] 已扫描 {len(files)} 个核心源码文件，6 类场景专有名词命中数 = 0", flush=True)
+    print(
+        f"  [OK] 已扫描 {len(files)} 个核心源码文件，{len(FORBIDDEN_SCENARIO_TOKENS)} 类场景专有名词命中数 = 0",
+        flush=True,
+    )
 
 
 def check_2_compile_stn_roundtrip(base_url: str) -> None:
@@ -171,6 +190,17 @@ def check_2_compile_stn_roundtrip(base_url: str) -> None:
         c2 = http_post(base_url, "/api/compiler/to-dsl", {"flow_graph": c1["flow_graph"]})
         assert c2.get("ok") is True and c2.get("stn_plan", {}).get("feasible") is True, f"{fname} 逆向转换失败: {c2}"
         assert strip_locations(c1["spec"]) == strip_locations(c2["spec"]), f"{fname} 双向转换前后 Spec 不一致"
+        if fname == "sc04_runtime_fault_takeover_and_compound_netem.tdsl":
+            for step_id in ("E_NETEM_PERTURB", "E_NETEM_RECOVERED"):
+                m_src = re.search(rf"^\s*步骤\s+{step_id}\b.*$", dsl_text, flags=re.MULTILINE)
+                assert m_src is not None and "${ACTIVE_SOUTH_NODE}" in m_src.group(0), (
+                    f"{fname} 源码步骤 {step_id} 未使用动态参数 ${{ACTIVE_SOUTH_NODE}}: "
+                    f"{m_src.group(0) if m_src else 'MISSING'}"
+                )
+            regen_dsl = str(c2.get("dsl_text", ""))
+            assert "[${ACTIVE_SOUTH_NODE}]" in regen_dsl and "/root/${ACTIVE_SOUTH_NODE}/" in regen_dsl, (
+                f"{fname} /api/compiler/to-dsl 逆向生成丢失 [${{ACTIVE_SOUTH_NODE}}] 或 /root/${{ACTIVE_SOUTH_NODE}}/:\n{regen_dsl}"
+            )
         print(f"  [OK] {fname}: parse=ok, stn_feasible=True, roundtrip_spec=100%无损一致", flush=True)
 
 
@@ -281,6 +311,30 @@ def check_3_sc01_and_sc02_replay(base_url: str) -> None:
     assert 0.0 <= v1_med_ms <= 500.0, f"sc02 V1 中位融合时延超限: {v1_med_ms:.1f}ms > 500ms"
     assert 0.0 <= v2_med_ms <= 700.0, f"sc02 V2 中位融合时延超限: {v2_med_ms:.1f}ms > 700ms"
 
+    for tag, det, lat_limit in (("sc02-V1", v1_det, 500.0), ("sc02-V2", v2_det, 700.0)):
+        cm = {m["metric_name"]: float(m["metric_value"]) for m in det.get("computed_metrics", [])}
+        assert cm, f"[{tag}] computed_metrics 为空: {det.get('computed_metrics')}"
+        assert "四机回放首帧同步极差" in cm and 0.0 <= cm["四机回放首帧同步极差"] <= 200.0, (
+            f"[{tag}] 四机回放首帧同步极差缺失或超限: {cm}"
+        )
+        assert "中继转发有效保序帧数" in cm and cm["中继转发有效保序帧数"] >= 10.0, (
+            f"[{tag}] 中继转发有效保序帧数缺失或不足 10: {cm}"
+        )
+        assert "离线回放融合中位处理时延" in cm and 0.0 <= cm["离线回放融合中位处理时延"] <= lat_limit, (
+            f"[{tag}] 离线回放融合中位处理时延缺失或超限 ({lat_limit}ms): {cm}"
+        )
+        assert "离线回放融合定位RMSE" in cm and cm["离线回放融合定位RMSE"] < 5.0, (
+            f"[{tag}] 离线回放融合定位RMSE缺失或超限: {cm}"
+        )
+        print(
+            f"  [OK] {tag} computed_metrics 核验通过: "
+            f"首帧极差={cm['四机回放首帧同步极差']:.1f}ms, "
+            f"中继保序={cm['中继转发有效保序帧数']:.0f}帧, "
+            f"中位时延={cm['离线回放融合中位处理时延']:.1f}ms, "
+            f"RMSE={cm['离线回放融合定位RMSE']:.3f}m",
+            flush=True,
+        )
+
     v1_by_t = {int(e["row"]["sim_time_ms"]): e["row"] for e in v1_fusion}
     v2_by_t = {int(e["row"]["sim_time_ms"]): e["row"] for e in v2_fusion}
     common_t = sorted(set(v1_by_t) & set(v2_by_t))
@@ -329,6 +383,20 @@ def check_4_sc03_and_sc04(base_url: str, sim_rate: float) -> None:
     sc04_det = run_and_wait(base_url, "sc04(normal)", sc04_dsl, timeout_s=750.0)
     assert sc04_det["run"]["verdict"] == "PASS", f"sc04 未通过: {format_run_diag(sc04_det)}"
     assert len(sc04_det.get("test_item_outcomes", [])) > 0, "sc04 test_item_outcomes 为空"
+    final_snap_seq = int(sc04_det["run"].get("final_snapshot_seq", 1))
+    assert final_snap_seq >= 2, f"sc04 final_snapshot_seq 未随动态重绑定递增 (>=2): {sc04_det['run']}"
+    perturb_logs = [s for s in sc04_det.get("step_logs", []) if s.get("step_id") == "E_NETEM_PERTURB"]
+    assert perturb_logs and perturb_logs[-1].get("node_name") == "3号无人艇", (
+        f"sc04 E_NETEM_PERTURB 目标节点未动态重绑定为 3号无人艇: {perturb_logs}"
+    )
+    netem_items = [
+        it for it in sc04_det.get("test_item_outcomes", [])
+        if it.get("item_name") == "复合弱网抗扰" or it.get("item_id") == "复合弱网抗扰"
+    ]
+    assert netem_items and netem_items[-1].get("exec_status") in (
+        "EXECUTED_AFTER_ADJUST",
+        "CANCELLED_PRECOND_UNMET",
+    ), f"sc04 测试项 复合弱网抗扰 exec_status 异常: {netem_items}"
     sc04_id = urllib.parse.quote(str(sc04_det["run"]["run_id"]))
     handover_rows = http_get(base_url, f"/api/runs/table-window-rows?run_id={sc04_id}&sub_id=SUB_HANDOVER&limit=200").get("rows", [])
     v2_handovers = [
@@ -346,8 +414,9 @@ def check_4_sc03_and_sc04(base_url: str, sim_rate: float) -> None:
     late_3d = late_eval.get("layered_3d") or late_eval.get("verdict_3d") or {}
     assert late_3d.get("timing_outcome") == "FAIL_TIMEOUT_LATE" and late_3d.get("late_recovered") is True, f"{late_eval}"
     print(
-        f"  [OK] sc04 PASS (run_id={sc04_det['run']['run_id']}): binding_version=2 -> 3号无人艇, "
-        f"200m待命间距对照判定={late_3d.get('timing_outcome')}",
+        f"  [OK] sc04 PASS (run_id={sc04_det['run']['run_id']}): "
+        f"final_snapshot_seq={final_snap_seq}, E_NETEM_PERTURB->3号无人艇({netem_items[-1].get('exec_status')}), "
+        f"binding_version=2 -> 3号无人艇, 200m待命间距对照判定={late_3d.get('timing_outcome')}",
         flush=True,
     )
 

@@ -31,6 +31,8 @@ public:
                      uint64_t initial_plan_revision,
                      const nlohmann::json& initial_params = nlohmann::json::object());
 
+    static nlohmann::json normalizeParametersMap(const nlohmann::json& raw_params);
+
     int currentSnapshotSeq() const { return snapshot_seq_.load(std::memory_order_acquire); }
     uint64_t currentPlanRevision() const { return plan_revision_.load(std::memory_order_acquire); }
     nlohmann::json currentParameters() const;

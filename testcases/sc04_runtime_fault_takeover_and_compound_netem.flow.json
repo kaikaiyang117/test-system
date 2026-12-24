@@ -599,10 +599,15 @@
       "id": "E_NETEM_PERTURB",
       "kind": "fault",
       "label": "注入故障: 注入网卡延迟与丢包",
-      "node_name": "3号无人艇",
+      "node_name": "2号无人艇",
       "spec": {
+        "_bound_rebind_params": [
+          "ACTIVE_SOUTH_NODE"
+        ],
         "_col": 3,
         "_line": 66,
+        "_raw_node_ref": "${ACTIVE_SOUTH_NODE}",
+        "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/注入网卡延迟与丢包",
         "action": "command",
         "args": {
           "delay_ms": 120,
@@ -620,10 +625,10 @@
           "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位"
         },
         "name": "注入故障: 注入网卡延迟与丢包",
-        "node_name": "3号无人艇",
+        "node_name": "2号无人艇",
         "optional": true,
         "pair_id": "NETEM_TAKEOVER",
-        "path": "/root/3号无人艇/故障注入控制/注入网卡延迟与丢包",
+        "path": "/root/2号无人艇/故障注入控制/注入网卡延迟与丢包",
         "side_effect": "reversible_pair",
         "step_id": "E_NETEM_PERTURB",
         "test_item": "复合弱网抗扰",
@@ -636,37 +641,59 @@
     {
       "id": "E_NETEM_RECOVERED",
       "kind": "assertion",
-      "label": "断言 /root/3号无人艇/故障注入控制/当前激活故障数 == 0 && /root/3号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
-      "node_name": "3号无人艇",
+      "label": "断言 /root/2号无人艇/故障注入控制/当前激活故障数 == 0 && /root/2号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
+      "node_name": "2号无人艇",
       "spec": {
+        "_bound_rebind_params": [
+          "ACTIVE_SOUTH_NODE"
+        ],
         "_col": 3,
         "_line": 67,
-        "assertion_id": "E_NETEM_RECOVERED",
-        "condition_text": "/root/3号无人艇/故障注入控制/当前激活故障数 == 0 && /root/3号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
-        "condition_tree": {
+        "_raw_condition_text": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数 == 0 && /root/${ACTIVE_SOUTH_NODE}/故障注入控制/网卡故障规则状态 == \"正常\"",
+        "_raw_condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 0,
             "kind": "compare",
             "op": "==",
-            "path": "/root/3号无人艇/故障注入控制/当前激活故障数"
+            "path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数"
           },
           "logic_op": "&&",
           "right": {
             "expected": "正常",
             "kind": "compare",
             "op": "==",
-            "path": "/root/3号无人艇/故障注入控制/网卡故障规则状态"
+            "path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/网卡故障规则状态"
+          }
+        },
+        "_raw_node_ref": "${ACTIVE_SOUTH_NODE}",
+        "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数",
+        "assertion_id": "E_NETEM_RECOVERED",
+        "condition_text": "/root/2号无人艇/故障注入控制/当前激活故障数 == 0 && /root/2号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 0,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/故障注入控制/当前激活故障数"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "正常",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/故障注入控制/网卡故障规则状态"
           }
         },
         "expected": 0,
         "hold_ms": 2000,
         "mode": "within",
-        "name": "断言 /root/3号无人艇/故障注入控制/当前激活故障数 == 0 && /root/3号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
-        "node_name": "3号无人艇",
+        "name": "断言 /root/2号无人艇/故障注入控制/当前激活故障数 == 0 && /root/2号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
+        "node_name": "2号无人艇",
         "op": "==",
         "optional": true,
-        "path": "/root/3号无人艇/故障注入控制/当前激活故障数",
+        "path": "/root/2号无人艇/故障注入控制/当前激活故障数",
         "step_id": "E_NETEM_RECOVERED",
         "test_item": "复合弱网抗扰",
         "type": "assertion",
@@ -988,30 +1015,30 @@
       "line": 53,
       "readiness_checks": [
         {
-          "condition_text": "/root/3号无人艇/CRMS业务状态/业务服务在线 == 1",
+          "condition_text": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/业务服务在线 == 1",
           "condition_tree": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/3号无人艇/CRMS业务状态/业务服务在线"
+            "path": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/业务服务在线"
           }
         },
         {
-          "condition_text": "/root/3号无人艇/CRMS业务状态/已加载服务列表 contains \"UsvManeuverEscortService\"",
+          "condition_text": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/已加载服务列表 contains \"UsvManeuverEscortService\"",
           "condition_tree": {
             "expected": "UsvManeuverEscortService",
             "kind": "compare",
             "op": "contains",
-            "path": "/root/3号无人艇/CRMS业务状态/已加载服务列表"
+            "path": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/已加载服务列表"
           }
         },
         {
-          "condition_text": "/root/3号无人艇/主机与进程监控/业务容器运行状态 == \"running\"",
+          "condition_text": "/root/${ACTIVE_SOUTH_NODE}/主机与进程监控/业务容器运行状态 == \"running\"",
           "condition_tree": {
             "expected": "running",
             "kind": "compare",
             "op": "==",
-            "path": "/root/3号无人艇/主机与进程监控/业务容器运行状态"
+            "path": "/root/${ACTIVE_SOUTH_NODE}/主机与进程监控/业务容器运行状态"
           }
         }
       ],

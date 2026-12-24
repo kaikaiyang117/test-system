@@ -50,7 +50,7 @@
   订阅 SUB_FUSION [1号无人艇] /root/1号无人艇/CRMS业务状态/融合航迹表 提前量 1000ms 相对 E_REQ 覆盖 400000ms 周期 100ms 收束直到 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325.0
   订阅 SUB_HANDOVER [岸基指挥节点] /root/岸基指挥节点/CRMS业务状态/态势移交汇总表 提前量 1000ms 相对 E_REQ 覆盖 400000ms 周期 100ms 收束直到 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325.0
 
-  重绑定 R_TAKEOVER 当 (/root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == "3号无人艇") 参数 ACTIVE_SOUTH_NODE = /root/1号无人艇/CRMS业务状态/南侧伴随节点 就绪核验 { /root/3号无人艇/CRMS业务状态/业务服务在线 == 1, /root/3号无人艇/CRMS业务状态/已加载服务列表 contains "UsvManeuverEscortService", /root/3号无人艇/主机与进程监控/业务容器运行状态 == "running" }
+  重绑定 R_TAKEOVER 当 (/root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == "3号无人艇") 参数 ACTIVE_SOUTH_NODE = /root/1号无人艇/CRMS业务状态/南侧伴随节点 就绪核验 { /root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/业务服务在线 == 1, /root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/已加载服务列表 contains "UsvManeuverEscortService", /root/${ACTIVE_SOUTH_NODE}/主机与进程监控/业务容器运行状态 == "running" }
 
   步骤 E_WAIT_20S [仿真环境节点] 等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 20.0 超时 35000ms
   步骤 E_REQ [岸基指挥节点] 调用 /root/岸基指挥节点/CRMS业务状态/下发协同任务请求 { task_id: "${TASK_ID}", coordinator_node: "1号无人艇", sim_time_ms: 20000 } 测试项 "初始双侧伴随围控建链"
@@ -63,8 +63,8 @@
 
   步骤 E_DETECT_SWITCH [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == "3号无人艇" && /root/1号无人艇/CRMS业务状态/角色绑定版本 == 2 限时 15000ms 测试项 "运行期南侧伴随艇失能检出与职责重绑定"
 
-  步骤 E_NETEM_PERTURB [3号无人艇] 注入故障 /root/3号无人艇/故障注入控制/注入网卡延迟与丢包 { delay_ms: 120, jitter_ms: 25, loss_pct: 8.0, peer_ip: "172.28.10.24", duration_ms: ${NETEM_DURATION_MS} } 测试项 "复合弱网抗扰" 可选 副作用 reversible_pair 配对 "NETEM_TAKEOVER" 门控 (/root/1号无人艇/CRMS业务状态/替补接替已就位 == 0)
-  步骤 E_NETEM_RECOVERED [3号无人艇] 断言 /root/3号无人艇/故障注入控制/当前激活故障数 == 0 && /root/3号无人艇/故障注入控制/网卡故障规则状态 == "正常" 限时 8000ms 测试项 "复合弱网抗扰" 可选
+  步骤 E_NETEM_PERTURB [${ACTIVE_SOUTH_NODE}] 注入故障 /root/${ACTIVE_SOUTH_NODE}/故障注入控制/注入网卡延迟与丢包 { delay_ms: 120, jitter_ms: 25, loss_pct: 8.0, peer_ip: "172.28.10.24", duration_ms: ${NETEM_DURATION_MS} } 测试项 "复合弱网抗扰" 可选 副作用 reversible_pair 配对 "NETEM_TAKEOVER" 门控 (/root/1号无人艇/CRMS业务状态/替补接替已就位 == 0)
+  步骤 E_NETEM_RECOVERED [${ACTIVE_SOUTH_NODE}] 断言 /root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数 == 0 && /root/${ACTIVE_SOUTH_NODE}/故障注入控制/网卡故障规则状态 == "正常" 限时 8000ms 测试项 "复合弱网抗扰" 可选
 
   步骤 E_TAKEOVER_RECOVER [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35.0 限时 ${RECOVERY_DEADLINE_MS}ms 扩展观察 ${EXTENDED_OBSERVE_MS}ms 测试项 "替补无人艇接管机动与阵位恢复"
   步骤 E_TAKEOVER_HOLD [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/北侧阵位误差m <= 35.0 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35.0 保持 ${ESCORT_HOLD_MS}ms 测试项 "替补无人艇接管机动与阵位恢复"

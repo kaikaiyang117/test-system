@@ -390,6 +390,18 @@ std::unordered_map<std::string, NodeUncertaintyBounds> extractNodeUncertaintyMap
     return bounds_map;
 }
 
+bool hasTrueGatekeeperFlag(const nlohmann::json& obj) {
+    if (!obj.is_object()) return false;
+    for (const char* key : {"expired", "lock_conflict", "lease_frozen",
+                            "frozen_by_lease", "precondition_failed", "dep_failed"}) {
+        if (!obj.contains(key)) continue;
+        const auto& v = obj[key];
+        if (v.is_boolean() && v.get<bool>()) return true;
+        if ((v.is_number_integer() || v.is_number_unsigned()) && v.get<int64_t>() != 0) return true;
+    }
+    return false;
+}
+
 struct ParsedStepLog {
     std::string step_id;
     std::string step_name;
@@ -406,6 +418,8 @@ struct ParsedStepLog {
     bool skipped = false;
     bool gate_blocked = false;
     bool frozen_by_lease = false;
+    bool adjusted_by_rebind = false;
+    bool gatekeeper_rejected = false;
     std::string exec_status;
     nlohmann::json output_obj = nlohmann::json::object();
 };
@@ -437,7 +451,18 @@ ParsedStepLog parseStepLogEntry(const nlohmann::json& row) {
     p.skipped = readBoolField(p.output_obj, "skipped", false);
     p.gate_blocked = readBoolField(p.output_obj, "gate_blocked", false);
     p.frozen_by_lease = readBoolField(p.output_obj, "frozen_by_lease", false);
+    p.adjusted_by_rebind = readBoolField(p.output_obj, "adjusted_by_rebind", false);
     p.exec_status = p.output_obj.value("exec_status", "");
+
+    const bool data_gate_rej =
+        (row.contains("data") && row["data"].is_object() && hasTrueGatekeeperFlag(row["data"])) ||
+        (p.output_obj.contains("data") && p.output_obj["data"].is_object() &&
+         hasTrueGatekeeperFlag(p.output_obj["data"]));
+    p.gatekeeper_rejected = !p.ok &&
+                            (hasTrueGatekeeperFlag(row) ||
+                             hasTrueGatekeeperFlag(p.output_obj) ||
+                             data_gate_rej);
+
     if (p.node_name.empty()) {
         p.node_name = extractOwnerNodeFromPathLocal(p.target_path);
     }
@@ -891,6 +916,29 @@ nlohmann::json LayeredVerdictEngine::evaluateBatchComparison(const nlohmann::jso
     };
 }
 
+bool LayeredVerdictEngine::isNodeGatekeeperRejected(const nlohmann::json& step_res) {
+    if (!step_res.is_object() || readBoolField(step_res, "ok", false)) {
+        return false;
+    }
+    if (hasTrueGatekeeperFlag(step_res)) {
+        return true;
+    }
+    if (step_res.contains("output") && step_res["output"].is_object() &&
+        hasTrueGatekeeperFlag(step_res["output"])) {
+        return true;
+    }
+    if (step_res.contains("data") && step_res["data"].is_object() &&
+        hasTrueGatekeeperFlag(step_res["data"])) {
+        return true;
+    }
+    if (step_res.contains("output") && step_res["output"].is_object() &&
+        step_res["output"].contains("data") && step_res["output"]["data"].is_object() &&
+        hasTrueGatekeeperFlag(step_res["output"]["data"])) {
+        return true;
+    }
+    return false;
+}
+
 nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
     const std::string& run_id,
     const nlohmann::json& spec,
@@ -941,7 +989,8 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
     }
     // Also synthesize assertion records for any local predispatch assert shards logged only in step_logs
     for (const auto& sl : exec_stage_steps) {
-        if (sl.action_type == "assert" && exec_assertion_by_id.find(sl.step_id) == exec_assertion_by_id.end()) {
+        if (sl.action_type == "assert" && !sl.skipped && !sl.gatekeeper_rejected &&
+            exec_assertion_by_id.find(sl.step_id) == exec_assertion_by_id.end()) {
             nlohmann::json synth_a = {
                 {"stage", "测试执行"},
                 {"assertion_id", sl.step_id},
@@ -976,9 +1025,19 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
         }
         if (it != preset_idx_by_key.end()) {
             if (overwrite) {
-                merged_presets[it->second] = po;
-                if (!pid.empty()) preset_idx_by_key[pid] = it->second;
-                if (!pname.empty()) preset_idx_by_key[pname] = it->second;
+                const std::string prev_st =
+                    normalizeExecStatus(merged_presets[it->second].value("exec_status", ""));
+                const std::string next_st =
+                    normalizeExecStatus(po.value("exec_status", ""));
+                const bool prev_terminal_non_ok =
+                    isNonExecutedStatus(prev_st) || prev_st == EXEC_STATUS_STIMULUS_FAILED;
+                const bool next_only_executed =
+                    (next_st == EXEC_STATUS_AS_PLANNED || next_st == EXEC_STATUS_AFTER_ADJUST);
+                if (!prev_terminal_non_ok || !next_only_executed) {
+                    merged_presets[it->second] = po;
+                    if (!pid.empty()) preset_idx_by_key[pid] = it->second;
+                    if (!pname.empty()) preset_idx_by_key[pname] = it->second;
+                }
             }
             return;
         }
@@ -1232,6 +1291,8 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
 
         bool any_step_executed = false;
         bool any_stim_failed = false;
+        bool any_gatekeeper_rejected = false;
+        bool any_adjusted_by_rebind = false;
         std::string stim_fail_msg;
         std::string non_exec_status;
         std::string non_exec_msg;
@@ -1250,6 +1311,14 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             }
             if (slog == nullptr) continue;
 
+            if (slog->gatekeeper_rejected) {
+                any_step_executed = true;
+                any_stim_failed = true;
+                any_gatekeeper_rejected = true;
+                if (stim_fail_msg.empty()) stim_fail_msg = slog->message;
+                continue;
+            }
+
             if (!slog->exec_status.empty() && isNonExecutedStatus(normalizeExecStatus(slog->exec_status))) {
                 non_exec_status = normalizeExecStatus(slog->exec_status);
                 non_exec_msg = slog->message;
@@ -1267,12 +1336,19 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             }
 
             any_step_executed = true;
+            if (slog->adjusted_by_rebind || slog->exec_status == EXEC_STATUS_AFTER_ADJUST) {
+                any_adjusted_by_rebind = true;
+            }
             if (!slog->ok) {
                 any_stim_failed = true;
                 if (stim_fail_msg.empty()) stim_fail_msg = slog->message;
             } else if (primary_stim_log == nullptr && st_spec.value("action", "command") != "wait") {
                 primary_stim_log = slog;
             }
+        }
+
+        if (exec_status == EXEC_STATUS_AS_PLANNED && any_adjusted_by_rebind) {
+            exec_status = EXEC_STATUS_AFTER_ADJUST;
         }
 
         // Collect executed assertion results for this group
@@ -1282,6 +1358,14 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             auto ait = exec_assertion_by_id.find(aid);
             if (ait != exec_assertion_by_id.end()) {
                 matched_assertions.emplace_back(aspec, ait->second);
+            } else if (!aid.empty()) {
+                auto sit = exec_step_idx_by_id.find(aid);
+                if (sit != exec_step_idx_by_id.end() && exec_stage_steps[sit->second].gatekeeper_rejected) {
+                    any_step_executed = true;
+                    any_stim_failed = true;
+                    any_gatekeeper_rejected = true;
+                    if (stim_fail_msg.empty()) stim_fail_msg = exec_stage_steps[sit->second].message;
+                }
             }
         }
         if (matched_assertions.empty() && g.explicit_item_spec.contains("assertion_id")) {
@@ -1318,6 +1402,9 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
         }
 
         if (any_stim_failed) {
+            const std::string fail_prefix = any_gatekeeper_rejected
+                ? "施测指令被节点本地门禁拦截"
+                : "前置激励步骤执行失败";
             outcomes.push_back(evaluateItemSample({
                 {"run_id", run_id},
                 {"item_id", g.item_id},
@@ -1326,8 +1413,8 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
                 {"exec_status", EXEC_STATUS_STIMULUS_FAILED},
                 {"stimulus_effective", false},
                 {"detail", stim_fail_msg.empty()
-                               ? "前置激励步骤执行失败，归类为施测异常 [STIMULUS_NOT_EFFECTIVE]"
-                               : ("前置激励步骤执行失败: " + stim_fail_msg + " [STIMULUS_NOT_EFFECTIVE]")}
+                               ? (fail_prefix + "，归类为施测异常 [STIMULUS_NOT_EFFECTIVE]")
+                               : (fail_prefix + ": " + stim_fail_msg + " [STIMULUS_NOT_EFFECTIVE]")}
             }));
             continue;
         }
@@ -1618,6 +1705,40 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             out_row["detail"] = out_row["detail"].get<std::string>() + " | " + combined_detail;
         }
         outcomes.push_back(std::move(out_row));
+    }
+
+    // 3b. Synthesize STIMULUS_FAILED outcomes for any untagged steps in 测试执行 rejected by node local gatekeeper
+    {
+        std::unordered_set<std::string> claimed_step_ids;
+        for (const auto& g : item_groups) {
+            if (!g.item_id.empty()) claimed_step_ids.insert(g.item_id);
+            for (const auto& sid : g.all_step_ids) {
+                if (!sid.empty()) claimed_step_ids.insert(sid);
+            }
+        }
+        for (const auto& o : outcomes) {
+            if (o.is_object()) {
+                const std::string oid = o.value("item_id", "");
+                if (!oid.empty()) claimed_step_ids.insert(oid);
+            }
+        }
+        for (const auto& slog : exec_stage_steps) {
+            if (!slog.gatekeeper_rejected || slog.step_id.empty()) continue;
+            if (!claimed_step_ids.insert(slog.step_id).second) continue;
+            auto pit = preset_idx_by_key.find(slog.step_id);
+            if (pit != preset_idx_by_key.end()) {
+                preset_consumed[pit->second] = true;
+            }
+            outcomes.push_back(evaluateItemSample({
+                {"run_id", run_id},
+                {"item_id", slog.step_id},
+                {"item_name", slog.step_name.empty() ? slog.step_id : slog.step_name},
+                {"optional_flag", false},
+                {"exec_status", EXEC_STATUS_STIMULUS_FAILED},
+                {"stimulus_effective", false},
+                {"detail", "施测指令被节点本地门禁拦截: " + slog.message + " [STIMULUS_NOT_EFFECTIVE]"}
+            }));
+        }
     }
 
     // 4. Append any remaining unconsumed preset item outcomes (e.g. dynamic pruned pairs / shards)

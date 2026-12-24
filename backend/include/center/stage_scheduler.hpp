@@ -62,6 +62,7 @@ private:
         int exec_failed_assertions = 0;
         int exec_late_recovered_assertions = 0;
         bool exec_hard_step_failed = false;
+        bool exec_gatekeeper_rejected = false;
         bool exec_node_offline = false;
         bool timeline_conflict = false;
 
@@ -101,13 +102,25 @@ private:
         bool stopped = false;
     };
 
+    struct ActiveRebindRuleState {
+        std::string rule_id;
+        std::string stage;
+        nlohmann::json trigger_condition_tree = nlohmann::json::object();
+        std::string trigger_condition_text;
+        std::string target_param;
+        std::string source_query;
+        nlohmann::json readiness_checks = nlohmann::json::array();
+        bool triggered = false;
+    };
+
     void executeRunThread(std::string run_id, nlohmann::json spec, std::string dsl_source);
     bool runStageItems(const std::string& run_id,
                        const std::string& stage_name,
                        const nlohmann::json& items,
                        const nlohmann::json& sampling_rules,
                        const nlohmann::json& event_watchers,
-                       const nlohmann::json& stage_table_subs);
+                       const nlohmann::json& stage_table_subs,
+                       const nlohmann::json& stage_rebind_rules = nlohmann::json::array());
 
     bool executeItemsRecursive(const std::string& run_id,
                                const std::string& stage_name,
@@ -166,6 +179,29 @@ private:
 
     void updateStepState(const std::string& step_id, const std::string& status, const std::string& detail = "");
 
+    void startStageRebindMonitor(const std::string& run_id, const std::string& stage_name);
+    void stopStageRebindMonitor();
+    bool evaluatePendingRebindRulesLocked(const std::string& run_id, const std::string& stage_name);
+    void syncRebindBeforeItem(const std::string& run_id,
+                              const std::string& stage_name,
+                              const nlohmann::json& item);
+    nlohmann::json materializeItemWithRuntimeParams(const nlohmann::json& item,
+                                                    bool& was_adjusted) const;
+    nlohmann::json materializeTableSubscriptionsWithRuntimeParams(
+        const nlohmann::json& stage_table_subs) const;
+    nlohmann::json materializeSpecForVerdict(const nlohmann::json& spec) const;
+    void reconfigureStageSamplingForRebind(const std::string& run_id,
+                                           const std::string& stage_name,
+                                           const std::string& target_param,
+                                           const std::string& old_node,
+                                           const std::string& takeover_node);
+    nlohmann::json buildRemainingStageSubgraph(const std::string& stage_name,
+                                               int64_t stage_start_epoch_ms) const;
+    bool isItemPrunedByRebind(const nlohmann::json& item) const;
+    bool isCompanionOptionalSkipped(const nlohmann::json& item) const;
+    void recordGateSkippedOptionalItem(const nlohmann::json& item);
+    void recordPresetItemOutcome(const nlohmann::json& outcome, bool allow_overwrite_adjusted = true);
+
     TaskDispatcher& dispatcher_;
     StepController& step_ctrl_;
     AssertionEvaluator& assertion_eval_;
@@ -181,6 +217,8 @@ private:
     std::atomic<bool> cancel_flag_{false};
     std::atomic<bool> timeline_conflict_{false};
     std::atomic<int> current_snapshot_seq_{1};
+    std::atomic<int64_t> run_start_epoch_ms_{0};
+    std::atomic<int64_t> stage_start_epoch_ms_{0};
     std::thread worker_;
 
     mutable std::mutex run_ctx_mtx_;
@@ -210,6 +248,26 @@ private:
     std::vector<ActiveTableSubState> active_table_subs_;
     std::atomic<bool> table_sub_monitor_stop_{false};
     std::thread table_sub_monitor_thread_;
+
+    mutable std::mutex rebind_eval_mtx_;
+    mutable std::mutex rebind_state_mtx_;
+    nlohmann::json runtime_params_ = nlohmann::json::object();
+    std::set<std::string> adjusted_rebind_params_;
+    std::set<std::string> adjusted_executed_step_ids_;
+    std::set<std::string> pruned_rebind_pairs_;
+    std::set<std::string> pruned_rebind_steps_;
+    std::set<std::string> pruned_rebind_items_;
+    std::set<std::string> skipped_optional_items_;
+    std::set<std::string> started_or_completed_steps_;
+    nlohmann::json stage_items_spec_ = nlohmann::json::array();
+    nlohmann::json stage_table_subs_specs_ = nlohmann::json::array();
+    nlohmann::json stage_sampling_rules_ = nlohmann::json::array();
+    std::vector<ActiveRebindRuleState> active_rebind_rules_;
+
+    mutable std::mutex rebind_cv_mtx_;
+    std::condition_variable rebind_monitor_cv_;
+    std::atomic<bool> rebind_monitor_stop_{false};
+    std::thread rebind_monitor_thread_;
 };
 
 }  // namespace thesis

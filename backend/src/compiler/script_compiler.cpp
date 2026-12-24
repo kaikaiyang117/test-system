@@ -3,8 +3,10 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <set>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 #include "center/assertion_evaluator.hpp"
 #include "compiler/semantic_checker.hpp"
 #include "compiler/stn_planner.hpp"
@@ -108,9 +110,23 @@ std::string formatDslLiteral(const nlohmann::json& v) {
     return v.dump();
 }
 
+bool isSingleParamRefToken(const std::string& s) {
+    if (s.size() < 4 || s.rfind("${", 0) != 0 || s.back() != '}') return false;
+    for (std::size_t i = 2; i + 1 < s.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        if (!(std::isalnum(c) || c == '_')) return false;
+    }
+    return true;
+}
+
+std::string extractExactParamName(const std::string& s) {
+    if (!isSingleParamRefToken(s)) return "";
+    return s.substr(2, s.size() - 3);
+}
+
 bool isBareTokenSafe(const std::string& s) {
     if (s.empty()) return false;
-    if (s.size() >= 4 && s.rfind("${", 0) == 0 && s.back() == '}') return true;
+    if (isSingleParamRefToken(s)) return true;
     for (unsigned char c : s) {
         if (std::isspace(c) || c == ',' || c == '[' || c == ']' || c == '{' || c == '}' ||
             c == '(' || c == ')' || c == '"' || c == '\'' || c == ';' || c == ':') {
@@ -136,8 +152,149 @@ std::string formatPathToken(const std::string& s) {
         }
         if (!has_ws_or_quote) return s;
     }
-    if (s.size() >= 4 && s.rfind("${", 0) == 0 && s.back() == '}') return s;
+    if (isSingleParamRefToken(s)) return s;
     return "\"" + escapeDslString(s) + "\"";
+}
+
+void collectReferencedReboundParamsInStr(const std::string& s,
+                                         const std::unordered_set<std::string>& rebound_params,
+                                         std::set<std::string>& out) {
+    if (s.empty() || rebound_params.empty()) return;
+    for (const auto& p : rebound_params) {
+        if (p.empty()) continue;
+        const std::string needle = "${" + p + "}";
+        if (s.find(needle) != std::string::npos) {
+            out.insert(p);
+        }
+    }
+}
+
+void collectReferencedReboundParamsInJson(const nlohmann::json& j,
+                                          const std::unordered_set<std::string>& rebound_params,
+                                          std::set<std::string>& out) {
+    if (rebound_params.empty()) return;
+    if (j.is_string()) {
+        collectReferencedReboundParamsInStr(j.get<std::string>(), rebound_params, out);
+    } else if (j.is_array()) {
+        for (const auto& elem : j) {
+            collectReferencedReboundParamsInJson(elem, rebound_params, out);
+        }
+    } else if (j.is_object()) {
+        for (auto it = j.begin(); it != j.end(); ++it) {
+            collectReferencedReboundParamsInStr(it.key(), rebound_params, out);
+            collectReferencedReboundParamsInJson(it.value(), rebound_params, out);
+        }
+    }
+}
+
+std::vector<std::string> findReboundParamsInStr(const std::string& s,
+                                                const std::unordered_set<std::string>& rebound_params) {
+    std::set<std::string> found;
+    collectReferencedReboundParamsInStr(s, rebound_params, found);
+    return std::vector<std::string>(found.begin(), found.end());
+}
+
+std::vector<std::string> findReboundParamsInJson(const nlohmann::json& j,
+                                                 const std::unordered_set<std::string>& rebound_params) {
+    std::set<std::string> found;
+    collectReferencedReboundParamsInJson(j, rebound_params, found);
+    return std::vector<std::string>(found.begin(), found.end());
+}
+
+std::string formatDslJsonWithParamTypes(
+    const nlohmann::json& v,
+    const std::unordered_set<std::string>& non_string_params) {
+    if (non_string_params.empty()) return v.dump();
+    if (v.is_string()) {
+        std::string pname = extractExactParamName(v.get<std::string>());
+        if (!pname.empty() && non_string_params.count(pname) > 0) {
+            return v.get<std::string>();
+        }
+        return v.dump();
+    }
+    if (v.is_array()) {
+        std::ostringstream oss;
+        oss << "[";
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            if (i > 0) oss << ",";
+            oss << formatDslJsonWithParamTypes(v[i], non_string_params);
+        }
+        oss << "]";
+        return oss.str();
+    }
+    if (v.is_object()) {
+        std::ostringstream oss;
+        oss << "{";
+        bool first = true;
+        for (auto it = v.begin(); it != v.end(); ++it) {
+            if (!first) oss << ",";
+            first = false;
+            oss << nlohmann::json(it.key()).dump() << ":"
+                << formatDslJsonWithParamTypes(it.value(), non_string_params);
+        }
+        oss << "}";
+        return oss.str();
+    }
+    return v.dump();
+}
+
+std::string formatDslLiteralWithParamTypes(
+    const nlohmann::json& v,
+    const std::unordered_set<std::string>& non_string_params) {
+    if (v.is_string() && !non_string_params.empty()) {
+        std::string pname = extractExactParamName(v.get<std::string>());
+        if (!pname.empty() && non_string_params.count(pname) > 0) {
+            return v.get<std::string>();
+        }
+    }
+    if (v.is_array() && !non_string_params.empty()) {
+        std::ostringstream oss;
+        oss << "[";
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            if (i > 0) oss << ", ";
+            oss << formatDslLiteralWithParamTypes(v[i], non_string_params);
+        }
+        oss << "]";
+        return oss.str();
+    }
+    return formatDslLiteral(v);
+}
+
+std::string formatConditionTreeWithParamTypes(
+    const nlohmann::json& ctree,
+    const std::unordered_set<std::string>& non_string_params) {
+    if (non_string_params.empty()) return ScriptCompiler::formatConditionTree(ctree);
+    if (!ctree.is_object() || ctree.empty()) return "";
+    const std::string kind = ctree.value("kind", "compare");
+    if (kind == "logic") {
+        std::string op = ctree.value("logic_op", "&&");
+        const auto& left = ctree.value("left", nlohmann::json::object());
+        const auto& right = ctree.value("right", nlohmann::json::object());
+        std::string ls = formatConditionTreeWithParamTypes(left, non_string_params);
+        std::string rs = formatConditionTreeWithParamTypes(right, non_string_params);
+        if (op == "&&" && left.value("kind", "") == "logic" && left.value("logic_op", "") == "||") {
+            ls = "(" + ls + ")";
+        }
+        if (op == "&&" && right.value("kind", "") == "logic" && right.value("logic_op", "") == "||") {
+            rs = "(" + rs + ")";
+        }
+        return ls + " " + op + " " + rs;
+    }
+
+    const std::string path = ctree.value("path", "");
+    const std::string op = ctree.value("op", "==");
+    if (op == "abs_diff_le" && ctree.contains("expected") && ctree["expected"].is_object()) {
+        std::ostringstream oss;
+        oss << path << " 误差<= "
+            << ctree["expected"].value("ref_path", "") << ":"
+            << ctree["expected"].value("tolerance", 25.0);
+        return oss.str();
+    }
+    const std::string disp_op = (op == "=") ? "==" : op;
+    return path + " " + disp_op + " " +
+           (ctree.contains("expected")
+                ? formatDslLiteralWithParamTypes(ctree["expected"], non_string_params)
+                : "true");
 }
 
 #ifndef NO_ANTLR4
@@ -293,7 +450,9 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         return res;
     }
 
+    bool suppress_diags = false;
     auto addDiag = [&](int line, int col, const std::string& sev, const std::string& msg) {
+        if (suppress_diags) return;
         res.diagnostics.push_back({
             {"line", std::max(1, line)},
             {"column", std::max(1, col)},
@@ -474,6 +633,85 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         case_name = evalTextValue(ch->textValue(), ln, col);
     }
 
+    // 3. Pre-scan dynamic rebind declarations so items referencing rebound parameters
+    //    retain raw ${<param>} templates alongside snapshot_seq=1 expanded fields.
+    std::unordered_set<std::string> rebound_params;
+    for (auto* sb : script_ctx->stageBlock()) {
+        if (!sb) continue;
+        for (auto* el : sb->stageElement()) {
+            if (!el) continue;
+            if (auto* rb = el->rebindDecl()) {
+                if (rb->IDENT()) {
+                    std::string rp = rb->IDENT()->getText();
+                    if (!rp.empty()) rebound_params.insert(rp);
+                }
+            }
+        }
+    }
+
+    auto withMaskedReboundParams = [&](auto&& fn) {
+        struct ParamBackup {
+            bool existed = false;
+            nlohmann::json old_val;
+        };
+        std::unordered_map<std::string, ParamBackup> saved;
+        for (const auto& rp : rebound_params) {
+            if (rp.empty()) continue;
+            auto it = param_table.find(rp);
+            if (it != param_table.end()) {
+                saved[rp] = {true, it->second};
+            } else {
+                saved[rp] = {false, nullptr};
+            }
+            param_table[rp] = "${" + rp + "}";
+        }
+        const bool prev_suppress = suppress_diags;
+        suppress_diags = true;
+
+        auto restore = [&]() {
+            suppress_diags = prev_suppress;
+            for (const auto& [k, bk] : saved) {
+                if (bk.existed) {
+                    param_table[k] = bk.old_val;
+                } else {
+                    param_table.erase(k);
+                }
+            }
+        };
+
+        try {
+            fn();
+        } catch (...) {
+            restore();
+            throw;
+        }
+        restore();
+    };
+
+    auto finalizeBoundRebindParams = [&](nlohmann::json& item,
+                                         const std::initializer_list<const char*>& extra_keys = {}) {
+        if (!item.is_object() || rebound_params.empty()) return;
+        std::set<std::string> bound;
+        for (const char* k : {"_raw_node_ref", "_raw_path", "_raw_args", "_raw_expected",
+                              "_raw_drms_statement", "_raw_condition_tree",
+                              "_raw_gate_condition_tree", "_raw_stop_condition_tree",
+                              "_raw_nodes", "_raw_paths"}) {
+            if (item.contains(k)) {
+                collectReferencedReboundParamsInJson(item[k], rebound_params, bound);
+            }
+        }
+        for (const char* ek : extra_keys) {
+            if (item.contains(ek)) {
+                collectReferencedReboundParamsInJson(item[ek], rebound_params, bound);
+            }
+        }
+        if (!bound.empty()) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& p : bound) arr.push_back(p);
+            item["_bound_rebind_params"] = std::move(arr);
+        }
+    };
+
     auto evalDurationMs = [&](thesis_dsl::TestFlowDSLParser::DurationValContext* ctx) -> int64_t {
         if (!ctx) return 0;
         auto [ln, col] = ctxLoc(ctx);
@@ -645,7 +883,8 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
     };
 
     auto attachStepModifiers = [&](nlohmann::json& item,
-                                   const std::vector<thesis_dsl::TestFlowDSLParser::StepModifierContext*>& mods) {
+                                   const std::vector<thesis_dsl::TestFlowDSLParser::StepModifierContext*>& mods,
+                                   bool attach_rebind_raw = true) {
         for (auto* m : mods) {
             if (!m) continue;
             auto [mln, mcol] = ctxLoc(m);
@@ -661,6 +900,15 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 nlohmann::json gtree = buildConditionTree(m->conditionExpr());
                 item["gate_condition_tree"] = gtree;
                 item["gate_condition_text"] = formatConditionTree(gtree);
+                if (!rebound_params.empty() && attach_rebind_raw) {
+                    withMaskedReboundParams([&]() {
+                        nlohmann::json raw_gtree = buildConditionTree(m->conditionExpr());
+                        if (!findReboundParamsInJson(raw_gtree, rebound_params).empty()) {
+                            item["_raw_gate_condition_tree"] = raw_gtree;
+                            item["_raw_gate_condition_text"] = formatConditionTree(raw_gtree);
+                        }
+                    });
+                }
             }
         }
     };
@@ -691,6 +939,20 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"path", path},
                 {"args", args}
             };
+            if (!rebound_params.empty() && validate_drms) {
+                withMaskedReboundParams([&]() {
+                    std::string raw_path = evalPathExpr(c->pathExpr());
+                    if (!findReboundParamsInStr(raw_path, rebound_params).empty()) {
+                        out["_raw_path"] = raw_path;
+                    }
+                    if (c->jsonObject()) {
+                        nlohmann::json raw_args = evalJsonObject(c->jsonObject());
+                        if (!findReboundParamsInJson(raw_args, rebound_params).empty()) {
+                            out["_raw_args"] = std::move(raw_args);
+                        }
+                    }
+                });
+            }
         } else if (auto* f = act->faultAction()) {
             std::string path = evalPathExpr(f->pathExpr());
             nlohmann::json args = evalJsonObject(f->jsonObject());
@@ -709,6 +971,20 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"path", path},
                 {"args", args}
             };
+            if (!rebound_params.empty() && validate_drms) {
+                withMaskedReboundParams([&]() {
+                    std::string raw_path = evalPathExpr(f->pathExpr());
+                    if (!findReboundParamsInStr(raw_path, rebound_params).empty()) {
+                        out["_raw_path"] = raw_path;
+                    }
+                    if (f->jsonObject()) {
+                        nlohmann::json raw_args = evalJsonObject(f->jsonObject());
+                        if (!findReboundParamsInJson(raw_args, rebound_params).empty()) {
+                            out["_raw_args"] = std::move(raw_args);
+                        }
+                    }
+                });
+            }
         } else if (auto* w = act->waitAction()) {
             int64_t ms = evalDurationMs(w->durationVal());
             std::string custom = w->STRING() ? expandParamsInText(unquoteAndUnescape(w->STRING()->getText()), line, col) : "";
@@ -741,21 +1017,33 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"expected", exp_val},
                 {"timeout_ms", tmo}
             };
+            if (!rebound_params.empty() && validate_drms) {
+                withMaskedReboundParams([&]() {
+                    std::string raw_path = evalPathExpr(wu->pathExpr());
+                    if (!findReboundParamsInStr(raw_path, rebound_params).empty()) {
+                        out["_raw_path"] = raw_path;
+                    }
+                    nlohmann::json raw_exp = evalLiteralValue(wu->literalValue());
+                    if (!findReboundParamsInJson(raw_exp, rebound_params).empty()) {
+                        out["_raw_expected"] = std::move(raw_exp);
+                    }
+                });
+            }
         } else if (auto* d = act->drmsAction()) {
-            std::string stmt;
+            std::string raw_unexpanded_stmt;
             if (d->DRMS_RAW_STMT()) {
                 std::string raw = d->DRMS_RAW_STMT()->getText();
                 auto colon_pos = raw.find(':');
-                stmt = trimStr(colon_pos != std::string::npos ? raw.substr(colon_pos + 1) : raw);
-                if (stmt.size() >= 2 &&
-                    ((stmt.front() == '"' && stmt.back() == '"') ||
-                     (stmt.front() == '\'' && stmt.back() == '\''))) {
-                    stmt = unquoteAndUnescape(stmt);
+                raw_unexpanded_stmt = trimStr(colon_pos != std::string::npos ? raw.substr(colon_pos + 1) : raw);
+                if (raw_unexpanded_stmt.size() >= 2 &&
+                    ((raw_unexpanded_stmt.front() == '"' && raw_unexpanded_stmt.back() == '"') ||
+                     (raw_unexpanded_stmt.front() == '\'' && raw_unexpanded_stmt.back() == '\''))) {
+                    raw_unexpanded_stmt = unquoteAndUnescape(raw_unexpanded_stmt);
                 }
             } else if (d->STRING()) {
-                stmt = unquoteAndUnescape(d->STRING()->getText());
+                raw_unexpanded_stmt = unquoteAndUnescape(d->STRING()->getText());
             }
-            stmt = trimStr(expandParamsInText(stmt, line, col));
+            std::string stmt = trimStr(expandParamsInText(raw_unexpanded_stmt, line, col));
 
             if (validate_drms) {
                 std::string antlr_err;
@@ -781,6 +1069,14 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"args", {{"sql_cmd", stmt}}},
                 {"drms_statement", stmt}
             };
+            if (!rebound_params.empty() && validate_drms) {
+                withMaskedReboundParams([&]() {
+                    std::string raw_stmt = trimStr(expandParamsInText(raw_unexpanded_stmt, line, col));
+                    if (!findReboundParamsInStr(raw_stmt, rebound_params).empty()) {
+                        out["_raw_drms_statement"] = raw_stmt;
+                    }
+                });
+            }
         } else if (auto* a = act->assertAction()) {
             nlohmann::json ctree = buildConditionTree(a->conditionExpr());
             nlohmann::json first_leaf = extractFirstCompareLeaf(ctree);
@@ -824,6 +1120,20 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             if (ext_obs_ms > 0) {
                 out["extended_observe_ms"] = ext_obs_ms;
             }
+            if (!rebound_params.empty() && validate_drms) {
+                withMaskedReboundParams([&]() {
+                    nlohmann::json raw_ctree = buildConditionTree(a->conditionExpr());
+                    if (!findReboundParamsInJson(raw_ctree, rebound_params).empty()) {
+                        out["_raw_condition_tree"] = raw_ctree;
+                        out["_raw_condition_text"] = formatConditionTree(raw_ctree);
+                        nlohmann::json raw_first_leaf = extractFirstCompareLeaf(raw_ctree);
+                        std::string raw_leaf_path = raw_first_leaf.value("path", "");
+                        if (!findReboundParamsInStr(raw_leaf_path, rebound_params).empty()) {
+                            out["_raw_path"] = raw_leaf_path;
+                        }
+                    }
+                });
+            }
         }
         attachTimeWindow(out, tw_ctx);
         return out;
@@ -860,7 +1170,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             }
         }
 
-        return {
+        nlohmann::json if_obj = {
             {"_line", ln},
             {"_col", col},
             {"step_id", sid},
@@ -875,6 +1185,22 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             {"then_items", std::move(then_items)},
             {"else_items", std::move(else_items)}
         };
+        if (!rebound_params.empty()) {
+            withMaskedReboundParams([&]() {
+                nlohmann::json raw_ctree = buildConditionTree(if_ctx->conditionExpr());
+                if (!findReboundParamsInJson(raw_ctree, rebound_params).empty()) {
+                    if_obj["_raw_condition_tree"] = raw_ctree;
+                    if_obj["_raw_condition_text"] = formatConditionTree(raw_ctree);
+                    nlohmann::json raw_first_leaf = extractFirstCompareLeaf(raw_ctree);
+                    std::string raw_leaf_path = raw_first_leaf.value("path", "");
+                    if (!findReboundParamsInStr(raw_leaf_path, rebound_params).empty()) {
+                        if_obj["_raw_path"] = raw_leaf_path;
+                    }
+                }
+            });
+            finalizeBoundRebindParams(if_obj);
+        }
+        return if_obj;
     };
 
     auto compileTargetStepOrBatch = [&](int ln,
@@ -895,6 +1221,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         auto runScopedCompile = [&](const std::string& branch_sid,
                                     const std::string& member_node,
                                     const std::string& list_param_name,
+                                    const std::string& raw_node_ref,
                                     bool is_template) -> nlohmann::json {
             struct ScopedParamBackup {
                 bool existed = false;
@@ -929,7 +1256,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             }
 
             nlohmann::json step_obj = compileActionBody(ln, col, branch_sid, member_node, tw_ctx, act, !is_template);
-            attachStepModifiers(step_obj, mods);
+            attachStepModifiers(step_obj, mods, !is_template);
 
             for (const auto& [k, bk] : backups) {
                 if (bk.existed) {
@@ -938,12 +1265,20 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     param_table.erase(k);
                 }
             }
+
+            if (!is_template && !rebound_params.empty()) {
+                if (!raw_node_ref.empty() && !findReboundParamsInStr(raw_node_ref, rebound_params).empty()) {
+                    step_obj["_raw_node_ref"] = raw_node_ref;
+                }
+                finalizeBoundRebindParams(step_obj);
+            }
             return step_obj;
         };
 
         if (targets.size() == 1) {
             const auto& single = targets.front();
-            return runScopedCompile(sid, single.node_name, single.list_param_name, false);
+            const std::string raw_node_tok = !raw_tokens.empty() ? raw_tokens.front() : single.raw_ref;
+            return runScopedCompile(sid, single.node_name, single.list_param_name, raw_node_tok, false);
         }
 
         // Expand N >= 2 target nodes into a parallel batch item
@@ -965,7 +1300,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         }
 
         nlohmann::json tpl_step = runScopedCompile(sid, common_list_param.empty() ? "${SELF_NODE}" : ("${" + common_list_param + "}"),
-                                                   common_list_param, true);
+                                                   common_list_param, "", true);
         tpl_step.erase("_line");
         tpl_step.erase("_col");
 
@@ -973,7 +1308,8 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         for (std::size_t idx = 0; idx < targets.size(); ++idx) {
             const auto& m = targets[idx];
             const std::string b_sid = sid + "__" + std::to_string(idx + 1);
-            branches.push_back(runScopedCompile(b_sid, m.node_name, m.list_param_name, false));
+            const std::string branch_raw_ref = m.list_param_name.empty() ? m.raw_ref : "";
+            branches.push_back(runScopedCompile(b_sid, m.node_name, m.list_param_name, branch_raw_ref, false));
         }
 
         nlohmann::json par_item = {
@@ -988,6 +1324,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             {"branches", std::move(branches)}
         };
         attachStepModifiers(par_item, mods);
+        finalizeBoundRebindParams(par_item);
         return par_item;
     };
 
@@ -1051,6 +1388,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 par_obj["sync_tolerance_ms"] = evalDurationMs(par->durationVal().back());
             }
             attachStepModifiers(par_obj, par->stepModifier());
+            finalizeBoundRebindParams(par_obj);
             return par_obj;
         }
         if (auto* if_ctx = item_ctx->ifBlock()) {
@@ -1082,8 +1420,9 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         for (auto* el : sb->stageElement()) {
             if (auto* sd = el->sampleDecl()) {
                 auto [ln, col] = ctxLoc(sd);
+                std::vector<std::string> raw_sample_nodes;
                 std::vector<std::string> nodes;
-                for (const auto& m : resolveNodeRefList(sd->nodeList()->nodeRef())) {
+                for (const auto& m : resolveNodeRefList(sd->nodeList()->nodeRef(), &raw_sample_nodes)) {
                     nodes.push_back(m.node_name);
                 }
                 int64_t iv = evalDurationMs(sd->durationVal());
@@ -1091,14 +1430,40 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 for (auto* rp : sd->RESOURCE_PATH()) {
                     paths.push_back(expandParamsInText(rp->getText(), ln, col));
                 }
-                sampling_rules.push_back({
+                nlohmann::json sr_obj = {
                     {"_line", ln},
                     {"_col", col},
                     {"stage", stg},
                     {"nodes", nodes},
                     {"interval_ms", iv},
                     {"paths", std::move(paths)}
-                });
+                };
+                if (!rebound_params.empty()) {
+                    nlohmann::json masked_nodes = nlohmann::json::array();
+                    nlohmann::json masked_paths = nlohmann::json::array();
+                    withMaskedReboundParams([&]() {
+                        for (const auto& m : resolveNodeRefList(sd->nodeList()->nodeRef())) {
+                            masked_nodes.push_back(m.node_name);
+                        }
+                        for (auto* rp : sd->RESOURCE_PATH()) {
+                            masked_paths.push_back(expandParamsInText(rp->getText(), ln, col));
+                        }
+                    });
+                    std::set<std::string> sr_bound;
+                    for (const auto& rn : raw_sample_nodes) {
+                        collectReferencedReboundParamsInStr(rn, rebound_params, sr_bound);
+                    }
+                    collectReferencedReboundParamsInJson(masked_nodes, rebound_params, sr_bound);
+                    collectReferencedReboundParamsInJson(masked_paths, rebound_params, sr_bound);
+                    if (!sr_bound.empty()) {
+                        nlohmann::json b_arr = nlohmann::json::array();
+                        for (const auto& p : sr_bound) b_arr.push_back(p);
+                        sr_obj["_bound_rebind_params"] = std::move(b_arr);
+                        sr_obj["_raw_nodes"] = std::move(masked_nodes);
+                        sr_obj["_raw_paths"] = std::move(masked_paths);
+                    }
+                }
+                sampling_rules.push_back(std::move(sr_obj));
             } else if (auto* sub = el->tableSubscribeDecl()) {
                 auto [ln, col] = ctxLoc(sub);
                 std::string sub_id = sub->stepId()->getText();
@@ -1153,6 +1518,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 nlohmann::json stop_ctree = nlohmann::json::object();
                 std::string stop_ctext;
                 thesis_dsl::TestFlowDSLParser::TimeWindowClauseContext* sub_tw = nullptr;
+                thesis_dsl::TestFlowDSLParser::ConditionExprContext* stop_cond_ctx = nullptr;
 
                 for (auto* cl : sub->tableSubscribeClause()) {
                     if (cl->timeWindowClause()) {
@@ -1167,7 +1533,8 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     } else if (cl->BUDGET_KW()) {
                         setup_budget_ms = evalDurationMs(cl->durationVal());
                     } else if (cl->UNTIL_COND_KW() && cl->conditionExpr()) {
-                        stop_ctree = buildConditionTree(cl->conditionExpr());
+                        stop_cond_ctx = cl->conditionExpr();
+                        stop_ctree = buildConditionTree(stop_cond_ctx);
                         stop_ctext = formatConditionTree(stop_ctree);
                     }
                 }
@@ -1193,6 +1560,18 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     {"stop_condition_text", stop_ctext}
                 };
                 attachTimeWindow(sub_obj, sub_tw);
+                if (!rebound_params.empty()) {
+                    if (stop_cond_ctx) {
+                        withMaskedReboundParams([&]() {
+                            nlohmann::json raw_stop_ctree = buildConditionTree(stop_cond_ctx);
+                            if (!findReboundParamsInJson(raw_stop_ctree, rebound_params).empty()) {
+                                sub_obj["_raw_stop_condition_tree"] = raw_stop_ctree;
+                                sub_obj["_raw_stop_condition_text"] = formatConditionTree(raw_stop_ctree);
+                            }
+                        });
+                    }
+                    finalizeBoundRebindParams(sub_obj, {"raw_nodes", "raw_table_path"});
+                }
                 table_subscriptions[stg].push_back(std::move(sub_obj));
             } else if (auto* rb = el->rebindDecl()) {
                 auto [ln, col] = ctxLoc(rb);
@@ -1247,6 +1626,15 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 std::string cond_text = formatConditionTree(ctree);
                 int64_t delay_ms = ew->durationVal() ? evalDurationMs(ew->durationVal()) : 0;
 
+                nlohmann::json raw_ew_ctree = nlohmann::json::object();
+                nlohmann::json raw_ew_first_leaf = nlohmann::json::object();
+                if (!rebound_params.empty()) {
+                    withMaskedReboundParams([&]() {
+                        raw_ew_ctree = buildConditionTree(ew->conditionExpr());
+                        raw_ew_first_leaf = extractFirstCompareLeaf(raw_ew_ctree);
+                    });
+                }
+
                 nlohmann::json actions = nlohmann::json::array();
                 if (ew->actionBody()) {
                     if (ew->bracketTarget()) {
@@ -1255,8 +1643,13 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                         actions.push_back(std::move(act_item));
                     } else {
                         std::string nn;
+                        std::string raw_nn;
                         if (ew->actionBody()->drmsAction() || ew->actionBody()->waitAction()) {
                             nn = AssertionEvaluator::extractOwnerNodeFromPath(first_leaf.value("path", ""));
+                            if (!rebound_params.empty()) {
+                                raw_nn = AssertionEvaluator::extractOwnerNodeFromPath(
+                                    raw_ew_first_leaf.value("path", ""));
+                            }
                         }
                         nlohmann::json act_item = compileActionBody(ln, col, wid + "_ACT", nn, nullptr, ew->actionBody());
                         if (nn.empty()) {
@@ -1264,6 +1657,17 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                             if (!inferred.empty()) {
                                 act_item["node_name"] = inferred;
                             }
+                            if (!rebound_params.empty() && act_item.contains("_raw_path") &&
+                                act_item["_raw_path"].is_string()) {
+                                raw_nn = AssertionEvaluator::extractOwnerNodeFromPath(
+                                    act_item["_raw_path"].get<std::string>());
+                            }
+                        }
+                        if (!rebound_params.empty()) {
+                            if (!raw_nn.empty() && !findReboundParamsInStr(raw_nn, rebound_params).empty()) {
+                                act_item["_raw_node_ref"] = raw_nn;
+                            }
+                            finalizeBoundRebindParams(act_item);
                         }
                         actions.push_back(std::move(act_item));
                     }
@@ -1272,7 +1676,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                         actions.push_back(compileStageItem(si));
                     }
                 }
-                event_watchers.push_back({
+                nlohmann::json ew_obj = {
                     {"_line", ln},
                     {"_col", col},
                     {"watcher_id", wid},
@@ -1285,7 +1689,17 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     {"delay_ms", delay_ms},
                     {"max_triggers", 1},
                     {"actions", std::move(actions)}
-                });
+                };
+                if (!rebound_params.empty() && !findReboundParamsInJson(raw_ew_ctree, rebound_params).empty()) {
+                    ew_obj["_raw_condition_tree"] = raw_ew_ctree;
+                    ew_obj["_raw_condition_text"] = formatConditionTree(raw_ew_ctree);
+                    std::string raw_leaf_path = raw_ew_first_leaf.value("path", "");
+                    if (!findReboundParamsInStr(raw_leaf_path, rebound_params).empty()) {
+                        ew_obj["_raw_path"] = raw_leaf_path;
+                    }
+                    finalizeBoundRebindParams(ew_obj);
+                }
+                event_watchers.push_back(std::move(ew_obj));
             } else if (auto* si = el->stageItem()) {
                 stages[stg].push_back(compileStageItem(si));
             }
@@ -1384,6 +1798,8 @@ nlohmann::json ScriptCompiler::buildFlowGraphFromSpec(const nlohmann::json& spec
                 nlohmann::json par_meta = nlohmann::json::object();
                 for (const char* mk : {"sync_tolerance_ms", "test_item", "optional", "side_effect",
                                        "pair_id", "gate_condition_tree", "gate_condition_text",
+                                       "_raw_gate_condition_tree", "_raw_gate_condition_text",
+                                       "_bound_rebind_params",
                                        "expanded_from_list", "raw_target", "list_template"}) {
                     if (item.contains(mk)) {
                         par_meta[mk] = item[mk];
@@ -1593,16 +2009,96 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
     dsl << "# 自动由可视化流程图生成的正式测试流程脚本 (.tdsl)\n";
     dsl << "用例 \"" << escapeDslString(case_name) << "\"\n";
 
+    std::unordered_set<std::string> non_string_params;
+    std::unordered_map<std::string, nlohmann::json> fg_param_map;
     if (flow_graph.contains("parameters") && flow_graph["parameters"].is_array() &&
         !flow_graph["parameters"].empty()) {
         for (const auto& p : flow_graph["parameters"]) {
             std::string pname = p.value("name", "");
             if (!pname.empty() && p.contains("value")) {
                 dsl << "参数 " << pname << " = " << formatDslLiteral(p["value"]) << "\n";
+                fg_param_map[pname] = p["value"];
+                if (!p["value"].is_string()) {
+                    non_string_params.insert(pname);
+                }
             }
         }
     }
     dsl << "\n";
+
+    auto expandStrWithFgParams = [&](const std::string& raw) -> std::string {
+        if (fg_param_map.empty()) return raw;
+        std::string out;
+        out.reserve(raw.size());
+        std::size_t i = 0;
+        while (i < raw.size()) {
+            if (raw[i] == '$' && i + 1 < raw.size() && raw[i + 1] == '{') {
+                auto close = raw.find('}', i + 2);
+                if (close != std::string::npos) {
+                    std::string pname = raw.substr(i + 2, close - (i + 2));
+                    auto it = fg_param_map.find(pname);
+                    if (it != fg_param_map.end()) {
+                        out += jsonScalarToPlainStr(it->second);
+                    } else {
+                        out += raw.substr(i, close - i + 1);
+                    }
+                    i = close + 1;
+                    continue;
+                }
+            }
+            out += raw[i++];
+        }
+        return out;
+    };
+
+    std::function<nlohmann::json(const nlohmann::json&)> expandJsonWithFgParams;
+    expandJsonWithFgParams = [&](const nlohmann::json& v) -> nlohmann::json {
+        if (fg_param_map.empty()) return v;
+        if (v.is_string()) {
+            std::string s = v.get<std::string>();
+            std::string exact = extractExactParamName(s);
+            if (!exact.empty()) {
+                auto it = fg_param_map.find(exact);
+                if (it != fg_param_map.end()) return it->second;
+            }
+            return expandStrWithFgParams(s);
+        }
+        if (v.is_array()) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& el : v) arr.push_back(expandJsonWithFgParams(el));
+            return arr;
+        }
+        if (v.is_object()) {
+            nlohmann::json obj = nlohmann::json::object();
+            for (auto it = v.begin(); it != v.end(); ++it) {
+                obj[expandStrWithFgParams(it.key())] = expandJsonWithFgParams(it.value());
+            }
+            return obj;
+        }
+        return v;
+    };
+
+    auto shouldUseRawStr = [&](const nlohmann::json& s,
+                               const char* raw_key,
+                               const char* expanded_key) -> bool {
+        if (!s.contains(raw_key) || !s[raw_key].is_string() ||
+            s[raw_key].get<std::string>().empty()) {
+            return false;
+        }
+        if (fg_param_map.empty() || !s.contains(expanded_key) || !s[expanded_key].is_string()) {
+            return true;
+        }
+        return expandStrWithFgParams(s[raw_key].get<std::string>()) ==
+               s[expanded_key].get<std::string>();
+    };
+
+    auto shouldUseRawJson = [&](const nlohmann::json& s,
+                                const char* raw_key,
+                                const char* expanded_key) -> bool {
+        if (!s.contains(raw_key)) return false;
+        if (fg_param_map.empty() || !s.contains(expanded_key)) return true;
+        return expandJsonWithFgParams(s[raw_key]) == s[expanded_key];
+    };
 
     auto formatTimeWindow = [](const nlohmann::json& s) -> std::string {
         if (!s.contains("time_window") || !s["time_window"].is_object()) return "";
@@ -1616,7 +2112,7 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         return oss.str();
     };
 
-    auto formatStepActionOnly = [](const nlohmann::json& s) -> std::string {
+    auto formatStepActionOnly = [&](const nlohmann::json& s) -> std::string {
         std::ostringstream ln;
         const std::string itype = s.value("type", "step");
 
@@ -1625,20 +2121,32 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                                           s["_prefer_condition_text"].is_boolean() &&
                                           s["_prefer_condition_text"].get<bool>();
             std::string cond_str;
-            if (s.contains("condition_tree") && s["condition_tree"].is_object() &&
-                !s["condition_tree"].empty() && !prefer_cond_text) {
+            if (!prefer_cond_text && s.contains("_raw_condition_tree") &&
+                s["_raw_condition_tree"].is_object() && !s["_raw_condition_tree"].empty()) {
+                cond_str = formatConditionTreeWithParamTypes(s["_raw_condition_tree"], non_string_params);
+            } else if (!prefer_cond_text && s.contains("_raw_condition_text") &&
+                       s["_raw_condition_text"].is_string() &&
+                       !s["_raw_condition_text"].get<std::string>().empty()) {
+                cond_str = s["_raw_condition_text"].get<std::string>();
+            } else if (s.contains("condition_tree") && s["condition_tree"].is_object() &&
+                       !s["condition_tree"].empty() && !prefer_cond_text) {
                 cond_str = formatConditionTree(s["condition_tree"]);
             } else if (s.contains("condition_text") && s["condition_text"].is_string() &&
                        !s["condition_text"].get<std::string>().empty()) {
                 cond_str = s["condition_text"].get<std::string>();
             } else {
+                const std::string eff_path =
+                    (s.contains("_raw_path") && s["_raw_path"].is_string() &&
+                     !s["_raw_path"].get<std::string>().empty())
+                        ? s["_raw_path"].get<std::string>()
+                        : s.value("path", "");
                 std::string op = s.value("op", "==");
                 if (op == "abs_diff_le" && s.contains("expected") && s["expected"].is_object()) {
-                    cond_str = s.value("path", "") + " 误差<= " +
+                    cond_str = eff_path + " 误差<= " +
                                s["expected"].value("ref_path", "") + ":" +
                                std::to_string(s["expected"].value("tolerance", 25.0));
                 } else {
-                    cond_str = s.value("path", "") + " " + op + " " +
+                    cond_str = eff_path + " " + op + " " +
                                (s.contains("expected") ? formatDslLiteral(s["expected"]) : "true");
                 }
             }
@@ -1652,8 +2160,12 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
             return ln.str();
         }
 
-        if (s.contains("drms_statement") && !s.value("drms_statement", "").empty()) {
-            ln << "DRMS语句 \"" << escapeDslString(s.value("drms_statement", "")) << "\"";
+        const std::string eff_drms_stmt =
+            shouldUseRawStr(s, "_raw_drms_statement", "drms_statement")
+                ? s["_raw_drms_statement"].get<std::string>()
+                : s.value("drms_statement", "");
+        if (!eff_drms_stmt.empty()) {
+            ln << "DRMS语句 \"" << escapeDslString(eff_drms_stmt) << "\"";
             return ln.str();
         }
 
@@ -1663,20 +2175,33 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
             return ln.str();
         }
         if (action == "wait_until") {
-            ln << "等待直到 " << s.value("path", "") << " "
+            const std::string p_tok = shouldUseRawStr(s, "_raw_path", "path")
+                ? formatPathToken(s["_raw_path"].get<std::string>())
+                : s.value("path", "");
+            const std::string exp_tok = shouldUseRawJson(s, "_raw_expected", "expected")
+                ? formatDslLiteralWithParamTypes(s["_raw_expected"], non_string_params)
+                : (s.contains("expected") ? formatDslLiteral(s["expected"]) : "1");
+            ln << "等待直到 " << p_tok << " "
                << s.value("op", "==") << " "
-               << (s.contains("expected") ? formatDslLiteral(s["expected"]) : "1")
+               << exp_tok
                << " 超时 " << s.value("timeout_ms", 10000) << "ms";
             return ln.str();
         }
 
         const std::string kw = (s.value("category", "") == "fault") ? "注入故障" : "调用";
-        ln << kw << " " << s.value("path", "") << " "
-           << s.value("args", nlohmann::json::object()).dump();
+        const std::string p_tok = shouldUseRawStr(s, "_raw_path", "path")
+            ? formatPathToken(s["_raw_path"].get<std::string>())
+            : s.value("path", "");
+        const std::string args_tok =
+            (s.contains("_raw_args") && s["_raw_args"].is_object() &&
+             shouldUseRawJson(s, "_raw_args", "args"))
+                ? formatDslJsonWithParamTypes(s["_raw_args"], non_string_params)
+                : s.value("args", nlohmann::json::object()).dump();
+        ln << kw << " " << p_tok << " " << args_tok;
         return ln.str();
     };
 
-    auto formatStepModifiers = [](const nlohmann::json& s) -> std::string {
+    auto formatStepModifiers = [&](const nlohmann::json& s) -> std::string {
         if (!s.is_object()) return "";
         std::ostringstream oss;
         if (s.contains("test_item") && s["test_item"].is_string() && !s["test_item"].get<std::string>().empty()) {
@@ -1691,8 +2216,14 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         if (s.contains("pair_id") && s["pair_id"].is_string() && !s["pair_id"].get<std::string>().empty()) {
             oss << " 配对 \"" << escapeDslString(s["pair_id"].get<std::string>()) << "\"";
         }
-        if (s.contains("gate_condition_tree") && s["gate_condition_tree"].is_object() &&
-            !s["gate_condition_tree"].empty()) {
+        if (s.contains("_raw_gate_condition_tree") && s["_raw_gate_condition_tree"].is_object() &&
+            !s["_raw_gate_condition_tree"].empty()) {
+            oss << " 门控 (" << formatConditionTreeWithParamTypes(s["_raw_gate_condition_tree"], non_string_params) << ")";
+        } else if (s.contains("_raw_gate_condition_text") && s["_raw_gate_condition_text"].is_string() &&
+                   !s["_raw_gate_condition_text"].get<std::string>().empty()) {
+            oss << " 门控 (" << s["_raw_gate_condition_text"].get<std::string>() << ")";
+        } else if (s.contains("gate_condition_tree") && s["gate_condition_tree"].is_object() &&
+                   !s["gate_condition_tree"].empty()) {
             oss << " 门控 (" << formatConditionTree(s["gate_condition_tree"]) << ")";
         } else if (s.contains("gate_condition_text") && s["gate_condition_text"].is_string() &&
                    !s["gate_condition_text"].get<std::string>().empty()) {
@@ -1705,18 +2236,24 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         std::string pad(static_cast<std::size_t>(indent_spaces), ' ');
         std::string sid = (s.contains("step_id") && s["step_id"].is_string()) ? s["step_id"].get<std::string>() : "";
         if (sid.empty()) sid = "S1";
-        std::string node = (s.contains("node_name") && s["node_name"].is_string()) ? s["node_name"].get<std::string>() : "";
-        if (node.empty() && s.contains("path") && s["path"].is_string()) {
-            node = AssertionEvaluator::extractOwnerNodeFromPath(s["path"].get<std::string>());
-        }
-        if (node.empty()) {
-            if (global_tree) {
-                auto configured = global_tree->listConfiguredNodeNames();
-                if (!configured.empty()) node = configured.front();
+        std::string node_tok;
+        if (shouldUseRawStr(s, "_raw_node_ref", "node_name")) {
+            node_tok = formatNodeOrIdentToken(s["_raw_node_ref"].get<std::string>());
+        } else {
+            std::string node = (s.contains("node_name") && s["node_name"].is_string()) ? s["node_name"].get<std::string>() : "";
+            if (node.empty() && s.contains("path") && s["path"].is_string()) {
+                node = AssertionEvaluator::extractOwnerNodeFromPath(s["path"].get<std::string>());
             }
-            if (node.empty()) node = "node_1";
+            if (node.empty()) {
+                if (global_tree) {
+                    auto configured = global_tree->listConfiguredNodeNames();
+                    if (!configured.empty()) node = configured.front();
+                }
+                if (node.empty()) node = "node_1";
+            }
+            node_tok = node;
         }
-        return pad + "步骤 " + sid + " [" + node + "] " + formatTimeWindow(s) +
+        return pad + "步骤 " + sid + " [" + node_tok + "] " + formatTimeWindow(s) +
                formatStepActionOnly(s) + formatStepModifiers(s);
     };
 
@@ -1737,15 +2274,22 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
 
         for (const auto& sr : sampling_rules) {
             if (sr.value("stage", "环境准备") != stg) continue;
-            if (!sr.contains("paths") || sr["paths"].empty()) continue;
+            const auto& spaths = (sr.contains("_raw_paths") && sr["_raw_paths"].is_array() &&
+                                  !sr["_raw_paths"].empty())
+                ? sr["_raw_paths"]
+                : (sr.contains("paths") ? sr["paths"] : nlohmann::json::array());
+            if (spaths.empty()) continue;
             dsl << "  采样 [";
-            const auto& snodes = sr["nodes"];
+            const auto& snodes = (sr.contains("_raw_nodes") && sr["_raw_nodes"].is_array() &&
+                                  !sr["_raw_nodes"].empty())
+                ? sr["_raw_nodes"]
+                : (sr.contains("nodes") ? sr["nodes"] : nlohmann::json::array());
             for (std::size_t i = 0; i < snodes.size(); ++i) {
                 if (i > 0) dsl << ", ";
-                dsl << snodes[i].get<std::string>();
+                dsl << formatNodeOrIdentToken(snodes[i].get<std::string>());
             }
             dsl << "] 周期 " << sr.value("interval_ms", 500) << "ms {\n";
-            for (const auto& p : sr["paths"]) {
+            for (const auto& p : spaths) {
                 dsl << "    " << p.get<std::string>() << "\n";
             }
             dsl << "  }\n";
@@ -1786,8 +2330,14 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                 if (sub.value("setup_budget_ms", int64_t{200}) != 200) {
                     dsl << " 上限 " << sub.value("setup_budget_ms", int64_t{200}) << "ms";
                 }
-                if (sub.contains("stop_condition_tree") && sub["stop_condition_tree"].is_object() &&
-                    !sub["stop_condition_tree"].empty()) {
+                if (sub.contains("_raw_stop_condition_tree") && sub["_raw_stop_condition_tree"].is_object() &&
+                    !sub["_raw_stop_condition_tree"].empty()) {
+                    dsl << " 收束直到 " << formatConditionTreeWithParamTypes(sub["_raw_stop_condition_tree"], non_string_params);
+                } else if (sub.contains("_raw_stop_condition_text") && sub["_raw_stop_condition_text"].is_string() &&
+                           !sub["_raw_stop_condition_text"].get<std::string>().empty()) {
+                    dsl << " 收束直到 " << sub["_raw_stop_condition_text"].get<std::string>();
+                } else if (sub.contains("stop_condition_tree") && sub["stop_condition_tree"].is_object() &&
+                           !sub["stop_condition_tree"].empty()) {
                     dsl << " 收束直到 " << formatConditionTree(sub["stop_condition_tree"]);
                 } else if (sub.contains("stop_condition_text") && sub["stop_condition_text"].is_string() &&
                            !sub["stop_condition_text"].get<std::string>().empty()) {
@@ -1843,8 +2393,15 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                                           ew["_prefer_condition_text"].is_boolean() &&
                                           ew["_prefer_condition_text"].get<bool>();
             std::string cstr;
-            if (ew.contains("condition_tree") && ew["condition_tree"].is_object() &&
-                !ew["condition_tree"].empty() && !prefer_cond_text) {
+            if (!prefer_cond_text && ew.contains("_raw_condition_tree") &&
+                ew["_raw_condition_tree"].is_object() && !ew["_raw_condition_tree"].empty()) {
+                cstr = formatConditionTreeWithParamTypes(ew["_raw_condition_tree"], non_string_params);
+            } else if (!prefer_cond_text && ew.contains("_raw_condition_text") &&
+                       ew["_raw_condition_text"].is_string() &&
+                       !ew["_raw_condition_text"].get<std::string>().empty()) {
+                cstr = ew["_raw_condition_text"].get<std::string>();
+            } else if (ew.contains("condition_tree") && ew["condition_tree"].is_object() &&
+                       !ew["condition_tree"].empty() && !prefer_cond_text) {
                 cstr = formatConditionTree(ew["condition_tree"]);
             } else if (ew.contains("condition_text") && ew["condition_text"].is_string()) {
                 cstr = ew["condition_text"].get<std::string>();
@@ -1964,7 +2521,14 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                     for (const auto& pgn : par_group_nodes) {
                         nlohmann::json bspec = pgn.value("spec", nlohmann::json::object());
                         if (!bspec.contains("step_id")) bspec["step_id"] = pgn.value("id", "P_1");
-                        if (!bspec.contains("node_name")) bspec["node_name"] = pgn.value("node_name", "");
+                        if (pgn.contains("node_name") && pgn["node_name"].is_string()) {
+                            if (!bspec.contains("node_name")) {
+                                bspec["node_name"] = pgn["node_name"];
+                            } else if (bspec["node_name"].is_string() && pgn["node_name"] != bspec["node_name"]) {
+                                bspec["node_name"] = pgn["node_name"];
+                                bspec.erase("_raw_node_ref");
+                            }
+                        }
                         dsl << formatStepLine(bspec, indent + 2) << "\n";
                     }
                     dsl << pad << "}\n";
@@ -1979,14 +2543,26 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                                                   cspec["_prefer_condition_text"].is_boolean() &&
                                                   cspec["_prefer_condition_text"].get<bool>();
                     std::string cexpr;
-                    if (cspec.contains("condition_tree") && cspec["condition_tree"].is_object() &&
-                        !cspec["condition_tree"].empty() && !prefer_cond_text) {
+                    if (!prefer_cond_text && cspec.contains("_raw_condition_tree") &&
+                        cspec["_raw_condition_tree"].is_object() && !cspec["_raw_condition_tree"].empty()) {
+                        cexpr = formatConditionTreeWithParamTypes(cspec["_raw_condition_tree"], non_string_params);
+                    } else if (!prefer_cond_text && cspec.contains("_raw_condition_text") &&
+                               cspec["_raw_condition_text"].is_string() &&
+                               !cspec["_raw_condition_text"].get<std::string>().empty()) {
+                        cexpr = cspec["_raw_condition_text"].get<std::string>();
+                    } else if (cspec.contains("condition_tree") && cspec["condition_tree"].is_object() &&
+                               !cspec["condition_tree"].empty() && !prefer_cond_text) {
                         cexpr = formatConditionTree(cspec["condition_tree"]);
                     } else if (cspec.contains("condition_text") && cspec["condition_text"].is_string() &&
                                !cspec["condition_text"].get<std::string>().empty()) {
                         cexpr = cspec["condition_text"].get<std::string>();
                     } else {
-                        cexpr = cspec.value("path", "") + " " + cspec.value("op", "==") + " " +
+                        const std::string eff_path =
+                            (cspec.contains("_raw_path") && cspec["_raw_path"].is_string() &&
+                             !cspec["_raw_path"].get<std::string>().empty())
+                                ? cspec["_raw_path"].get<std::string>()
+                                : cspec.value("path", "");
+                        cexpr = eff_path + " " + cspec.value("op", "==") + " " +
                                 (cspec.contains("expected") ? formatDslLiteral(cspec["expected"]) : "1");
                     }
 
@@ -2007,7 +2583,14 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
 
                 nlohmann::json sspec = fn.value("spec", nlohmann::json::object());
                 if (!sspec.contains("step_id")) sspec["step_id"] = fn.value("id", "S1");
-                if (!sspec.contains("node_name")) sspec["node_name"] = fn.value("node_name", "");
+                if (fn.contains("node_name") && fn["node_name"].is_string()) {
+                    if (!sspec.contains("node_name")) {
+                        sspec["node_name"] = fn["node_name"];
+                    } else if (sspec["node_name"].is_string() && fn["node_name"] != sspec["node_name"]) {
+                        sspec["node_name"] = fn["node_name"];
+                        sspec.erase("_raw_node_ref");
+                    }
+                }
                 dsl << formatStepLine(sspec, indent) << "\n";
                 ++i;
             }
