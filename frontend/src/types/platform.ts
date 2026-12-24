@@ -173,11 +173,64 @@ export type VerdictCode =
   | 'PASS_ON_TIME'
   | 'FAIL_TIMEOUT_LATE'
   | 'FAIL_FUNCTIONAL'
+  | 'INCONCLUSIVE_TIMING'
+  | 'STIMULUS_NOT_EFFECTIVE'
+  | 'INSUFFICIENT_OBSERVATION'
+  | 'ITEM_NOT_EXECUTED'
   | string
+
+export type TestItemExecStatus =
+  | 'EXECUTED_AS_PLANNED'
+  | 'EXECUTED_AFTER_ADJUST'
+  | 'CANCELLED_WINDOW_INSUFFICIENT'
+  | 'CANCELLED_PRECOND_UNMET'
+  | 'EXECUTION_UNKNOWN'
+  | 'STIMULUS_FAILED'
+  | string
+
+export interface TestItemOutcomeRecord {
+  item_id: string
+  item_name: string
+  optional_flag?: boolean
+  exec_status: TestItemExecStatus
+  stimulus_valid: boolean
+  functional_pass: boolean
+  timing_outcome: string
+  t_in_src_ms: number
+  t_out_src_ms: number
+  dt_observed_ms: number
+  dt_min_ms: number
+  dt_max_ms: number
+  biz_deadline_ms: number
+  late_recovered: boolean
+  detail: string
+}
+
+export interface PlanRevisionEventRecord {
+  run_id?: string
+  plan_revision: number
+  snapshot_seq: number
+  target_param?: string
+  old_node?: string
+  takeover_node?: string
+  cancelled_shards?: string[]
+  pruned_items?: string[]
+  postponed_steps?: string[]
+  postponed_delta_ms?: number
+  reason?: string
+  timestamp_ms?: number
+}
 
 export interface ActiveRunState {
   run_id?: string
   case_name?: string
+  dispatch_mode?: string
+  plan_revision?: number
+  snapshot_seq?: number
+  final_snapshot_seq?: number
+  max_clock_skew_ms?: number
+  clock_drift_exceeded?: boolean
+  sim_step_sync_ok?: boolean
   running?: boolean
   current_stage?: string
   current_step_id?: string
@@ -212,6 +265,12 @@ export interface TestRunSummary {
   passed_steps: number
   total_assertions: number
   passed_assertions: number
+  dispatch_mode?: string
+  max_clock_skew_ms?: number
+  clock_drift_exceeded?: boolean
+  sim_step_sync_ok?: boolean
+  final_snapshot_seq?: number
+  plan_revision?: number
 }
 
 export interface ComputedMetricRecord {
@@ -243,6 +302,8 @@ export interface AssertionResultRecord {
   mode: string
   expression: string
   passed: boolean
+  late_recovered?: boolean
+  outcome?: string
   actual_value: string
   expected_value: string
   elapsed_ms: number
@@ -265,6 +326,16 @@ export interface MetricSamplePoint {
   numeric_value: number | null
 }
 
+export interface TestRunDetailResponse {
+  run?: TestRunSummary | null
+  computed_metrics?: ComputedMetricRecord[]
+  step_logs?: StepLogRecord[]
+  assertion_results?: AssertionResultRecord[]
+  metric_series?: MetricSeriesMeta[]
+  test_item_outcomes?: TestItemOutcomeRecord[]
+  table_window_summary?: Record<string, any>[]
+}
+
 export interface ResourcePathSuggestion {
   path: string
   resourceType: ResourceNodeType | 'TableQuery'
@@ -285,4 +356,5 @@ export interface SwimlaneTimelineProps {
   activeRun?: ActiveRunState | null
   runSummary?: TestRunSummary | null
   durationMs?: number
+  planRevisions?: PlanRevisionEventRecord[]
 }

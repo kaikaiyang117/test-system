@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include "center/layered_verdict_engine.hpp"
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
 #include "compiler/script_compiler.hpp"
@@ -413,6 +414,23 @@ void HttpApiServer::registerRoutes() {
         if (body.contains("predispatch_lead_ms") && body["predispatch_lead_ms"].is_number()) {
             compiled.spec["predispatch_lead_ms"] = body["predispatch_lead_ms"].get<int64_t>();
         }
+        if (body.contains("verdict_mode") && body["verdict_mode"].is_string()) {
+            compiled.spec["verdict_mode"] = body["verdict_mode"].get<std::string>();
+        }
+        if (body.contains("enforce_temporal_verdict") && body["enforce_temporal_verdict"].is_boolean()) {
+            compiled.spec["enforce_temporal_verdict"] = body["enforce_temporal_verdict"].get<bool>();
+        }
+        if (body.contains("clock_skew_tolerance_ms") && body["clock_skew_tolerance_ms"].is_number()) {
+            compiled.spec["clock_skew_tolerance_ms"] = body["clock_skew_tolerance_ms"].get<double>();
+        }
+        if (body.contains("parameters") && body["parameters"].is_object()) {
+            if (!compiled.spec.contains("parameters") || !compiled.spec["parameters"].is_object()) {
+                compiled.spec["parameters"] = nlohmann::json::object();
+            }
+            for (auto it = body["parameters"].begin(); it != body["parameters"].end(); ++it) {
+                compiled.spec["parameters"][it.key()] = it.value();
+            }
+        }
         if (body.contains("mgmt_jitter_min_ms") || body.contains("mgmt_jitter_max_ms")) {
             const int jmin = body.value("mgmt_jitter_min_ms", tcp_server_.simulatedJitterMinMs());
             const int jmax = body.value("mgmt_jitter_max_ms", tcp_server_.simulatedJitterMaxMs());
@@ -624,6 +642,80 @@ void HttpApiServer::registerRoutes() {
             {"ok", true},
             {"min_ms", tcp_server_.simulatedJitterMinMs()},
             {"max_ms", tcp_server_.simulatedJitterMaxMs()}
+        });
+    });
+
+    server_.Post("/api/verdict/evaluate", [](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "JSON 解析失败"}}, 400);
+            return;
+        }
+
+        if (body.is_array()) {
+            auto out = LayeredVerdictEngine::evaluateBatchComparison(body);
+            if (out.is_object() && !out.contains("ok")) {
+                out["ok"] = true;
+            }
+            sendJson(res, out);
+            return;
+        }
+
+        if (body.is_object() && body.contains("samples") && body["samples"].is_array()) {
+            auto out = LayeredVerdictEngine::evaluateBatchComparison(body["samples"]);
+            if (out.is_object() && !out.contains("ok")) {
+                out["ok"] = true;
+            }
+            sendJson(res, out);
+            return;
+        }
+
+        if (!body.is_object()) {
+            sendJson(res, {{"ok", false}, {"error", "请求体须为单个样本对象或包含 samples 数组的对象"}}, 400);
+            return;
+        }
+
+        const nlohmann::json& sample =
+            (body.contains("sample") && body["sample"].is_object()) ? body["sample"] : body;
+        sendJson(res, {
+            {"ok", true},
+            {"layered_3d", LayeredVerdictEngine::evaluateItemSample(sample)},
+            {"single_point_baseline", LayeredVerdictEngine::evaluateSinglePointBaseline(sample)}
+        });
+    });
+
+    server_.Post("/api/dynamic/replan", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "JSON 解析失败"}}, 400);
+            return;
+        }
+        auto out = scheduler_.dynamicCoordinator().applyDynamicTakeover(body);
+        sendJson(res, out);
+    });
+
+    server_.Post("/api/admin/clock-bounds", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "JSON 解析失败"}}, 400);
+            return;
+        }
+        if (body.value("reset", false) && body.value("node_name", "").empty()) {
+            global_tree_.clearTemporalBoundsOverrides();
+        } else {
+            global_tree_.setNodeTemporalBoundsOverride(body.value("node_name", ""), body);
+        }
+        sendJson(res, {
+            {"ok", true},
+            {"clock_drift_exceeded", global_tree_.isClockDriftExceeded()},
+            {"sim_step_sync_ok", global_tree_.isSimStepSyncOk()},
+            {"nodes", global_tree_.getNodesStatusJson()}
         });
     });
 }

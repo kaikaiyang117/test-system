@@ -9,6 +9,9 @@ import type {
   FlowGraphSpec,
   ActiveRunState,
   TestRunSummary,
+  TestRunDetailResponse,
+  TestItemOutcomeRecord,
+  PlanRevisionEventRecord,
   ComputedMetricRecord,
   StepLogRecord,
   AssertionResultRecord,
@@ -201,6 +204,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const liveMetricSeries = ref<MetricSeriesMeta[]>([])
   const liveStepLogs = ref<StepLogRecord[]>([])
   const liveAssertions = ref<AssertionResultRecord[]>([])
+  const livePlanRevisions = ref<PlanRevisionEventRecord[]>([])
   const liveStepStartTimes = new Map<string, number>()
   const liveCompletedStepIds = new Set<string>()
   let liveDetailSyncTimer: ReturnType<typeof setTimeout> | null = null
@@ -214,6 +218,9 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const reportAssertions = ref<AssertionResultRecord[]>([])
   const reportMetricSeries = ref<MetricSeriesMeta[]>([])
   const reportSamples = ref<MetricSamplePoint[]>([])
+  const reportTestItemOutcomes = ref<TestItemOutcomeRecord[]>([])
+  const reportTableWindowSummary = ref<Record<string, any>[]>([])
+  const selectedRunDetail = ref<TestRunDetailResponse | null>(null)
 
   let ws: WebSocket | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -248,6 +255,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       liveMetricSeries.value = []
       liveStepLogs.value = []
       liveAssertions.value = []
+      livePlanRevisions.value = []
       liveStepStartTimes.clear()
       liveCompletedStepIds.clear()
       if (autoSwitchSource) {
@@ -543,9 +551,13 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     )
     if (res?.run_id) {
       ensureLiveRunContext(res.run_id, true)
+      livePlanRevisions.value = []
       activeRun.value = {
         run_id: res.run_id,
         case_name: res.case_name || flowGraph.value.case_name,
+        dispatch_mode: res.dispatch_mode,
+        plan_revision: Number(res.plan_revision || 1),
+        snapshot_seq: 1,
         running: true,
         current_stage: '环境准备',
         verdict: 'RUNNING',
@@ -587,12 +599,23 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   async function selectReportRun(runId: string) {
     selectedReportRunId.value = runId
     reportDataSource.value = 'history'
-    const detail = await api.fetchRunDetail(centerHost.value, runId)
+    const detail = (await api.fetchRunDetail(centerHost.value, runId)) as TestRunDetailResponse
     reportRunSummary.value = detail.run || null
     reportComputedMetrics.value = Array.isArray(detail.computed_metrics) ? detail.computed_metrics : []
     reportStepLogs.value = detail.step_logs || []
     reportAssertions.value = detail.assertion_results || []
     reportMetricSeries.value = detail.metric_series || []
+    reportTestItemOutcomes.value = Array.isArray(detail.test_item_outcomes) ? detail.test_item_outcomes : []
+    reportTableWindowSummary.value = Array.isArray(detail.table_window_summary) ? detail.table_window_summary : []
+    selectedRunDetail.value = {
+      run: reportRunSummary.value,
+      computed_metrics: reportComputedMetrics.value,
+      step_logs: reportStepLogs.value,
+      assertion_results: reportAssertions.value,
+      metric_series: reportMetricSeries.value,
+      test_item_outcomes: reportTestItemOutcomes.value,
+      table_window_summary: reportTableWindowSummary.value
+    }
     reportSamples.value = await api.fetchRunSamples(centerHost.value, runId, 20000)
   }
 
@@ -747,6 +770,95 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       })
       statusBanner.value = `事件触发 [${wid}]: ${msg}`
       if (rid) scheduleLiveDetailSync(rid)
+    } else if (event === 'plan_revision_updated' && data) {
+      const rid = data.run_id || activeRun.value.run_id || liveRunId.value
+      if (rid) ensureLiveRunContext(rid, false)
+
+      const normalizeList = (rawList: any): string[] => {
+        if (!Array.isArray(rawList)) return []
+        return rawList
+          .map((item: any) => {
+            if (typeof item === 'string') return item.trim()
+            if (item && typeof item === 'object') {
+              return String(
+                item.item_id ||
+                  item.pair_id ||
+                  item.test_item ||
+                  item.shard_id ||
+                  item.step_id ||
+                  item.item_name ||
+                  ''
+              ).trim()
+            }
+            return ''
+          })
+          .filter(Boolean)
+      }
+
+      const revNum = Number(
+        data.plan_revision ?? data.new_plan_revision ?? (activeRun.value.plan_revision || 1)
+      )
+      const snapNum = Number(
+        data.snapshot_seq ?? data.final_snapshot_seq ?? (activeRun.value.snapshot_seq || 1)
+      )
+      const autoReason =
+        data.replan_total_ms !== undefined && Number.isFinite(Number(data.replan_total_ms))
+          ? `活动约束子图在线重算完成（耗时 ${Number(data.replan_total_ms).toFixed(2)} ms）`
+          : undefined
+      const rec: PlanRevisionEventRecord = {
+        run_id: rid || undefined,
+        plan_revision: Number.isFinite(revNum) && revNum > 0 ? revNum : 1,
+        snapshot_seq: Number.isFinite(snapNum) && snapNum > 0 ? snapNum : 1,
+        target_param: data.target_param || data.rebound_param || undefined,
+        old_node: data.old_node || data.fault_node || data.previous_node || undefined,
+        takeover_node: data.takeover_node || data.new_node || undefined,
+        cancelled_shards: normalizeList(data.cancelled_shards),
+        pruned_items: normalizeList(
+          data.pruned_items ?? data.pruned_optional_groups ?? data.cancelled_items
+        ),
+        postponed_steps: normalizeList(data.postponed_steps),
+        postponed_delta_ms:
+          data.postponed_delta_ms !== undefined && Number.isFinite(Number(data.postponed_delta_ms))
+            ? Number(data.postponed_delta_ms)
+            : undefined,
+        reason: data.reason || data.detail || data.message || autoReason,
+        timestamp_ms: Number(
+          data.timestamp_ms || data.updated_at_epoch_ms || frameTs || Date.now()
+        )
+      }
+
+      const existingIdx = livePlanRevisions.value.findIndex(
+        x =>
+          x.plan_revision === rec.plan_revision &&
+          x.snapshot_seq === rec.snapshot_seq &&
+          (x.takeover_node || '') === (rec.takeover_node || '')
+      )
+      if (existingIdx >= 0) {
+        livePlanRevisions.value[existingIdx] = rec
+      } else {
+        livePlanRevisions.value = [...livePlanRevisions.value, rec]
+      }
+
+      activeRun.value = {
+        ...activeRun.value,
+        plan_revision: rec.plan_revision,
+        snapshot_seq: rec.snapshot_seq
+      }
+      statusBanner.value = `动态计划修订 [Rev #${rec.plan_revision} · Snapshot #${rec.snapshot_seq}]${
+        rec.takeover_node ? ` → 重绑定目标节点 ${rec.takeover_node}` : ''
+      }`
+      if (rid) scheduleLiveDetailSync(rid)
+    } else if (event === 'table_delta_batch' && data) {
+      const snapNum = Number(data.snapshot_seq || 0)
+      if (
+        snapNum > 1 &&
+        (!data.run_id || !activeRun.value.run_id || data.run_id === activeRun.value.run_id)
+      ) {
+        activeRun.value = {
+          ...activeRun.value,
+          snapshot_seq: Math.max(Number(activeRun.value.snapshot_seq || 1), snapNum)
+        }
+      }
     } else if (event === 'assertion_result' && data) {
       const rid = data.run_id || activeRun.value.run_id
       if (rid) ensureLiveRunContext(rid, false)
@@ -757,6 +869,8 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
         mode: data.mode || 'immediate',
         expression: data.expression || '',
         passed: Boolean(data.passed),
+        late_recovered: data.late_recovered !== undefined ? Boolean(data.late_recovered) : undefined,
+        outcome: data.outcome ? String(data.outcome) : undefined,
         actual_value: String(data.actual_value ?? ''),
         expected_value: String(data.expected_value ?? ''),
         elapsed_ms: Number(data.elapsed_ms ?? 0),
@@ -942,6 +1056,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     liveMetricSeries,
     liveStepLogs,
     liveAssertions,
+    livePlanRevisions,
     runHistory,
     selectedReportRunId,
     reportRunSummary,
@@ -950,6 +1065,9 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     reportAssertions,
     reportMetricSeries,
     reportSamples,
+    reportTestItemOutcomes,
+    reportTableWindowSummary,
+    selectedRunDetail,
     initializePlatform,
     disposePlatform,
     refreshClusterStatus,

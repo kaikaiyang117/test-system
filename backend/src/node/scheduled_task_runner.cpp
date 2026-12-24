@@ -454,10 +454,12 @@ nlohmann::json ScheduledTaskRunner::handleLoadShard(const nlohmann::json& payloa
             entry.step = std::move(step_obj);
 
             // Immediately arm if explicit target_epoch_ms is given or START_REF_TIME already arrived
+            // (unless caller explicitly requested awaiting a fresh START_REF_TIME for this wave)
+            const bool await_start_ref_time = payload.value("await_start_ref_time", false);
             auto ref_it = run_refs_.find(entry.run_id);
-            if (entry.has_explicit_target_epoch) {
+            if (!await_start_ref_time && entry.has_explicit_target_epoch) {
                 armShardLocked(entry, 0, steady_now_tp, steady_now_us, calibrated_now_us);
-            } else if (ref_it != run_refs_.end() && ref_it->second.started) {
+            } else if (!await_start_ref_time && ref_it != run_refs_.end() && ref_it->second.started) {
                 armShardLocked(entry, ref_it->second.ref_epoch_ms,
                                steady_now_tp, steady_now_us, calibrated_now_us);
             } else {
@@ -1335,11 +1337,15 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
     if (shard.action == "assert") {
         res = executeLocalAssertShard(shard);
     } else {
+        nlohmann::json step_payload = shard.step;
+        if (controlled_read_guard.ownsLock() && step_payload.is_object()) {
+            step_payload["_controlled_read_locked"] = true;
+        }
         res = executor_.executeStepsPayload({
             {"run_id", shard.run_id},
             {"stage", shard.stage},
             {"plan_revision", shard.plan_revision},
-            {"step", shard.step}
+            {"step", std::move(step_payload)}
         });
     }
     const int64_t exec_s1_us = nowSteadyUs();

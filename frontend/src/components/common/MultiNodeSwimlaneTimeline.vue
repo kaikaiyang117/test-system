@@ -23,6 +23,20 @@
             · 时间轴 <strong>{{ runtimeTotalSec.toFixed(1) }}s</strong>
           </template>
         </span>
+        <span
+          v-if="swimlanePlanRevSummary"
+          class="sl-plan-rev-badge"
+          :class="{ 'is-revised': swimlanePlanRevSummary.isRevised }"
+          :title="swimlanePlanRevSummary.tooltip"
+        >
+          Rev #{{ swimlanePlanRevSummary.planRevision }} · Snapshot #{{ swimlanePlanRevSummary.snapshotSeq }}
+          <template v-if="swimlanePlanRevSummary.takeoverLabel">
+            · 重绑定 → {{ swimlanePlanRevSummary.takeoverLabel }}
+          </template>
+          <template v-if="swimlanePlanRevSummary.prunedCount > 0">
+            · 裁撤可选 {{ swimlanePlanRevSummary.prunedCount }} 项
+          </template>
+        </span>
       </div>
 
       <div class="legend-right">
@@ -709,7 +723,8 @@ import type {
   FlowGraphNode,
   StageName,
   StepLogRecord,
-  AssertionResultRecord
+  AssertionResultRecord,
+  PlanRevisionEventRecord
 } from '@/types/platform'
 import {
   sanitizeDisplayText,
@@ -2614,6 +2629,68 @@ const runtimeStageSpans = computed(() => runtimeComputed.value?.stageSpans || []
 const livePlayheadX = computed(() => runtimeComputed.value?.livePlayheadX || 0)
 const runtimeTotalSec = computed(() => runtimeComputed.value?.totalSec || 0)
 const hiddenIdleLaneCount = computed(() => runtimeComputed.value?.hiddenIdleCount || 0)
+
+const effectivePlanRevisions = computed<PlanRevisionEventRecord[]>(() => {
+  if (Array.isArray(props.planRevisions) && props.planRevisions.length > 0) {
+    return props.planRevisions
+  }
+  const targetRunId = props.activeRun?.run_id || props.runSummary?.run_id || ''
+  if (!targetRunId) return []
+  return store.livePlanRevisions.filter(r => !r.run_id || r.run_id === targetRunId)
+})
+
+const swimlanePlanRevSummary = computed(() => {
+  if (props.mode !== 'runtime') return null
+  const revs = effectivePlanRevisions.value
+  const latest = revs.length > 0 ? revs[revs.length - 1] : null
+  const revNum = Number(
+    latest?.plan_revision ||
+      props.activeRun?.plan_revision ||
+      props.runSummary?.plan_revision ||
+      0
+  )
+  const snapNum = Number(
+    latest?.snapshot_seq ||
+      props.activeRun?.snapshot_seq ||
+      props.activeRun?.final_snapshot_seq ||
+      props.runSummary?.final_snapshot_seq ||
+      1
+  )
+  if (revs.length === 0 && revNum <= 1 && snapNum <= 1) return null
+
+  const takeoverNodes = Array.from(
+    new Set(revs.map(r => r.takeover_node).filter((x): x is string => Boolean(x)))
+  )
+  const cancelledCount = revs.reduce((acc, r) => acc + (r.cancelled_shards?.length || 0), 0)
+  const prunedCount = revs.reduce((acc, r) => acc + (r.pruned_items?.length || 0), 0)
+  const isRevised = revs.length > 0 || snapNum > 1
+  const tooltipParts = [
+    `计划修订版本: Rev #${revNum > 0 ? revNum : 1}`,
+    `映射快照序号: Snapshot #${snapNum > 0 ? snapNum : 1}`
+  ]
+  if (takeoverNodes.length > 0) {
+    tooltipParts.push(`动态角色重绑定目标: ${takeoverNodes.map(n => sanitizeDisplayText(n)).join('、')}`)
+  }
+  if (cancelledCount > 0) {
+    tooltipParts.push(`已在线撤回未触发分片: ${cancelledCount} 项`)
+  }
+  if (prunedCount > 0) {
+    tooltipParts.push(`因时间窗口不足成对裁撤可选扰动子项: ${prunedCount} 项`)
+  }
+
+  return {
+    planRevision: revNum > 0 ? revNum : 1,
+    snapshotSeq: snapNum > 0 ? snapNum : 1,
+    takeoverLabel:
+      takeoverNodes.length > 0
+        ? takeoverNodes.map(n => sanitizeDisplayText(n)).join('、')
+        : '',
+    cancelledCount,
+    prunedCount,
+    isRevised,
+    tooltip: tooltipParts.join(' ｜ ')
+  }
+})
 </script>
 
 <style scoped>
@@ -2647,7 +2724,27 @@ const hiddenIdleLaneCount = computed(() => runtimeComputed.value?.hiddenIdleCoun
 .legend-left {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+.sl-plan-rev-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #F1F5F9;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+}
+
+.sl-plan-rev-badge.is-revised {
+  background: #FEF3C7;
+  color: #B45309;
+  border-color: #F59E0B;
 }
 
 .mode-pill {

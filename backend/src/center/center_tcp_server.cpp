@@ -370,7 +370,10 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
                 global_tree_.onNodeHeartbeat(node_name, {{"tree", clean_payload["updated_subtree"]}});
                 clean_payload.erase("updated_subtree");
             }
-            if (on_step_result_) {
+            const bool is_predispatch = clean_payload.value("from_predispatch", false) ||
+                (clean_payload.contains("output") && clean_payload["output"].is_object() &&
+                 clean_payload["output"].value("from_predispatch", false));
+            if (is_predispatch && clean_payload.value("stage", "") != "sync" && on_step_result_) {
                 on_step_result_(node_name, clean_payload);
             }
         }

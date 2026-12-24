@@ -176,6 +176,8 @@ public:
         tree.registerAttribute(ctrl_path_ + "/当前想定阶段", "String", "未启动", true);
         tree.registerAttribute(ctrl_path_ + "/已接入CRMS节点数", "Int", 0, true);
         tree.registerAttribute(ctrl_path_ + "/累计仿真事件数", "Int", 0, true);
+        tree.registerAttribute(ctrl_path_ + "/等速步进同步正常", "Bool", true, true);
+        tree.registerAttribute(ctrl_path_ + "/最大单步计算耗时ms", "Double", 0.0, true);
 
         for (const auto& ta : truth_attrs_) {
             tree.registerAttribute(truth_path_ + "/" + ta.attr_name, ta.data_type, ta.default_val, true);
@@ -256,10 +258,25 @@ private:
         }
     }
 
+    void resetStepSyncTracking() {
+        {
+            std::lock_guard<std::mutex> lk(step_sync_mtx_);
+            last_snap_steady_ms_ = 0;
+            last_snap_sim_ms_ = -1;
+            max_step_compute_ms_ = 0.0;
+            sim_step_sync_ok_ = true;
+        }
+        if (tree_ptr_) {
+            tree_ptr_->setAttributeValue(ctrl_path_ + "/等速步进同步正常", true);
+            tree_ptr_->setAttributeValue(ctrl_path_ + "/最大单步计算耗时ms", 0.0);
+        }
+    }
+
     void resetLocalSimAttributes() {
         latest_sim_time_ms_.store(0);
         event_count_ = 0;
         active_run_id_.clear();
+        resetStepSyncTracking();
         if (tree_ptr_) {
             tree_ptr_->setAttributeValue(ctrl_path_ + "/仿真进程状态", "stopped");
             tree_ptr_->setAttributeValue(ctrl_path_ + "/当前仿真时间秒", 0.0);
@@ -490,6 +507,7 @@ private:
         sim_pid_ = pid;
         reader_running_.store(true);
         event_count_ = 0;
+        resetStepSyncTracking();
 
         if (tree_ptr_) {
             tree_ptr_->setAttributeValue(ctrl_path_ + "/仿真进程状态", autostart ? "running" : "ready");
@@ -613,12 +631,66 @@ private:
 
             if (mtype == "sim.snapshot") {
                 double sim_s = safeDouble(payload, "sim_time_s", 0.0);
+                int64_t cur_sim_ms = 0;
+                if (env.contains("sim_time_ms") && env["sim_time_ms"].is_number()) {
+                    cur_sim_ms = static_cast<int64_t>(std::llround(env["sim_time_ms"].get<double>()));
+                } else if (payload.contains("sim_time_ms") && payload["sim_time_ms"].is_number()) {
+                    cur_sim_ms = static_cast<int64_t>(std::llround(payload["sim_time_ms"].get<double>()));
+                } else {
+                    cur_sim_ms = static_cast<int64_t>(std::llround(sim_s * 1000.0));
+                }
+
                 tree_ptr_->setAttributeValue(ctrl_path_ + "/当前仿真时间秒", std::round(sim_s * 100.0) / 100.0);
                 tree_ptr_->setAttributeValue(ctrl_path_ + "/当前想定阶段", safeStr(payload, "phase", ""));
+                bool paused = false;
                 if (payload.contains("clock") && payload["clock"].is_object() &&
                     payload["clock"].contains("paused") && payload["clock"]["paused"].is_boolean()) {
+                    paused = payload["clock"]["paused"].get<bool>();
                     tree_ptr_->setAttributeValue(ctrl_path_ + "/仿真进程状态",
-                                                 payload["clock"]["paused"].get<bool>() ? "paused" : "running");
+                                                 paused ? "paused" : "running");
+                }
+
+                {
+                    std::lock_guard<std::mutex> lk(step_sync_mtx_);
+                    if (paused) {
+                        last_snap_steady_ms_ = 0;
+                        last_snap_sim_ms_ = -1;
+                    } else {
+                        const int64_t now_steady_ms = nowSteadyMs();
+                        if (last_snap_steady_ms_ > 0 && last_snap_sim_ms_ >= 0 && cur_sim_ms >= last_snap_sim_ms_) {
+                            const double wall_dt_ms =
+                                static_cast<double>(std::max<int64_t>(0, now_steady_ms - last_snap_steady_ms_));
+                            const int64_t sim_dt_ms = cur_sim_ms - last_snap_sim_ms_;
+                            if (sim_dt_ms > 0) {
+                                last_snap_steady_ms_ = now_steady_ms;
+                                last_snap_sim_ms_ = cur_sim_ms;
+                                max_step_compute_ms_ = std::max(max_step_compute_ms_, wall_dt_ms);
+                                tree_ptr_->setAttributeValue(
+                                    ctrl_path_ + "/最大单步计算耗时ms",
+                                    std::round(max_step_compute_ms_ * 100.0) / 100.0);
+
+                                const double max_allowed_step_wall_ms = cfg_.value("sim_step_max_wall_ms", 3000.0);
+                                const double step_limit_ms = std::max(
+                                    max_allowed_step_wall_ms,
+                                    static_cast<double>(sim_dt_ms) * 3.5 + 1500.0);
+                                if (wall_dt_ms > step_limit_ms) {
+                                    sim_step_sync_ok_ = false;
+                                }
+                                if (cfg_.value("enforce_1x_rate_check", false)) {
+                                    const double ratio_tol = cfg_.value("sim_1x_ratio_tolerance", 0.75);
+                                    const double sim_dt_d = static_cast<double>(sim_dt_ms);
+                                    if (sim_dt_d >= 100.0 &&
+                                        std::fabs(wall_dt_ms - sim_dt_d) > std::max(500.0, sim_dt_d * ratio_tol)) {
+                                        sim_step_sync_ok_ = false;
+                                    }
+                                }
+                                tree_ptr_->setAttributeValue(ctrl_path_ + "/等速步进同步正常", sim_step_sync_ok_);
+                            }
+                        } else {
+                            last_snap_steady_ms_ = now_steady_ms;
+                            last_snap_sim_ms_ = cur_sim_ms;
+                        }
+                    }
                 }
                 if (payload.contains("business_output") && payload["business_output"].is_object()) {
                     const auto& bo = payload["business_output"];
@@ -822,6 +894,9 @@ private:
             [this](const nlohmann::json& args) -> CommandResult {
                 std::string prof = args.value("profile", "normal");
                 bool ok = sendSimCommand("sim.reset", {{"profile", prof}});
+                if (ok) {
+                    resetStepSyncTracking();
+                }
                 return {ok, ok ? ("已重置仿真场景: " + prof) : "仿真进程未启动", {}};
             },
             "将仿真世界时钟与全部平台真值姿态重置到初始状态");
@@ -898,6 +973,12 @@ private:
     std::atomic<int64_t> latest_sim_time_ms_{0};
     std::atomic<bool> reader_running_{false};
     std::thread reader_thread_;
+
+    std::mutex step_sync_mtx_;
+    int64_t last_snap_steady_ms_ = 0;
+    int64_t last_snap_sim_ms_ = -1;
+    double max_step_compute_ms_ = 0.0;
+    bool sim_step_sync_ok_ = true;
 };
 
 }  // namespace thesis

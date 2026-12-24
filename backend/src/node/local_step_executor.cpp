@@ -344,7 +344,9 @@ nlohmann::json LocalStepExecutor::executeSingleStep(const nlohmann::json& step,
     // Default: invoke command on local ResourceTree
     const std::string cmd_path = step.value("path", "");
     const nlohmann::json args = step.value("args", nlohmann::json::object());
-    CommandResult res = tree_.invokeCommand(cmd_path, args);
+    const bool ro_side_effect = (step.value("side_effect", "") == "readonly");
+    const bool ro_already_locked = step.value("_controlled_read_locked", false);
+    CommandResult res = tree_.invokeCommand(cmd_path, args, ro_side_effect, ro_already_locked);
     if (refresh_hook_) refresh_hook_();
     tree_.refreshDynamicAttributes();
 

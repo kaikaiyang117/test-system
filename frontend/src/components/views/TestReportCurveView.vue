@@ -694,6 +694,20 @@
                 <span class="ctx-val">{{ perturbationSummary }}</span>
               </div>
             </div>
+
+            <!-- Temporal & Dispatch Benchmark Badges -->
+            <div v-if="temporalBenchmarkBadges.length > 0" class="temporal-bench-strip">
+              <span
+                v-for="tb in temporalBenchmarkBadges"
+                :key="tb.key"
+                class="tb-badge"
+                :class="'tb-' + tb.tone"
+                :title="tb.tooltip"
+              >
+                <span class="tb-lbl">{{ tb.label }}</span>
+                <strong class="tb-val mono">{{ tb.value }}</strong>
+              </span>
+            </div>
           </div>
 
           <div class="sum-right">
@@ -914,6 +928,177 @@
         </div>
         <div class="live-metrics-hint" v-else-if="isLiveMode && store.activeRun.running">
           测试正在运行中：执行阶段结束后中心节点将按集群 metric_rules 配置自动配对汇总定量评估误差（RMSE / MAE）以及故障检出与恢复耗时指标。
+        </div>
+      </section>
+
+      <!-- ==================== 【子项 6 态执行分离与双端误差区间三维判定表】 ==================== -->
+      <section
+        v-if="selectedRunDetail?.test_item_outcomes && selectedRunDetail.test_item_outcomes.length > 0"
+        class="panel-card item-outcomes-section"
+      >
+        <div class="sec-hdr">
+          <div class="hdr-left">
+            <span class="tier-pill">三维区间判定</span>
+            <strong>测试子项 6 态执行分离与双端误差区间 [Δt_min, Δt_max] 判定表</strong>
+          </div>
+          <div class="outcomes-summary-chips">
+            <span class="os-chip">共 {{ enrichedItemOutcomes.length }} 项子项</span>
+            <span class="os-chip os-exec">已执行 {{ itemOutcomeStats.executedCount }}</span>
+            <span v-if="itemOutcomeStats.adjustedCount > 0" class="os-chip os-adjust">
+              动态调整 {{ itemOutcomeStats.adjustedCount }}
+            </span>
+            <span v-if="itemOutcomeStats.cancelledCount > 0" class="os-chip os-warn">
+              已取消 {{ itemOutcomeStats.cancelledCount }}
+            </span>
+            <span v-if="itemOutcomeStats.onTimeCount > 0" class="os-chip os-pass">
+              按时达标 {{ itemOutcomeStats.onTimeCount }}
+            </span>
+            <span v-if="itemOutcomeStats.inconclusiveCount > 0" class="os-chip os-warn">
+              证据不足 {{ itemOutcomeStats.inconclusiveCount }}
+            </span>
+            <span v-if="tableWindowSnapshotStat" class="os-chip os-snap" :title="tableWindowSnapshotStat.tooltip">
+              {{ tableWindowSnapshotStat.label }}
+            </span>
+          </div>
+        </div>
+
+        <div class="tbl-wrap">
+          <table class="rep-table outcomes-table">
+            <thead>
+              <tr>
+                <th style="width: 195px">测试子项</th>
+                <th style="width: 155px">执行状态 (6 态)</th>
+                <th style="width: 98px">施测有效</th>
+                <th style="width: 108px">功能达标</th>
+                <th style="width: 245px">双端误差区间 [Δt_min, Δt_max] vs δ_biz</th>
+                <th style="width: 138px">时效判定结论</th>
+                <th>判定说明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in enrichedItemOutcomes"
+                :key="row.raw.item_id"
+                :class="'outcome-row-' + row.timingInfo.tone"
+              >
+                <td>
+                  <div class="io-name-cell">
+                    <div class="io-id-line">
+                      <span class="io-id-code mono">{{ row.raw.item_id }}</span>
+                      <span v-if="row.raw.optional_flag" class="io-opt-tag is-opt">可选子项</span>
+                      <span v-else class="io-opt-tag is-req">必选核验</span>
+                    </div>
+                    <div class="io-title-txt">{{ row.displayName }}</div>
+                  </div>
+                </td>
+
+                <td>
+                  <span
+                    class="exec-status-badge"
+                    :class="'es-' + row.execInfo.tone"
+                    :title="row.execInfo.code"
+                  >
+                    {{ row.execInfo.label }}
+                  </span>
+                </td>
+
+                <td>
+                  <span
+                    class="bool-layer-pill"
+                    :class="
+                      row.raw.stimulus_valid
+                        ? 'bl-ok'
+                        : !row.execInfo.isExecuted
+                          ? 'bl-skip'
+                          : 'bl-fail'
+                    "
+                  >
+                    {{
+                      row.raw.stimulus_valid
+                        ? '✓ 有效'
+                        : !row.execInfo.isExecuted
+                          ? '— 未施测'
+                          : '✗ 无效'
+                    }}
+                  </span>
+                </td>
+
+                <td>
+                  <div class="func-cell-stack">
+                    <span
+                      class="bool-layer-pill"
+                      :class="
+                        row.raw.functional_pass
+                          ? 'bl-ok'
+                          : !row.execInfo.isExecuted
+                            ? 'bl-skip'
+                            : 'bl-fail'
+                      "
+                    >
+                      {{
+                        row.raw.functional_pass
+                          ? '✓ 达标'
+                          : !row.execInfo.isExecuted
+                            ? '— 未核验'
+                            : '✗ 未达标'
+                      }}
+                    </span>
+                    <span v-if="row.raw.late_recovered" class="late-rec-mini">扩展期晚恢复</span>
+                  </div>
+                </td>
+
+                <td>
+                  <div v-if="row.hasTimingInterval" class="interval-compare-cell">
+                    <div class="ic-top-text mono">
+                      <strong class="ic-bounds">[{{ row.dtMinText }}, {{ row.dtMaxText }}] ms</strong>
+                      <span class="ic-vs">
+                        vs δ_biz {{ row.hasDeadline ? `${row.deadlineText} ms` : '无时限' }}
+                      </span>
+                    </div>
+                    <div v-if="row.hasDeadline" class="ic-bar-track" :title="row.barTooltip">
+                      <div
+                        class="ic-bar-range"
+                        :class="'ic-tone-' + row.barTone"
+                        :style="{
+                          left: row.barLeftPct + '%',
+                          width: row.barWidthPct + '%'
+                        }"
+                      ></div>
+                      <div
+                        class="ic-obs-tick"
+                        :style="{ left: row.obsPct + '%' }"
+                      ></div>
+                      <div
+                        class="ic-deadline-marker"
+                        :style="{ left: row.deadlinePct + '%' }"
+                        :title="`业务响应时限 δ_biz = ${row.deadlineText} ms`"
+                      ></div>
+                    </div>
+                    <div class="ic-sub-text mono">
+                      观测 s = {{ row.dtObsText }} ms · 区间宽 {{ row.intervalWidthText }} ms
+                    </div>
+                  </div>
+                  <div v-else class="interval-empty-text mono">
+                    —{{ row.hasDeadline ? `（δ_biz = ${row.deadlineText} ms）` : '（未进入时效核验）' }}
+                  </div>
+                </td>
+
+                <td>
+                  <span
+                    class="timing-outcome-badge"
+                    :class="'to-' + row.timingInfo.tone"
+                    :title="row.timingInfo.code"
+                  >
+                    {{ row.timingInfo.label }}
+                  </span>
+                </td>
+
+                <td class="io-detail-cell">
+                  {{ row.cleanDetail }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
@@ -1687,12 +1872,17 @@ import type {
   MetricSeriesMeta,
   MetricSamplePoint,
   TestRunSummary,
+  TestRunDetailResponse,
+  TestItemOutcomeRecord,
   StepLogRecord,
   AssertionResultRecord,
   ComputedMetricRecord
 } from '@/types/platform'
 import {
   resolveVerdictDisplay,
+  resolveExecStatusDisplay,
+  resolveTimingOutcomeDisplay,
+  formatDispatchModeLabel,
   exportRunReportMarkdown,
   exportRunSamplesCsv,
   exportBatchComparisonMarkdown
@@ -1985,10 +2175,23 @@ function isRunPassVerdict(r: TestRunSummary): boolean {
   const v = (r.verdict || '').toUpperCase()
   const code = (r.verdict_code || '').toUpperCase()
   const cat = (r.verdict_category || '').toUpperCase()
-  if (cat === 'TEST_SYSTEM_EXCEPTION' || v === 'FAIL' || v === 'ENV_ERROR' || v === 'CANCELLED') {
+  if (
+    cat === 'TEST_SYSTEM_EXCEPTION' ||
+    v === 'FAIL' ||
+    v === 'INCONCLUSIVE' ||
+    v === 'ENV_ERROR' ||
+    v === 'CANCELLED'
+  ) {
     return false
   }
-  if (code === 'FAIL_TIMEOUT_LATE' || code === 'FAIL_FUNCTIONAL') {
+  if (
+    code === 'FAIL_TIMEOUT_LATE' ||
+    code === 'TIMEOUT_LATE_RECOVERY' ||
+    code === 'FAIL_FUNCTIONAL' ||
+    code === 'INCONCLUSIVE_TIMING' ||
+    code === 'STIMULUS_NOT_EFFECTIVE' ||
+    code === 'INSUFFICIENT_OBSERVATION'
+  ) {
     return false
   }
   return v === 'PASS' || code === 'PASS_ON_TIME'
@@ -2431,10 +2634,227 @@ const displayRunSummary = computed<TestRunSummary | null>(() => {
       passed_steps: passedCnt,
       total_assertions: ar.total_assertions ?? store.liveAssertions.length,
       passed_assertions:
-        ar.passed_assertions ?? store.liveAssertions.filter(a => a.passed).length
+        ar.passed_assertions ?? store.liveAssertions.filter(a => a.passed).length,
+      dispatch_mode: ar.dispatch_mode,
+      max_clock_skew_ms: ar.max_clock_skew_ms,
+      clock_drift_exceeded: ar.clock_drift_exceeded,
+      sim_step_sync_ok: ar.sim_step_sync_ok,
+      final_snapshot_seq: ar.snapshot_seq ?? ar.final_snapshot_seq,
+      plan_revision: ar.plan_revision
     }
   }
   return store.reportRunSummary
+})
+
+const selectedRunDetail = computed<TestRunDetailResponse | null>(() => {
+  if (isLiveMode.value) {
+    if (
+      !store.activeRun.running &&
+      store.activeRun.run_id &&
+      store.selectedRunDetail?.run?.run_id === store.activeRun.run_id
+    ) {
+      return store.selectedRunDetail
+    }
+    return null
+  }
+  return store.selectedRunDetail
+})
+
+const temporalBenchmarkBadges = computed(() => {
+  const r = displayRunSummary.value
+  if (!r) return []
+  const badges: Array<{
+    key: string
+    label: string
+    value: string
+    tone: 'info' | 'pass' | 'warn' | 'adjust' | 'neutral'
+    tooltip: string
+  }> = []
+
+  if (r.dispatch_mode) {
+    const isRpc = r.dispatch_mode.trim().toLowerCase() === 'central_rpc'
+    badges.push({
+      key: 'dispatch_mode',
+      label: '分发模式',
+      value: formatDispatchModeLabel(r.dispatch_mode),
+      tone: isRpc ? 'adjust' : 'info',
+      tooltip: isRpc
+        ? '中心控制节点在线逐步直发 RPC 调度模式'
+        : '执行前向各受控节点预分发时间分片并在本地单调时钟驱动执行'
+    })
+  }
+
+  if (
+    r.max_clock_skew_ms !== undefined &&
+    r.max_clock_skew_ms !== null &&
+    Number.isFinite(Number(r.max_clock_skew_ms))
+  ) {
+    const skew = Math.abs(Number(r.max_clock_skew_ms))
+    const driftBad = Boolean(r.clock_drift_exceeded)
+    badges.push({
+      key: 'max_clock_skew_ms',
+      label: '最大时钟残差',
+      value: `±${skew.toFixed(2)} ms${driftBad ? ' (超界)' : ''}`,
+      tone: driftBad ? 'warn' : 'pass',
+      tooltip: driftBad
+        ? '跨节点时钟残差超出安全阈值，跨边界时效判定降级为证据不足'
+        : '跨节点单调时钟偏移残差处于受控误差带范围内'
+    })
+  }
+
+  if (
+    r.final_snapshot_seq !== undefined &&
+    r.final_snapshot_seq !== null &&
+    Number(r.final_snapshot_seq) >= 1
+  ) {
+    const seq = Number(r.final_snapshot_seq)
+    badges.push({
+      key: 'final_snapshot_seq',
+      label: '映射快照序号',
+      value: `Snapshot #${seq}${seq > 1 ? ' (动态重绑定)' : ''}`,
+      tone: seq > 1 ? 'adjust' : 'neutral',
+      tooltip:
+        seq > 1
+          ? `运行期发生在线角色重绑定与表时间窗口重挂，共产生 ${seq} 段映射快照`
+          : '全程保持初始静态角色与资源映射快照 (Snapshot #1)'
+    })
+  }
+
+  if (r.sim_step_sync_ok !== undefined && r.sim_step_sync_ok !== null) {
+    const ok = Boolean(r.sim_step_sync_ok)
+    badges.push({
+      key: 'sim_step_sync_ok',
+      label: '等速步进同步',
+      value: ok ? '同步正常' : '步进失步',
+      tone: ok ? 'pass' : 'warn',
+      tooltip: ok
+        ? '外部仿真推进速率与测试调度时间轴保持等速同步'
+        : '检测到外部仿真步进同步异常，影响时效观测有效性'
+    })
+  }
+
+  return badges
+})
+
+function fmtIntervalMs(val?: number): string {
+  if (val === undefined || val === null || !Number.isFinite(Number(val))) return '0.0'
+  const num = Number(val)
+  return Number.isInteger(num) ? `${num}.0` : num.toFixed(1)
+}
+
+const enrichedItemOutcomes = computed(() => {
+  const list: TestItemOutcomeRecord[] = selectedRunDetail.value?.test_item_outcomes || []
+  return list.map((item) => {
+    const execInfo = resolveExecStatusDisplay(item.exec_status)
+    const timingInfo = resolveTimingOutcomeDisplay(item.timing_outcome)
+    const dtMin = Math.max(0, Number(item.dt_min_ms || 0))
+    const dtMax = Math.max(dtMin, Number(item.dt_max_ms || 0))
+    const dtObs = Math.max(0, Number(item.dt_observed_ms || 0))
+    const deadline = Math.max(0, Number(item.biz_deadline_ms || 0))
+    const hasDeadline = deadline > 0
+    const hasTimingInterval =
+      execInfo.isExecuted && (dtMax > 0 || dtObs > 0 || hasDeadline)
+
+    const scaleMax = Math.max(deadline * 1.25, dtMax * 1.08, dtObs * 1.08, 1)
+    const barLeftPct = Number(Math.min(96, Math.max(0, (dtMin / scaleMax) * 100)).toFixed(2))
+    const rawRightPct = Math.min(100, Math.max(barLeftPct + 2.5, (dtMax / scaleMax) * 100))
+    const barWidthPct = Number(Math.max(2.5, rawRightPct - barLeftPct).toFixed(2))
+    const obsPct = Number(Math.min(99.5, Math.max(0.5, (dtObs / scaleMax) * 100)).toFixed(2))
+    const deadlinePct = Number(Math.min(98.5, Math.max(1.5, (deadline / scaleMax) * 100)).toFixed(2))
+
+    let barTone: 'pass' | 'fail' | 'straddle' = 'pass'
+    if (hasDeadline) {
+      if (dtMax <= deadline) {
+        barTone = 'pass'
+      } else if (dtMin > deadline) {
+        barTone = 'fail'
+      } else {
+        barTone = 'straddle'
+      }
+    }
+
+    const dtMinText = fmtIntervalMs(dtMin)
+    const dtMaxText = fmtIntervalMs(dtMax)
+    const dtObsText = fmtIntervalMs(dtObs)
+    const deadlineText = fmtIntervalMs(deadline)
+    const intervalWidthText = fmtIntervalMs(Math.max(0, dtMax - dtMin))
+
+    const barTooltip = hasDeadline
+      ? `真实响应区间 [${dtMinText}, ${dtMaxText}] ms（观测 s = ${dtObsText} ms） vs 业务时限 δ_biz = ${deadlineText} ms`
+      : `真实响应区间 [${dtMinText}, ${dtMaxText}] ms（观测 s = ${dtObsText} ms）`
+
+    return {
+      raw: item,
+      displayName: sanitizeDisplayText(item.item_name || item.item_id),
+      execInfo,
+      timingInfo,
+      hasDeadline,
+      hasTimingInterval,
+      dtMinText,
+      dtMaxText,
+      dtObsText,
+      deadlineText,
+      intervalWidthText,
+      barLeftPct,
+      barWidthPct,
+      obsPct,
+      deadlinePct,
+      barTone,
+      barTooltip,
+      cleanDetail: cleanUiText(item.detail || timingInfo.label)
+    }
+  })
+})
+
+const itemOutcomeStats = computed(() => {
+  const rows = enrichedItemOutcomes.value
+  let executedCount = 0
+  let adjustedCount = 0
+  let cancelledCount = 0
+  let onTimeCount = 0
+  let inconclusiveCount = 0
+
+  for (const r of rows) {
+    if (r.execInfo.isExecuted) executedCount++
+    if (r.execInfo.code === 'EXECUTED_AFTER_ADJUST') adjustedCount++
+    if (
+      r.execInfo.code === 'CANCELLED_WINDOW_INSUFFICIENT' ||
+      r.execInfo.code === 'CANCELLED_PRECOND_UNMET'
+    ) {
+      cancelledCount++
+    }
+    if (r.timingInfo.code === 'PASS_ON_TIME') onTimeCount++
+    if (
+      r.timingInfo.code === 'INCONCLUSIVE_TIMING' ||
+      r.timingInfo.code === 'STIMULUS_NOT_EFFECTIVE' ||
+      r.timingInfo.code === 'INSUFFICIENT_OBSERVATION'
+    ) {
+      inconclusiveCount++
+    }
+  }
+
+  return {
+    executedCount,
+    adjustedCount,
+    cancelledCount,
+    onTimeCount,
+    inconclusiveCount
+  }
+})
+
+const tableWindowSnapshotStat = computed(() => {
+  const list = selectedRunDetail.value?.table_window_summary
+  if (!Array.isArray(list) || list.length === 0) return null
+  const snapSet = new Set<number>()
+  let totalRows = 0
+  for (const row of list) {
+    if (row?.snapshot_seq !== undefined) snapSet.add(Number(row.snapshot_seq))
+    totalRows += Number(row?.row_count || 0)
+  }
+  return {
+    label: `表时间窗口 ${snapSet.size} 段快照 · ${totalRows} 行`,
+    tooltip: `运行期采集的表增量窗口共覆盖 ${snapSet.size} 个映射快照序号（Snapshot ${Array.from(snapSet).sort((a, b) => a - b).map(s => '#' + s).join(', ')}），累计入库 ${totalRows} 行`
+  }
 })
 
 const displayDurationMs = computed(() => {
@@ -2544,15 +2964,25 @@ const failureRootCause = computed(() => {
   const isCleanPass =
     (v === 'PASS' || code === 'PASS_ON_TIME') &&
     v !== 'FAIL' &&
+    v !== 'INCONCLUSIVE' &&
     v !== 'ENV_ERROR' &&
     v !== 'CANCELLED' &&
     code !== 'FAIL_TIMEOUT_LATE' &&
-    code !== 'FAIL_FUNCTIONAL'
+    code !== 'TIMEOUT_LATE_RECOVERY' &&
+    code !== 'FAIL_FUNCTIONAL' &&
+    code !== 'INCONCLUSIVE_TIMING' &&
+    code !== 'STIMULUS_NOT_EFFECTIVE' &&
+    code !== 'INSUFFICIENT_OBSERVATION'
   if (isCleanPass) return null
 
   const isAmberWarn =
     code === 'FAIL_TIMEOUT_LATE' ||
+    code === 'TIMEOUT_LATE_RECOVERY' ||
+    code === 'INCONCLUSIVE_TIMING' ||
+    code === 'STIMULUS_NOT_EFFECTIVE' ||
+    code === 'INSUFFICIENT_OBSERVATION' ||
     cat === 'TEST_SYSTEM_EXCEPTION' ||
+    v === 'INCONCLUSIVE' ||
     v === 'ENV_ERROR' ||
     v === 'CANCELLED'
 
@@ -3851,6 +4281,7 @@ function handleExportMarkdown() {
     computedMetrics: displayComputedMetrics.value,
     assertions: displayAssertions.value,
     stepLogs: displayStepLogs.value,
+    testItemOutcomes: selectedRunDetail.value?.test_item_outcomes || store.reportTestItemOutcomes,
     sampleCount: displaySamples.value.length,
     metricSeries: displayMetricSeries.value,
     batchRemark: getRunNote(displayRunSummary.value.run_id),
@@ -6376,5 +6807,394 @@ async function handleExportCurvePng() {
 .ch-val {
   color: var(--text-bright);
   flex-shrink: 0;
+}
+
+/* ==================== Temporal Benchmark Badges Strip ==================== */
+.temporal-bench-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.tb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: #F8FAFC;
+  color: var(--text-secondary);
+}
+
+.tb-badge .tb-lbl {
+  font-weight: 600;
+}
+
+.tb-badge .tb-val {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+
+.tb-badge.tb-info {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1E40AF;
+}
+
+.tb-badge.tb-info .tb-val {
+  color: #1D4ED8;
+}
+
+.tb-badge.tb-pass {
+  background: #F0FDF4;
+  border-color: #BBF7D0;
+  color: #166534;
+}
+
+.tb-badge.tb-pass .tb-val {
+  color: #15803D;
+}
+
+.tb-badge.tb-adjust {
+  background: #EEF2FF;
+  border-color: #C7D2FE;
+  color: #3730A3;
+}
+
+.tb-badge.tb-adjust .tb-val {
+  color: #312E81;
+}
+
+.tb-badge.tb-warn {
+  background: #FFFBEB;
+  border-color: #FCD34D;
+  color: #92400E;
+}
+
+.tb-badge.tb-warn .tb-val {
+  color: #B45309;
+}
+
+/* ==================== 6-State Test Item Outcomes & [Δt_min, Δt_max] Table ==================== */
+.outcomes-summary-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.os-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.os-chip.os-exec {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border-color: #BFDBFE;
+}
+
+.os-chip.os-adjust {
+  background: #EEF2FF;
+  color: #3730A3;
+  border-color: #C7D2FE;
+}
+
+.os-chip.os-pass {
+  background: #DCFCE7;
+  color: #15803D;
+  border-color: #86EFAC;
+}
+
+.os-chip.os-warn {
+  background: #FEF3C7;
+  color: #B45309;
+  border-color: #FCD34D;
+}
+
+.os-chip.os-snap {
+  background: #F5F3FF;
+  color: #6D28D9;
+  border-color: #DDD6FE;
+}
+
+.outcomes-table td {
+  vertical-align: middle;
+}
+
+.io-name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.io-id-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.io-id-code {
+  font-weight: 700;
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.io-opt-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 3px;
+}
+
+.io-opt-tag.is-opt {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+.io-opt-tag.is-req {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.io-title-txt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-bright);
+  line-height: 1.35;
+}
+
+.exec-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.exec-status-badge.es-pass {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #86EFAC;
+}
+
+.exec-status-badge.es-adjust {
+  background: #EEF2FF;
+  color: #3730A3;
+  border: 1px solid #C7D2FE;
+}
+
+.exec-status-badge.es-warn {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FCD34D;
+}
+
+.exec-status-badge.es-sys {
+  background: #FFEDD5;
+  color: #C2410C;
+  border: 1px solid #FDBA74;
+}
+
+.exec-status-badge.es-neutral {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.bool-layer-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bool-layer-pill.bl-ok {
+  background: #F0FDF4;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.bool-layer-pill.bl-fail {
+  background: #FEF2F2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
+}
+
+.bool-layer-pill.bl-skip {
+  background: #F8FAFC;
+  color: #64748B;
+  border: 1px solid #E2E8F0;
+}
+
+.func-cell-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.late-rec-mini {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FDE68A;
+}
+
+.interval-compare-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 215px;
+}
+
+.ic-top-text {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.ic-bounds {
+  color: var(--text-bright);
+  font-weight: 700;
+}
+
+.ic-vs {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+.ic-bar-track {
+  position: relative;
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
+  overflow: hidden;
+}
+
+.ic-bar-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  min-width: 4px;
+}
+
+.ic-bar-range.ic-tone-pass {
+  background: linear-gradient(90deg, #4ADE80 0%, #16A34A 100%);
+}
+
+.ic-bar-range.ic-tone-straddle {
+  background: repeating-linear-gradient(
+    -45deg,
+    #F59E0B,
+    #F59E0B 4px,
+    #FDE68A 4px,
+    #FDE68A 8px
+  );
+}
+
+.ic-bar-range.ic-tone-fail {
+  background: linear-gradient(90deg, #F87171 0%, #DC2626 100%);
+}
+
+.ic-obs-tick {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 2px;
+  margin-left: -1px;
+  background: #0F172A;
+  border-radius: 1px;
+}
+
+.ic-deadline-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #1D4ED8;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+
+.ic-sub-text {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.interval-empty-text {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.timing-outcome-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.timing-outcome-badge.to-pass {
+  background: #DCFCE7;
+  color: #15803D;
+  border: 1px solid #86EFAC;
+}
+
+.timing-outcome-badge.to-late {
+  background: #FEF3C7;
+  color: #B45309;
+  border: 1px solid #FCD34D;
+}
+
+.timing-outcome-badge.to-fail {
+  background: #FEE2E2;
+  color: #B91C1C;
+  border: 1px solid #FCA5A5;
+}
+
+.timing-outcome-badge.to-warn {
+  background: #FFFBEB;
+  color: #92400E;
+  border: 1px solid #FDE68A;
+}
+
+.timing-outcome-badge.to-neutral {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.io-detail-cell {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
 }
 </style>

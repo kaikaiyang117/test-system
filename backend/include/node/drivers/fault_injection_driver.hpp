@@ -39,6 +39,7 @@ private:
     CarrierMode carrier_mode_ = CarrierMode::None;
     std::string container_name_;
     std::string fault_target_nic_;
+    mutable std::string cached_container_nic_;
     std::string fault_target_cidr_;
     std::string center_host_;
     int center_tcp_port_ = 10087;

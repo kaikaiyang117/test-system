@@ -12,6 +12,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "center/assertion_evaluator.hpp"
+#include "center/dynamic_plan_coordinator.hpp"
 #include "center/event_watcher.hpp"
 #include "center/sample_aggregator.hpp"
 #include "center/sqlite_store.hpp"
@@ -41,6 +42,9 @@ public:
     bool cancelActiveRun();
     bool isRunning() const { return running_.load(); }
     nlohmann::json activeRunSnapshot() const;
+
+    DynamicPlanCoordinator& dynamicCoordinator() { return dynamic_coord_; }
+    const DynamicPlanCoordinator& dynamicCoordinator() const { return dynamic_coord_; }
 
     // Uplink async callbacks wired from CenterTcpServer
     void onTableDeltaBatch(const std::string& node_name, const nlohmann::json& payload);
@@ -171,6 +175,7 @@ private:
 
     TimelineController timeline_;
     EventWatcher event_watcher_;
+    DynamicPlanCoordinator dynamic_coord_;
 
     std::atomic<bool> running_{false};
     std::atomic<bool> cancel_flag_{false};
@@ -180,6 +185,7 @@ private:
 
     mutable std::mutex run_ctx_mtx_;
     RunExecutionContext run_ctx_;
+    std::vector<nlohmann::json> preset_item_outcomes_;
     std::string active_run_id_;
     std::string run_dispatch_mode_ = "predispatch";
     nlohmann::json active_spec_ = nlohmann::json::object();

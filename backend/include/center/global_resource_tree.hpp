@@ -36,6 +36,16 @@ struct ManagedNodeEntry {
     double max_abs_clock_offset_ms = 0.0;
     double clock_skew_tolerance_ms = 50.0;
     bool has_custom_skew_tolerance = false;
+
+    // Four time benchmark bounds & runtime overrides
+    double obs_lag_bound_ms = 100.0;
+    double clock_residual_override_ms = -1.0;
+    bool force_clock_drift_exceeded = false;
+
+    double config_obs_lag_bound_ms = 100.0;
+    double config_clock_residual_override_ms = -1.0;
+    double config_clock_skew_tolerance_ms = 50.0;
+    bool config_has_custom_skew_tolerance = false;
 };
 
 class GlobalResourceTree {
@@ -60,10 +70,16 @@ public:
     double getNodeClockOffsetMs(const std::string& node_name) const;
     double getNodeRttMs(const std::string& node_name) const;
     double getNodeMaxAbsClockOffsetMs(const std::string& node_name) const;
+    double getNodeClockResidualBoundMs(const std::string& node_name) const;
+    double getNodeObsLagBoundMs(const std::string& node_name) const;
+
+    void setNodeTemporalBoundsOverride(const std::string& node_name, const nlohmann::json& ov);
+    void clearTemporalBoundsOverrides();
 
     void resetRunClockStats();
     double getMaxAbsClockSkewMs() const;
     bool isClockDriftExceeded(double default_tol_ms = 50.0) const;
+    bool isSimStepSyncOk() const;
 
     void onNodeDisconnected(const std::string& node_name);
 

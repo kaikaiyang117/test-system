@@ -4,7 +4,8 @@ import type {
   AssertionResultRecord,
   StepLogRecord,
   MetricSamplePoint,
-  MetricSeriesMeta
+  MetricSeriesMeta,
+  TestItemOutcomeRecord
 } from '@/types/platform'
 import {
   sanitizeDisplayText,
@@ -18,6 +19,78 @@ import {
   type BenchmarkThresholdConfig
 } from '@/utils/displayFormatters'
 import { pushToast } from '@/utils/uxFeedback'
+
+export interface ExecStatusDisplayInfo {
+  code: string
+  label: string
+  tone: 'pass' | 'adjust' | 'warn' | 'sys' | 'neutral'
+  isExecuted: boolean
+}
+
+export function resolveExecStatusDisplay(rawStatus?: string): ExecStatusDisplayInfo {
+  const code = (rawStatus || '').trim().toUpperCase()
+  switch (code) {
+    case 'EXECUTED_AS_PLANNED':
+      return { code, label: '已按计划执行', tone: 'pass', isExecuted: true }
+    case 'EXECUTED_AFTER_ADJUST':
+      return { code, label: '动态调整后执行', tone: 'adjust', isExecuted: true }
+    case 'CANCELLED_WINDOW_INSUFFICIENT':
+      return { code, label: '因时间窗口不足取消', tone: 'warn', isExecuted: false }
+    case 'CANCELLED_PRECOND_UNMET':
+      return { code, label: '因前置条件未满足取消', tone: 'warn', isExecuted: false }
+    case 'EXECUTION_UNKNOWN':
+      return { code, label: '执行结果未知', tone: 'sys', isExecuted: false }
+    case 'STIMULUS_FAILED':
+      return { code, label: '施测执行失败', tone: 'sys', isExecuted: false }
+    default:
+      return {
+        code: code || 'UNKNOWN',
+        label: rawStatus ? sanitizeDisplayText(rawStatus) : '未知状态',
+        tone: 'neutral',
+        isExecuted: false
+      }
+  }
+}
+
+export interface TimingOutcomeDisplayInfo {
+  code: string
+  label: string
+  tone: 'pass' | 'late' | 'fail' | 'warn' | 'neutral'
+}
+
+export function resolveTimingOutcomeDisplay(rawOutcome?: string): TimingOutcomeDisplayInfo {
+  const code = (rawOutcome || '').trim().toUpperCase()
+  switch (code) {
+    case 'PASS_ON_TIME':
+      return { code, label: '按时达标', tone: 'pass' }
+    case 'FAIL_TIMEOUT_LATE':
+    case 'TIMEOUT_LATE_RECOVERY':
+      return { code, label: '超时晚恢复违约', tone: 'late' }
+    case 'FAIL_FUNCTIONAL':
+      return { code, label: '被测业务功能失败', tone: 'fail' }
+    case 'INCONCLUSIVE_TIMING':
+      return { code, label: '时效证据不足', tone: 'warn' }
+    case 'STIMULUS_NOT_EFFECTIVE':
+      return { code, label: '施测激励未生效', tone: 'warn' }
+    case 'INSUFFICIENT_OBSERVATION':
+      return { code, label: '观测证据不足', tone: 'warn' }
+    case 'ITEM_NOT_EXECUTED':
+      return { code, label: '未进入业务核验', tone: 'neutral' }
+    default:
+      return {
+        code: code || 'UNKNOWN',
+        label: rawOutcome ? sanitizeDisplayText(rawOutcome) : '未评定',
+        tone: 'neutral'
+      }
+  }
+}
+
+export function formatDispatchModeLabel(rawMode?: string): string {
+  const m = (rawMode || '').trim().toLowerCase()
+  if (m === 'predispatch') return '预分发本地定时 (predispatch)'
+  if (m === 'central_rpc') return '中心在线直发 (central_rpc)'
+  return rawMode ? sanitizeDisplayText(rawMode) : '预分发本地定时'
+}
 
 export interface VerdictDisplayInfo {
   verdictLabel: string
@@ -47,6 +120,9 @@ export function resolveVerdictDisplay(run: {
   } else if (v === 'FAIL') {
     verdictLabel = '未通过'
     verdictTone = 'fail'
+  } else if (v === 'INCONCLUSIVE') {
+    verdictLabel = '证据不足'
+    verdictTone = 'warn'
   } else if (v === 'ENV_ERROR') {
     verdictLabel = '环境异常'
     verdictTone = 'warn'
@@ -66,13 +142,21 @@ export function resolveVerdictDisplay(run: {
   } else if (cat === 'SUT_VERDICT') {
     categoryLabel = '被测业务结论'
     categoryTone = 'sut'
+  } else if (cat === 'INCONCLUSIVE' || cat === 'VALIDITY_INCONCLUSIVE') {
+    categoryLabel = '施测与观测有效性'
+    categoryTone = 'sys'
   } else if (cat) {
     categoryLabel = run.verdict_category || cat
-    categoryTone = cat.includes('SYS') || cat.includes('ENV') ? 'sys' : 'sut'
+    categoryTone = cat.includes('SYS') || cat.includes('ENV') || cat.includes('VALID') ? 'sys' : 'sut'
   } else if (v === 'RUNNING') {
     categoryLabel = '实时运行中'
     categoryTone = 'running'
-  } else if (v === 'ENV_ERROR' || v === 'CANCELLED') {
+  } else if (
+    v === 'ENV_ERROR' ||
+    v === 'CANCELLED' ||
+    code === 'STIMULUS_NOT_EFFECTIVE' ||
+    code === 'INSUFFICIENT_OBSERVATION'
+  ) {
     categoryLabel = '测试执行侧'
     categoryTone = 'sys'
   } else {
@@ -105,12 +189,29 @@ export function resolveVerdictDisplay(run: {
       codeTone = 'pass'
       break
     case 'FAIL_TIMEOUT_LATE':
+    case 'TIMEOUT_LATE_RECOVERY':
       codeLabel = '超时晚恢复违约'
       codeTone = 'late'
       break
     case 'FAIL_FUNCTIONAL':
       codeLabel = '业务功能未达标'
       codeTone = 'fail'
+      break
+    case 'INCONCLUSIVE_TIMING':
+      codeLabel = '时效证据不足'
+      codeTone = 'warn'
+      break
+    case 'STIMULUS_NOT_EFFECTIVE':
+      codeLabel = '施测激励未生效'
+      codeTone = 'warn'
+      break
+    case 'INSUFFICIENT_OBSERVATION':
+      codeLabel = '观测证据不足'
+      codeTone = 'warn'
+      break
+    case 'ITEM_NOT_EXECUTED':
+      codeLabel = '未进入业务核验'
+      codeTone = 'warn'
       break
     default:
       if (code) {
@@ -243,10 +344,17 @@ export interface ReportExportPayload {
   computedMetrics: ComputedMetricRecord[]
   assertions: AssertionResultRecord[]
   stepLogs: StepLogRecord[]
+  testItemOutcomes?: TestItemOutcomeRecord[]
+  test_item_outcomes?: TestItemOutcomeRecord[]
   sampleCount?: number
   metricSeries?: MetricSeriesMeta[]
   batchRemark?: string
   benchmarkConfig?: BenchmarkThresholdConfig
+}
+
+function formatMsNumberMd(val?: number): string {
+  if (val === undefined || val === null || !Number.isFinite(val)) return '-'
+  return Number.isInteger(val) ? String(val) : val.toFixed(1)
 }
 
 export function buildRunReportMarkdown(payload: ReportExportPayload): string {
@@ -260,6 +368,7 @@ export function buildRunReportMarkdown(payload: ReportExportPayload): string {
     batchRemark,
     benchmarkConfig
   } = payload
+  const itemOutcomes = payload.testItemOutcomes ?? payload.test_item_outcomes ?? []
   const vd = resolveVerdictDisplay(run)
   const caseTitle = sanitizeDisplayText(run.case_name || '未命名测试用例')
   const participatingNodes = extractParticipatingNodes(stepLogs, metricSeries || []).map(n =>
@@ -301,6 +410,33 @@ export function buildRunReportMarkdown(payload: ReportExportPayload): string {
       run.passed_assertions ?? 0
     }/${run.total_assertions ?? 0}${sampleCount !== undefined ? ` · 过程采样 ${sampleCount} 点` : ''} |`
   )
+  if (
+    run.dispatch_mode !== undefined ||
+    run.max_clock_skew_ms !== undefined ||
+    run.final_snapshot_seq !== undefined ||
+    run.sim_step_sync_ok !== undefined
+  ) {
+    const benchParts: string[] = []
+    if (run.dispatch_mode) {
+      benchParts.push(`分发模式：${formatDispatchModeLabel(run.dispatch_mode)}`)
+    }
+    if (run.max_clock_skew_ms !== undefined && Number.isFinite(Number(run.max_clock_skew_ms))) {
+      benchParts.push(
+        `最大时钟残差：±${Number(run.max_clock_skew_ms).toFixed(2)} ms${
+          run.clock_drift_exceeded ? '（漂移超限）' : ''
+        }`
+      )
+    }
+    if (run.final_snapshot_seq !== undefined) {
+      benchParts.push(`映射快照序号：Snapshot #${run.final_snapshot_seq}`)
+    }
+    if (run.sim_step_sync_ok !== undefined) {
+      benchParts.push(`等速步进同步：${run.sim_step_sync_ok ? '同步正常' : '步进失步'}`)
+    }
+    if (benchParts.length > 0) {
+      lines.push(`| 时钟与分发基准 | ${escapeMdCell(benchParts.join(' · '))} |`)
+    }
+  }
   if (run.summary) {
     lines.push(`| 评定结论说明 | ${escapeMdCell(cleanEngineeringText(run.summary))} |`)
   }
@@ -400,6 +536,43 @@ export function buildRunReportMarkdown(payload: ReportExportPayload): string {
     lines.push('> 本次测试批次无步骤执行记录。')
   }
   lines.push('')
+
+  if (itemOutcomes.length > 0) {
+    lines.push('## 测试子项 6 态执行状态与双端误差区间三维判定')
+    lines.push('')
+    lines.push(
+      '| 子项标识 | 子项名称 | 执行状态 (6态) | 施测有效 | 功能达标 | 观测耗时 s(ms) | 真实响应区间 [Δt_min, Δt_max](ms) | 业务时限 δ_biz(ms) | 时效判定结论 | 判定说明 |'
+    )
+    lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |')
+    for (const item of itemOutcomes) {
+      const execDisp = resolveExecStatusDisplay(item.exec_status)
+      const timingDisp = resolveTimingOutcomeDisplay(item.timing_outcome)
+      const idCell = `\`${escapeMdCell(item.item_id)}\`${item.optional_flag ? ' (可选)' : ''}`
+      const nameCell = escapeMdCell(sanitizeDisplayText(item.item_name || item.item_id))
+      const execCell = `**${escapeMdCell(execDisp.label)}** (\`${escapeMdCell(execDisp.code)}\`)`
+      const stimCell = item.stimulus_valid ? '有效' : '无效'
+      const funcCell = item.functional_pass
+        ? item.late_recovered
+          ? '达标 (晚恢复)'
+          : '达标'
+        : execDisp.isExecuted
+          ? '未达标'
+          : '未核验'
+      const obsCell =
+        execDisp.isExecuted || item.dt_observed_ms > 0 ? formatMsNumberMd(item.dt_observed_ms) : '-'
+      const intervalCell =
+        execDisp.isExecuted || item.dt_max_ms > 0
+          ? `[${formatMsNumberMd(item.dt_min_ms)}, ${formatMsNumberMd(item.dt_max_ms)}]`
+          : '-'
+      const deadlineCell = item.biz_deadline_ms > 0 ? formatMsNumberMd(item.biz_deadline_ms) : '-'
+      const timingCell = `**${escapeMdCell(timingDisp.label)}** (\`${escapeMdCell(timingDisp.code)}\`)`
+      const detailCell = escapeMdCell(cleanEngineeringText(item.detail || timingDisp.label))
+      lines.push(
+        `| ${idCell} | ${nameCell} | ${execCell} | ${stimCell} | ${funcCell} | ${obsCell} | ${intervalCell} | ${deadlineCell} | ${timingCell} | ${detailCell} |`
+      )
+    }
+    lines.push('')
+  }
 
   return lines.join('\n')
 }

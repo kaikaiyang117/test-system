@@ -148,7 +148,10 @@ public:
 
     bool setCommandTimeoutMs(const std::string& path, int timeout_ms);
 
-    CommandResult invokeCommand(const std::string& path, const nlohmann::json& args = nlohmann::json::object());
+    CommandResult invokeCommand(const std::string& path,
+                                const nlohmann::json& args = nlohmann::json::object(),
+                                bool controlled_read_only = false,
+                                bool lock_already_held = false);
 
     void refreshDynamicAttributes();
 

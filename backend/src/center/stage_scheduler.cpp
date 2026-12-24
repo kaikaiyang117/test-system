@@ -6,6 +6,8 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
+#include "center/layered_verdict_engine.hpp"
 #include "center/metric_analyzer.hpp"
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
@@ -403,6 +405,49 @@ nlohmann::json normalizePredispatchStepLog(const std::string& run_id,
     return out;
 }
 
+bool itemsArrayHasTestItemTags(const nlohmann::json& items) {
+    if (!items.is_array()) return false;
+    for (const auto& item : items) {
+        if (!item.is_object()) continue;
+        if (item.contains("test_item") && item["test_item"].is_string() &&
+            !item["test_item"].get<std::string>().empty()) {
+            return true;
+        }
+        if (item.contains("branches") && itemsArrayHasTestItemTags(item["branches"])) {
+            return true;
+        }
+        if (item.contains("then_items") && itemsArrayHasTestItemTags(item["then_items"])) {
+            return true;
+        }
+        if (item.contains("else_items") && itemsArrayHasTestItemTags(item["else_items"])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool specHasExplicitTestItemTags(const nlohmann::json& spec) {
+    if (!spec.is_object()) return false;
+    if (spec.contains("test_items") && spec["test_items"].is_array() && !spec["test_items"].empty()) {
+        return true;
+    }
+    if (spec.contains("stages") && spec["stages"].is_object()) {
+        for (auto it = spec["stages"].begin(); it != spec["stages"].end(); ++it) {
+            if (itemsArrayHasTestItemTags(it.value())) {
+                return true;
+            }
+        }
+    }
+    if (spec.contains("event_watchers") && spec["event_watchers"].is_array()) {
+        for (const auto& ew : spec["event_watchers"]) {
+            if (ew.is_object() && ew.contains("actions") && itemsArrayHasTestItemTags(ew["actions"])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 StageScheduler::StageScheduler(TaskDispatcher& dispatcher,
@@ -417,7 +462,8 @@ StageScheduler::StageScheduler(TaskDispatcher& dispatcher,
       sample_agg_(sample_agg),
       store_(store),
       ws_server_(ws_server),
-      event_watcher_(dispatcher, assertion_eval, store, ws_server, 200) {
+      event_watcher_(dispatcher, assertion_eval, store, ws_server, 200),
+      dynamic_coord_(dispatcher, assertion_eval, dispatcher.globalTree(), store, ws_server) {
     event_watcher_.setStepStateCallback([this](const std::string& sid,
                                                const std::string& status,
                                                const std::string& detail) {
@@ -475,6 +521,7 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
     {
         std::lock_guard<std::mutex> lk(run_ctx_mtx_);
         run_ctx_ = RunExecutionContext{};
+        preset_item_outcomes_.clear();
         active_run_id_ = run_id;
         run_dispatch_mode_ = dispatch_mode;
         active_spec_ = spec;
@@ -496,6 +543,12 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
     running_.store(true);
     step_ctrl_.resetForNewRun(single_step_mode, breakpoints);
     const uint64_t plan_rev = dispatcher_.bumpPlanRevision();
+    const int64_t start_epoch_ms = nowEpochMs();
+    dynamic_coord_.resetForRun(
+        run_id,
+        start_epoch_ms,
+        plan_rev,
+        spec.value("parameters", nlohmann::json::object()));
 
     {
         std::lock_guard<std::mutex> lk(state_mtx_);
@@ -504,13 +557,14 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
             {"case_name", case_name},
             {"dispatch_mode", dispatch_mode},
             {"plan_revision", plan_rev},
+            {"snapshot_seq", 1},
             {"running", true},
             {"current_stage", "环境准备"},
             {"current_step_id", ""},
             {"verdict", "RUNNING"},
             {"verdict_category", "SUT_VERDICT"},
             {"verdict_code", "RUNNING"},
-            {"start_epoch_ms", nowEpochMs()},
+            {"start_epoch_ms", start_epoch_ms},
             {"step_statuses", nlohmann::json::object()},
             {"branch_decisions", nlohmann::json::object()},
             {"stage_statuses", {
@@ -545,6 +599,7 @@ nlohmann::json StageScheduler::activeRunSnapshot() const {
     std::lock_guard<std::mutex> lk(state_mtx_);
     nlohmann::json snap = active_state_;
     snap["plan_revision"] = dispatcher_.currentPlanRevision();
+    snap["snapshot_seq"] = std::max(current_snapshot_seq_.load(), dynamic_coord_.currentSnapshotSeq());
     snap["debug"] = step_ctrl_.statusJson();
     return snap;
 }
@@ -564,7 +619,9 @@ void StageScheduler::onTableDeltaBatch(const std::string& node_name, const nlohm
     }
     if (run_id.empty()) return;
 
-    const int snap_seq = payload.value("snapshot_seq", current_snapshot_seq_.load());
+    const int snap_seq = payload.value(
+        "snapshot_seq",
+        std::max(current_snapshot_seq_.load(), dynamic_coord_.currentSnapshotSeq()));
     const std::string sub_id = payload.value("sub_id", "");
     const std::string eff_node = payload.value("node_name", node_name);
     const std::string table_path = payload.value("table_path", "");
@@ -741,23 +798,38 @@ void StageScheduler::onPredispatchStepResult(const std::string& node_name, const
 
         const bool skipped = payload.value("skipped", false) ||
                              norm_res["output"].value("skipped", false);
+        const bool gate_blocked = payload.value("gate_blocked", false) ||
+                                  norm_res["output"].value("gate_blocked", false);
         const std::string exec_status = payload.value(
             "exec_status", norm_res["output"].value("exec_status", ""));
 
-        if (skipped && exec_status == "CANCELLED_PRECOND_UNMET") {
-            store_.insertTestItemOutcome({
+        if ((skipped || gate_blocked) &&
+            (exec_status == "CANCELLED_PRECOND_UNMET" || gate_blocked)) {
+            std::string item_name = step_spec.value("test_item", "");
+            if (item_name.empty()) {
+                item_name = payload.value("test_item", "");
+            }
+            if (item_name.empty()) {
+                item_name = shard_id;
+            }
+            nlohmann::json precond_outcome = {
                 {"run_id", norm_res.value("run_id", active_rid)},
                 {"item_id", shard_id},
-                {"item_name", step_spec.value("test_item", step_spec.value("name", shard_id))},
+                {"item_name", item_name},
                 {"optional_flag", step_spec.value("optional", false)},
                 {"exec_status", "CANCELLED_PRECOND_UNMET"},
                 {"stimulus_valid", false},
-                {"functional_pass", true},
-                {"timing_outcome", "SKIPPED_PRECOND"},
+                {"functional_pass", false},
+                {"timing_outcome", "ITEM_NOT_EXECUTED"},
                 {"t_in_src_ms", norm_res["output"].value("source_start_epoch_ms", int64_t{0})},
                 {"t_out_src_ms", norm_res["output"].value("source_end_epoch_ms", int64_t{0})},
                 {"detail", norm_res.value("message", "前置门控条件未满足，已跳过")}
-            });
+            };
+            {
+                std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+                preset_item_outcomes_.push_back(precond_outcome);
+            }
+            store_.insertTestItemOutcome(precond_outcome);
             updateStepState(shard_id, "skipped", norm_res.value("message", "前置门控条件未满足，已跳过"));
             nlohmann::json non_fail_res = norm_res;
             non_fail_res["ok"] = true;
@@ -1410,6 +1482,7 @@ bool StageScheduler::dispatchAndAwaitShardBatch(const std::string& run_id,
             {"run_id", run_id},
             {"stage", stage_name},
             {"plan_revision", plan_rev},
+            {"await_start_ref_time", true},
             {"shards", std::move(shard_arr)}
         };
     }
@@ -2219,17 +2292,26 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                     }}
                 };
                 store_.insertStepLog(skip_log);
-                store_.insertTestItemOutcome({
+                std::string item_name = item.value("test_item", "");
+                if (item_name.empty()) {
+                    item_name = sid;
+                }
+                nlohmann::json precond_outcome = {
                     {"run_id", run_id},
                     {"item_id", sid},
-                    {"item_name", item.value("test_item", sname)},
+                    {"item_name", item_name},
                     {"optional_flag", item.value("optional", false)},
                     {"exec_status", "CANCELLED_PRECOND_UNMET"},
                     {"stimulus_valid", false},
-                    {"functional_pass", true},
-                    {"timing_outcome", "SKIPPED_PRECOND"},
+                    {"functional_pass", false},
+                    {"timing_outcome", "ITEM_NOT_EXECUTED"},
                     {"detail", skip_log.value("message", "")}
-                });
+                };
+                {
+                    std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+                    preset_item_outcomes_.push_back(precond_outcome);
+                }
+                store_.insertTestItemOutcome(precond_outcome);
                 updateStepState(sid, "skipped", skip_log.value("message", ""));
                 recordStepOutcome(stage_name, item, skip_log);
                 continue;
@@ -2502,16 +2584,73 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
     }
 
     const double max_clock_skew_ms = dispatcher_.globalTree().getMaxAbsClockSkewMs();
+    const bool sim_sync_ok = dispatcher_.globalTree().isSimStepSyncOk();
     const bool clock_drift_exceeded = dispatcher_.globalTree().isClockDriftExceeded(
         spec.value("clock_skew_tolerance_ms", 50.0));
-    const int final_snap_seq = current_snapshot_seq_.load();
+    const int final_snap_seq = std::max(current_snapshot_seq_.load(), dynamic_coord_.currentSnapshotSeq());
+
+    const auto dyn_outcomes = dynamic_coord_.collectedDynamicItemOutcomes();
+    std::vector<nlohmann::json> merged_preset_outcomes = dyn_outcomes;
+    {
+        std::unordered_set<std::string> seen_preset_ids;
+        for (const auto& o : merged_preset_outcomes) {
+            if (o.is_object()) {
+                const std::string iid = o.value("item_id", "");
+                if (!iid.empty()) seen_preset_ids.insert(iid);
+            }
+        }
+        std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+        for (const auto& o : preset_item_outcomes_) {
+            if (!o.is_object()) continue;
+            const std::string iid = o.value("item_id", "");
+            if (iid.empty() || seen_preset_ids.insert(iid).second) {
+                merged_preset_outcomes.push_back(o);
+            }
+        }
+    }
+
+    const nlohmann::json layered_res = LayeredVerdictEngine::finalizeRunOutcomes(
+        run_id,
+        spec,
+        merged_preset_outcomes,
+        clock_drift_exceeded,
+        sim_sync_ok,
+        store_,
+        dispatcher_.globalTree());
+
+    const bool has_explicit_test_items = specHasExplicitTestItemTags(spec) || !dyn_outcomes.empty();
+    const bool use_layered_mode = (spec.value("verdict_mode", "") == "layered_3d");
+    const bool enforce_temporal = spec.value("enforce_temporal_verdict", false);
+
+    if (!cancel_flag_.load() &&
+        !timeline_conflict_.load() && !ctx_snap.timeline_conflict &&
+        setup_ok &&
+        (has_explicit_test_items || use_layered_mode ||
+         (enforce_temporal && (clock_drift_exceeded || !sim_sync_ok)))) {
+        const std::string lv_verdict =
+            layered_res.value("overall_verdict", layered_res.value("verdict", ""));
+        const std::string lv_cat = layered_res.value("verdict_category", "");
+        const std::string lv_code = layered_res.value("verdict_code", "");
+        const std::string lv_sum = layered_res.value("summary", "");
+
+        const bool untagged_hard_fail =
+            (!use_layered_mode) &&
+            (!exec_ok || ctx_snap.exec_hard_step_failed || ctx_snap.exec_failed_assertions > 0) &&
+            (lv_verdict == "PASS");
+        if (!lv_verdict.empty() && !untagged_hard_fail) {
+            verdict = lv_verdict;
+            if (!lv_cat.empty()) verdict_category = lv_cat;
+            if (!lv_code.empty()) verdict_code = lv_code;
+            if (!lv_sum.empty()) summary = lv_sum;
+        }
+    }
 
     store_.finishRun(run_id, verdict, summary, end_epoch, duration_ms,
                      ctx_snap.total_steps, ctx_snap.passed_steps,
                      ctx_snap.total_assertions, ctx_snap.passed_assertions,
                      verdict_category, verdict_code);
     store_.updateRunTemporalMetadata(
-        run_id, dispatch_mode, max_clock_skew_ms, clock_drift_exceeded, true, final_snap_seq);
+        run_id, dispatch_mode, max_clock_skew_ms, clock_drift_exceeded, sim_sync_ok, final_snap_seq);
 
     {
         std::lock_guard<std::mutex> lk(state_mtx_);
@@ -2519,7 +2658,9 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
         active_state_["dispatch_mode"] = dispatch_mode;
         active_state_["max_clock_skew_ms"] = max_clock_skew_ms;
         active_state_["clock_drift_exceeded"] = clock_drift_exceeded;
+        active_state_["sim_step_sync_ok"] = sim_sync_ok;
         active_state_["final_snapshot_seq"] = final_snap_seq;
+        active_state_["snapshot_seq"] = final_snap_seq;
         active_state_["verdict"] = verdict;
         active_state_["verdict_category"] = verdict_category;
         active_state_["verdict_code"] = verdict_code;

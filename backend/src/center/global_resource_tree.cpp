@@ -83,6 +83,50 @@ nlohmann::json mergeSubtreeSummarySafe(const nlohmann::json& prev_tree,
     return merged;
 }
 
+double computeClockResidualBoundMs(const ManagedNodeEntry& e) {
+    if (e.clock_residual_override_ms >= 0.0) {
+        return e.clock_residual_override_ms;
+    }
+    const double eff_offset = std::max(std::fabs(e.clock_offset_ms), e.max_abs_clock_offset_ms);
+    return std::round((eff_offset + 0.5 * std::max(0.0, e.rtt_ms)) * 100.0) / 100.0;
+}
+
+void applyTemporalBoundsToEntry(ManagedNodeEntry& entry, const nlohmann::json& j) {
+    if (!j.is_object()) return;
+    if (j.value("reset", false)) {
+        entry.obs_lag_bound_ms = entry.config_obs_lag_bound_ms;
+        entry.clock_residual_override_ms = entry.config_clock_residual_override_ms;
+        entry.clock_skew_tolerance_ms = entry.config_clock_skew_tolerance_ms;
+        entry.has_custom_skew_tolerance = entry.config_has_custom_skew_tolerance;
+        entry.force_clock_drift_exceeded = false;
+    }
+    if (j.contains("clock_residual_bound_ms")) {
+        if (j["clock_residual_bound_ms"].is_null()) {
+            entry.clock_residual_override_ms = -1.0;
+        } else if (j["clock_residual_bound_ms"].is_number()) {
+            const double val = j["clock_residual_bound_ms"].get<double>();
+            entry.clock_residual_override_ms = (val >= 0.0) ? val : -1.0;
+        }
+    } else if (j.contains("simulated_clock_offset_ms") && j["simulated_clock_offset_ms"].is_number()) {
+        entry.clock_residual_override_ms = std::fabs(j["simulated_clock_offset_ms"].get<double>());
+    }
+    if (j.contains("obs_lag_bound_ms") && j["obs_lag_bound_ms"].is_number()) {
+        entry.obs_lag_bound_ms = std::max(0.0, j["obs_lag_bound_ms"].get<double>());
+    }
+    if (j.contains("clock_skew_tolerance_ms")) {
+        if (j["clock_skew_tolerance_ms"].is_null()) {
+            entry.clock_skew_tolerance_ms = entry.config_clock_skew_tolerance_ms;
+            entry.has_custom_skew_tolerance = entry.config_has_custom_skew_tolerance;
+        } else if (j["clock_skew_tolerance_ms"].is_number()) {
+            entry.clock_skew_tolerance_ms = j["clock_skew_tolerance_ms"].get<double>();
+            entry.has_custom_skew_tolerance = true;
+        }
+    }
+    if (j.contains("force_clock_drift_exceeded") && j["force_clock_drift_exceeded"].is_boolean()) {
+        entry.force_clock_drift_exceeded = j["force_clock_drift_exceeded"].get<bool>();
+    }
+}
+
 }  // namespace
 
 void GlobalResourceTree::loadClusterConfig(const nlohmann::json& cluster_cfg) {
@@ -93,6 +137,10 @@ void GlobalResourceTree::loadClusterConfig(const nlohmann::json& cluster_cfg) {
     const bool has_cluster_tol =
         cluster_cfg.contains("clock_skew_tolerance_ms") && cluster_cfg["clock_skew_tolerance_ms"].is_number();
     const double cluster_tol = has_cluster_tol ? cluster_cfg["clock_skew_tolerance_ms"].get<double>() : 50.0;
+    const double cluster_obs_lag =
+        (cluster_cfg.contains("obs_lag_bound_ms") && cluster_cfg["obs_lag_bound_ms"].is_number())
+            ? std::max(0.0, cluster_cfg["obs_lag_bound_ms"].get<double>())
+            : 100.0;
 
     if (cluster_cfg.contains("nodes") && cluster_cfg["nodes"].is_array()) {
         for (const auto& item : cluster_cfg["nodes"]) {
@@ -110,6 +158,22 @@ void GlobalResourceTree::loadClusterConfig(const nlohmann::json& cluster_cfg) {
                 entry.clock_skew_tolerance_ms = cluster_tol;
                 entry.has_custom_skew_tolerance = has_cluster_tol;
             }
+            if (item.contains("obs_lag_bound_ms") && item["obs_lag_bound_ms"].is_number()) {
+                entry.obs_lag_bound_ms = std::max(0.0, item["obs_lag_bound_ms"].get<double>());
+            } else {
+                entry.obs_lag_bound_ms = cluster_obs_lag;
+            }
+            if (item.contains("clock_residual_bound_ms") && item["clock_residual_bound_ms"].is_number()) {
+                const double val = item["clock_residual_bound_ms"].get<double>();
+                entry.clock_residual_override_ms = (val >= 0.0) ? val : -1.0;
+            } else if (item.contains("simulated_clock_offset_ms") && item["simulated_clock_offset_ms"].is_number()) {
+                entry.clock_residual_override_ms = std::fabs(item["simulated_clock_offset_ms"].get<double>());
+            }
+            entry.config_obs_lag_bound_ms = entry.obs_lag_bound_ms;
+            entry.config_clock_residual_override_ms = entry.clock_residual_override_ms;
+            entry.config_clock_skew_tolerance_ms = entry.clock_skew_tolerance_ms;
+            entry.config_has_custom_skew_tolerance = entry.has_custom_skew_tolerance;
+
             if (!entry.name.empty()) {
                 ordered_names_.push_back(entry.name);
                 nodes_[entry.name] = std::move(entry);
@@ -133,6 +197,24 @@ void GlobalResourceTree::onNodeRegistered(const std::string& node_name,
     if (payload.contains("clock_skew_tolerance_ms") && payload["clock_skew_tolerance_ms"].is_number()) {
         entry.clock_skew_tolerance_ms = payload["clock_skew_tolerance_ms"].get<double>();
         entry.has_custom_skew_tolerance = true;
+        entry.config_clock_skew_tolerance_ms = entry.clock_skew_tolerance_ms;
+        entry.config_has_custom_skew_tolerance = true;
+    }
+    if (payload.contains("obs_lag_bound_ms") && payload["obs_lag_bound_ms"].is_number()) {
+        entry.obs_lag_bound_ms = std::max(0.0, payload["obs_lag_bound_ms"].get<double>());
+        entry.config_obs_lag_bound_ms = entry.obs_lag_bound_ms;
+    }
+    if (payload.contains("clock_residual_bound_ms") && payload["clock_residual_bound_ms"].is_number()) {
+        const double val = payload["clock_residual_bound_ms"].get<double>();
+        entry.clock_residual_override_ms = (val >= 0.0) ? val : -1.0;
+        entry.config_clock_residual_override_ms = entry.clock_residual_override_ms;
+    } else if (payload.contains("simulated_clock_offset_ms") && payload["simulated_clock_offset_ms"].is_number() &&
+               entry.clock_residual_override_ms < 0.0) {
+        const double sim_off = std::fabs(payload["simulated_clock_offset_ms"].get<double>());
+        if (sim_off > 0.0) {
+            entry.clock_residual_override_ms = sim_off;
+            entry.config_clock_residual_override_ms = sim_off;
+        }
     }
     entry.online = true;
     entry.remote_endpoint = remote_endpoint;
@@ -236,6 +318,63 @@ double GlobalResourceTree::getNodeMaxAbsClockOffsetMs(const std::string& node_na
     return it->second.max_abs_clock_offset_ms;
 }
 
+double GlobalResourceTree::getNodeClockResidualBoundMs(const std::string& node_name) const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end()) return 0.0;
+    return computeClockResidualBoundMs(it->second);
+}
+
+double GlobalResourceTree::getNodeObsLagBoundMs(const std::string& node_name) const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end()) return 100.0;
+    return it->second.obs_lag_bound_ms;
+}
+
+void GlobalResourceTree::setNodeTemporalBoundsOverride(const std::string& node_name, const nlohmann::json& ov) {
+    if (!ov.is_object()) return;
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    if (ov.contains("nodes") && ov["nodes"].is_object()) {
+        for (auto it = ov["nodes"].begin(); it != ov["nodes"].end(); ++it) {
+            auto nit = nodes_.find(it.key());
+            if (nit != nodes_.end() && it.value().is_object()) {
+                applyTemporalBoundsToEntry(nit->second, it.value());
+            }
+        }
+    }
+    if (node_name.empty() || node_name == "*" || node_name == "ALL") {
+        const bool has_top_fields =
+            ov.contains("reset") ||
+            ov.contains("clock_residual_bound_ms") ||
+            ov.contains("simulated_clock_offset_ms") ||
+            ov.contains("obs_lag_bound_ms") ||
+            ov.contains("clock_skew_tolerance_ms") ||
+            ov.contains("force_clock_drift_exceeded");
+        if (has_top_fields) {
+            for (auto& [_, entry] : nodes_) {
+                applyTemporalBoundsToEntry(entry, ov);
+            }
+        }
+    } else {
+        auto it = nodes_.find(node_name);
+        if (it != nodes_.end()) {
+            applyTemporalBoundsToEntry(it->second, ov);
+        }
+    }
+}
+
+void GlobalResourceTree::clearTemporalBoundsOverrides() {
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    for (auto& [_, entry] : nodes_) {
+        entry.obs_lag_bound_ms = entry.config_obs_lag_bound_ms;
+        entry.clock_residual_override_ms = entry.config_clock_residual_override_ms;
+        entry.clock_skew_tolerance_ms = entry.config_clock_skew_tolerance_ms;
+        entry.has_custom_skew_tolerance = entry.config_has_custom_skew_tolerance;
+        entry.force_clock_drift_exceeded = false;
+    }
+}
+
 void GlobalResourceTree::resetRunClockStats() {
     std::unique_lock<std::shared_mutex> lk(mtx_);
     for (auto& [_, entry] : nodes_) {
@@ -250,6 +389,9 @@ double GlobalResourceTree::getMaxAbsClockSkewMs() const {
         if (entry.max_abs_clock_offset_ms > peak) {
             peak = entry.max_abs_clock_offset_ms;
         }
+        if (entry.clock_residual_override_ms > peak) {
+            peak = entry.clock_residual_override_ms;
+        }
     }
     return peak;
 }
@@ -257,12 +399,50 @@ double GlobalResourceTree::getMaxAbsClockSkewMs() const {
 bool GlobalResourceTree::isClockDriftExceeded(double default_tol_ms) const {
     std::shared_lock<std::shared_mutex> lk(mtx_);
     for (const auto& [_, entry] : nodes_) {
-        const double tol = entry.has_custom_skew_tolerance ? entry.clock_skew_tolerance_ms : default_tol_ms;
-        if (tol > 0.0 && entry.max_abs_clock_offset_ms > tol) {
+        if (entry.force_clock_drift_exceeded) {
             return true;
+        }
+        const double tol = entry.has_custom_skew_tolerance ? entry.clock_skew_tolerance_ms : default_tol_ms;
+        if (tol > 0.0) {
+            if (entry.max_abs_clock_offset_ms > tol) {
+                return true;
+            }
+            if ((entry.has_custom_skew_tolerance || entry.clock_residual_override_ms >= 0.0) &&
+                computeClockResidualBoundMs(entry) > tol) {
+                return true;
+            }
         }
     }
     return false;
+}
+
+bool GlobalResourceTree::isSimStepSyncOk() const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    for (const auto& name : ordered_names_) {
+        const auto& e = nodes_.at(name);
+        const bool is_sim_node = (e.type == "SIM") ||
+            (e.config.is_object() && e.config.value("plugin_so", "").find("sim_replay") != std::string::npos);
+        if (!is_sim_node || e.subtree.empty()) continue;
+
+        const std::string ctrl_sub = e.config.is_object()
+            ? e.config.value("control_subtree", "仿真引擎控制")
+            : std::string("仿真引擎控制");
+        auto val = ResourceTree::queryFrontendTreeJson(
+            e.subtree, "/root/" + e.name + "/" + ctrl_sub + "/等速步进同步正常");
+        if (!val.has_value() && ctrl_sub != "仿真引擎控制") {
+            val = ResourceTree::queryFrontendTreeJson(
+                e.subtree, "/root/" + e.name + "/仿真引擎控制/等速步进同步正常");
+        }
+        if (val.has_value()) {
+            if (val->is_boolean() && !val->get<bool>()) return false;
+            if (val->is_number() && val->get<double>() == 0.0) return false;
+            if (val->is_string()) {
+                const std::string s = val->get<std::string>();
+                if (s == "false" || s == "0") return false;
+            }
+        }
+    }
+    return true;
 }
 
 void GlobalResourceTree::onNodeDisconnected(const std::string& node_name) {
@@ -310,6 +490,9 @@ nlohmann::json GlobalResourceTree::getNodesStatusJson() const {
             {"clock_offset_ms", e.clock_offset_ms},
             {"max_abs_clock_offset_ms", e.max_abs_clock_offset_ms},
             {"clock_skew_tolerance_ms", e.clock_skew_tolerance_ms},
+            {"clock_residual_bound_ms", computeClockResidualBoundMs(e)},
+            {"obs_lag_bound_ms", e.obs_lag_bound_ms},
+            {"force_clock_drift_exceeded", e.force_clock_drift_exceeded},
             {"rtt_ms", e.rtt_ms},
             {"clock_sync_count", e.clock_sync_count},
             {"remote_endpoint", e.remote_endpoint},

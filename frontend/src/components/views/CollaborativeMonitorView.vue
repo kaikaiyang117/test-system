@@ -139,8 +139,56 @@
       </div>
     </header>
 
+    <!-- ==================== DYNAMIC PLAN REVISION & SNAPSHOT HIGHLIGHT STRIP ==================== -->
+    <section
+      v-if="hasAnyRunContext && showPlanRevisionStrip"
+      class="dynamic-plan-revision-strip"
+      :class="{ 'is-revised': planRevisionBanner.isRevised }"
+    >
+      <div class="dpr-left">
+        <span class="dpr-badge" :class="{ revised: planRevisionBanner.isRevised }">
+          {{ planRevisionBanner.isRevised ? '↻ 动态计划在线修订' : '计划修订与快照基线' }}
+        </span>
+        <span class="dpr-ver-pill text-mono">Rev #{{ planRevisionBanner.planRevision }}</span>
+        <span class="dpr-snap-pill text-mono">Snapshot #{{ planRevisionBanner.snapshotSeq }}</span>
+      </div>
+
+      <div class="dpr-tags">
+        <span
+          class="dpr-chip"
+          :class="planRevisionBanner.rebindText ? 'chip-rebind' : 'chip-muted'"
+        >
+          角色重绑定：<strong>{{ planRevisionBanner.rebindText || '初始静态映射' }}</strong>
+        </span>
+
+        <span
+          class="dpr-chip"
+          :class="planRevisionBanner.cancelledShards.length > 0 ? 'chip-cancel' : 'chip-muted'"
+          :title="planRevisionBanner.cancelledShards.join('、')"
+        >
+          在线撤回分片：<strong>{{ planRevisionBanner.cancelledShardsText }}</strong>
+        </span>
+
+        <span
+          class="dpr-chip"
+          :class="planRevisionBanner.prunedItems.length > 0 ? 'chip-pruned' : 'chip-muted'"
+          :title="planRevisionBanner.prunedItems.join('、')"
+        >
+          成对裁撤可选扰动：<strong>{{ planRevisionBanner.prunedItemsText }}</strong>
+        </span>
+
+        <span
+          class="dpr-chip"
+          :class="planRevisionBanner.isPostponed ? 'chip-window' : 'chip-muted'"
+          :title="planRevisionBanner.windowPostponeDetail"
+        >
+          时间窗状态：<strong>{{ planRevisionBanner.windowPostponeText }}</strong>
+        </span>
+      </div>
+    </section>
+
     <!-- Empty Banner when No Run Has Started Yet and No History Selected -->
-    <section v-else class="empty-monitor-banner">
+    <section v-else-if="!hasAnyRunContext" class="empty-monitor-banner">
       <div class="empty-card">
         <div class="empty-icon">⏱</div>
         <h3>当前尚未启动协同测试任务</h3>
@@ -187,6 +235,7 @@
             :active-run="effectiveActiveRun"
             :run-summary="displayRunSummary"
             :duration-ms="elapsedDurationMs"
+            :plan-revisions="activePlanRevisions"
             :selected-step-id="selectedStepId"
             @select-step-detail="onSelectSwimlaneStepDetail"
           />
@@ -732,7 +781,8 @@ import type {
   StepLogRecord,
   AssertionResultRecord,
   MetricSeriesMeta,
-  MetricSamplePoint
+  MetricSamplePoint,
+  PlanRevisionEventRecord
 } from '@/types/platform'
 import {
   sanitizeDisplayText,
@@ -947,9 +997,193 @@ const displayRunSummary = computed<TestRunSummary | null>(() => {
       ),
     total_assertions: ar.total_assertions ?? activeAssertions.value.length,
     passed_assertions:
-      ar.passed_assertions ?? activeAssertions.value.filter(a => a.passed).length
+      ar.passed_assertions ?? activeAssertions.value.filter(a => a.passed).length,
+    dispatch_mode: ar.dispatch_mode,
+    plan_revision: ar.plan_revision,
+    final_snapshot_seq: ar.snapshot_seq ?? ar.final_snapshot_seq,
+    max_clock_skew_ms: ar.max_clock_skew_ms,
+    clock_drift_exceeded: ar.clock_drift_exceeded,
+    sim_step_sync_ok: ar.sim_step_sync_ok
   }
 })
+
+const activePlanRevisions = computed<PlanRevisionEventRecord[]>(() => {
+  const rid = currentRunId.value
+  if (!rid) return store.livePlanRevisions
+  return store.livePlanRevisions.filter(r => !r.run_id || r.run_id === rid)
+})
+
+const historicalReportItemsForCurrentRun = computed(() => {
+  if (
+    (isHistoryFallback.value || finishedReportMatchesActive.value) &&
+    store.reportRunSummary?.run_id === currentRunId.value
+  ) {
+    return store.reportTestItemOutcomes
+  }
+  return []
+})
+
+const historicalWindowSummariesForCurrentRun = computed(() => {
+  if (
+    (isHistoryFallback.value || finishedReportMatchesActive.value) &&
+    store.reportRunSummary?.run_id === currentRunId.value
+  ) {
+    return store.reportTableWindowSummary
+  }
+  return []
+})
+
+const planRevisionBanner = computed(() => {
+  const revs = activePlanRevisions.value
+  const latest = revs.length > 0 ? revs[revs.length - 1] : null
+  const planRevision = Math.max(
+    1,
+    Number(
+      latest?.plan_revision ||
+        (hasPrimaryActiveRun.value ? store.activeRun.plan_revision : 0) ||
+        displayRunSummary.value?.plan_revision ||
+        1
+    )
+  )
+  const snapshotSeq = Math.max(
+    1,
+    Number(
+      latest?.snapshot_seq ||
+        (hasPrimaryActiveRun.value
+          ? store.activeRun.snapshot_seq || store.activeRun.final_snapshot_seq
+          : 0) ||
+        displayRunSummary.value?.final_snapshot_seq ||
+        1
+    )
+  )
+
+  const cancelledSet = new Set<string>()
+  const prunedSet = new Set<string>()
+  const postponedSet = new Set<string>()
+  let rebindText = ''
+  let latestDeltaMs: number | undefined
+  let latestReason = ''
+
+  for (const r of revs) {
+    for (const s of r.cancelled_shards || []) {
+      if (s) cancelledSet.add(sanitizeDisplayText(s))
+    }
+    for (const p of r.pruned_items || []) {
+      if (p) prunedSet.add(sanitizeDisplayText(p))
+    }
+    for (const ps of r.postponed_steps || []) {
+      if (ps) postponedSet.add(sanitizeDisplayText(ps))
+    }
+    if (r.takeover_node) {
+      const targetNodeClean = sanitizeDisplayText(r.takeover_node)
+      const oldClean = r.old_node ? `${sanitizeDisplayText(r.old_node)} → ` : ''
+      const paramPrefix = r.target_param ? `${sanitizeDisplayText(r.target_param)} = ` : ''
+      rebindText = `${paramPrefix}${oldClean}${targetNodeClean}`
+    }
+    if (r.postponed_delta_ms !== undefined && Number.isFinite(r.postponed_delta_ms)) {
+      latestDeltaMs = r.postponed_delta_ms
+    }
+    if (r.reason) {
+      latestReason = sanitizeDisplayText(r.reason)
+    }
+  }
+
+  // Fallback synthesis from persisted SQLite report outcomes & table window snapshots when replaying a finished run
+  const histOutcomes = historicalReportItemsForCurrentRun.value
+  let hasAdjustedOutcome = false
+  for (const item of histOutcomes) {
+    const st = (item.exec_status || '').toUpperCase()
+    if (st === 'CANCELLED_WINDOW_INSUFFICIENT') {
+      prunedSet.add(sanitizeDisplayText(item.item_id || item.item_name))
+    } else if (st === 'EXECUTED_AFTER_ADJUST') {
+      hasAdjustedOutcome = true
+      postponedSet.add(sanitizeDisplayText(item.item_id || item.item_name))
+    }
+  }
+
+  if (!rebindText && snapshotSeq > 1) {
+    const reboundNodes = Array.from(
+      new Set(
+        historicalWindowSummariesForCurrentRun.value
+          .filter(row => Number(row?.snapshot_seq || 1) > 1 && row?.node_name)
+          .map(row => sanitizeDisplayText(String(row.node_name)))
+      )
+    )
+    if (reboundNodes.length > 0) {
+      rebindText = `切换至 ${reboundNodes.join('、')}`
+    }
+  }
+
+  const cancelledShards = Array.from(cancelledSet)
+  const prunedItems = Array.from(prunedSet)
+  const postponedSteps = Array.from(postponedSet)
+  const isRevised =
+    revs.length > 0 ||
+    snapshotSeq > 1 ||
+    hasAdjustedOutcome ||
+    prunedItems.length > 0 ||
+    cancelledShards.length > 0
+
+  const cancelledShardsText =
+    cancelledShards.length > 0
+      ? `${cancelledShards.length} 项 (${cancelledShards.slice(0, 3).join('、')}${
+          cancelledShards.length > 3 ? '…' : ''
+        })`
+      : isRevised
+        ? '未触发旧分片已安全撤回'
+        : '0 项'
+
+  const prunedItemsText =
+    prunedItems.length > 0
+      ? `已成对裁撤 ${prunedItems.length} 项 (${prunedItems.slice(0, 3).join('、')}${
+          prunedItems.length > 3 ? '…' : ''
+        })`
+      : '无裁撤'
+
+  const isPostponed =
+    isRevised &&
+    (postponedSteps.length > 0 ||
+      (latestDeltaMs !== undefined && latestDeltaMs > 0) ||
+      hasAdjustedOutcome ||
+      revs.length > 0)
+
+  let windowPostponeText = '按初始基准窗口推进'
+  if (isPostponed) {
+    if (latestDeltaMs !== undefined && latestDeltaMs > 0) {
+      windowPostponeText = `活动子图重算顺延 +${Math.round(latestDeltaMs)} ms`
+    } else if (postponedSteps.length > 0) {
+      windowPostponeText = `时间窗已顺延 (${postponedSteps.slice(0, 2).join('、')}${
+        postponedSteps.length > 2 ? '…' : ''
+      })`
+    } else {
+      windowPostponeText = '活动约束子图已在线重算顺延'
+    }
+  }
+
+  return {
+    planRevision,
+    snapshotSeq,
+    isRevised,
+    rebindText,
+    cancelledShards,
+    cancelledShardsText,
+    prunedItems,
+    prunedItemsText,
+    isPostponed,
+    windowPostponeText,
+    windowPostponeDetail: latestReason || windowPostponeText
+  }
+})
+
+const showPlanRevisionStrip = computed(
+  () =>
+    store.livePlanRevisions.length > 0 ||
+    activePlanRevisions.value.length > 0 ||
+    Number(store.activeRun.plan_revision || 0) > 1 ||
+    Number(store.activeRun.snapshot_seq || store.activeRun.final_snapshot_seq || 0) > 1 ||
+    planRevisionBanner.value.snapshotSeq > 1 ||
+    planRevisionBanner.value.isRevised
+)
 
 const effectiveActiveRun = computed<ActiveRunState | null>(() =>
   hasPrimaryActiveRun.value ? store.activeRun : null
@@ -1925,6 +2159,40 @@ const mergedFeedEntries = computed<FeedEntry[]>(() => {
     })
   })
 
+  // 3. Dynamic Plan Revisions (WebSocket plan_revision_updated)
+  activePlanRevisions.value.forEach((rev, idx) => {
+    const ts = rev.timestamp_ms || base
+    const relSec = base > 0 && ts >= base ? (ts - base) / 1000 : 0
+    const detailParts: string[] = []
+    if (rev.takeover_node) {
+      const prefix = rev.target_param ? `${sanitizeDisplayText(rev.target_param)} → ` : '重绑定至 '
+      detailParts.push(`角色映射更新: ${prefix}${sanitizeDisplayText(rev.takeover_node)}`)
+    }
+    if (rev.cancelled_shards && rev.cancelled_shards.length > 0) {
+      detailParts.push(`在线撤回分片: ${rev.cancelled_shards.map(s => sanitizeDisplayText(s)).join('、')}`)
+    }
+    if (rev.pruned_items && rev.pruned_items.length > 0) {
+      detailParts.push(`窗口不足裁撤可选扰动: ${rev.pruned_items.map(s => sanitizeDisplayText(s)).join('、')}`)
+    }
+    if (rev.reason) {
+      detailParts.push(sanitizeDisplayText(rev.reason))
+    }
+
+    list.push({
+      key: `plan-rev-${rev.plan_revision}-${rev.snapshot_seq}-${idx}`,
+      stepId: `REV#${rev.plan_revision}`,
+      timestampMs: ts,
+      relSecText: relSec.toFixed(1),
+      stage: '测试执行',
+      tone: 'branch',
+      badgeText: '↻ 动态计划修订',
+      extraTag: `Snapshot #${rev.snapshot_seq}`,
+      nodeLabel: rev.takeover_node ? sanitizeDisplayText(rev.takeover_node) : '',
+      titleText: `计划版本升至 Rev #${rev.plan_revision}（映射快照 #${rev.snapshot_seq}）`,
+      detailText: detailParts.join(' · ') || '活动约束子图已在线重算并顺延时间窗口'
+    })
+  })
+
   list.sort((a, b) =>
     newestFirst.value
       ? b.timestampMs - a.timestampMs
@@ -1941,10 +2209,141 @@ const mergedFeedEntries = computed<FeedEntry[]>(() => {
   height: 100%;
   min-height: 0;
   padding: 10px 12px;
-  gap: 10px;
+  gap: 8px;
   background: var(--bg-primary);
   color: var(--text-primary);
   overflow: hidden;
+}
+
+/* ==================== DYNAMIC PLAN REVISION STRIP ==================== */
+.dynamic-plan-revision-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #F8FAFC;
+  border: 1px solid var(--border);
+  border-left: 3.5px solid #3B82F6;
+  border-radius: var(--radius);
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.dynamic-plan-revision-strip.is-revised {
+  background: #FFFBEB;
+  border-color: #FCD34D;
+  border-left-color: #D97706;
+}
+
+.dpr-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.dpr-badge {
+  padding: 1.5px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.dpr-badge.revised {
+  background: #FEF3C7;
+  color: #B45309;
+  border-color: #F59E0B;
+}
+
+.dpr-ver-pill,
+.dpr-snap-pill {
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #0F172A;
+}
+
+.dynamic-plan-revision-strip.is-revised .dpr-ver-pill {
+  border-color: #F59E0B;
+  color: #92400E;
+}
+
+.dynamic-plan-revision-strip.is-revised .dpr-snap-pill {
+  border-color: #818CF8;
+  background: #EEF2FF;
+  color: #3730A3;
+}
+
+.dpr-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dpr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: var(--text-secondary);
+}
+
+.dpr-chip strong {
+  color: var(--text-bright);
+  font-weight: 700;
+}
+
+.dpr-chip.chip-rebind {
+  background: #EEF2FF;
+  border-color: #C7D2FE;
+  color: #3730A3;
+}
+
+.dpr-chip.chip-rebind strong {
+  color: #312E81;
+}
+
+.dpr-chip.chip-cancel {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1E40AF;
+}
+
+.dpr-chip.chip-cancel strong {
+  color: #1D4ED8;
+}
+
+.dpr-chip.chip-pruned {
+  background: #FEF3C7;
+  border-color: #FCD34D;
+  color: #92400E;
+}
+
+.dpr-chip.chip-pruned strong {
+  color: #B45309;
+}
+
+.dpr-chip.chip-window {
+  background: #F0FDF4;
+  border-color: #86EFAC;
+  color: #166534;
+}
+
+.dpr-chip.chip-window strong {
+  color: #15803D;
 }
 
 /* ==================== TOP CONTROL BAR ==================== */

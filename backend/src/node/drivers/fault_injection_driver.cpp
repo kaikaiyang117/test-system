@@ -124,6 +124,7 @@ FaultInjectionDriver::FaultInjectionDriver(nlohmann::json node_config,
 
 std::string FaultInjectionDriver::detectContainerClusterNic() const {
     if (isSafeNic(fault_target_nic_)) return fault_target_nic_;
+    if (isSafeNic(cached_container_nic_)) return cached_container_nic_;
     if (container_name_.empty()) return "eth0";
 
     std::string prefix = extractIpPrefix2(fault_target_cidr_);
@@ -143,7 +144,10 @@ std::string FaultInjectionDriver::detectContainerClusterNic() const {
         if (rc == 0 && !out.empty()) {
             auto at = out.find('@');
             std::string nic = (at == std::string::npos) ? out : out.substr(0, at);
-            if (isSafeNic(nic)) return nic;
+            if (isSafeNic(nic)) {
+                cached_container_nic_ = nic;
+                return nic;
+            }
         }
     }
 
@@ -153,7 +157,10 @@ std::string FaultInjectionDriver::detectContainerClusterNic() const {
     if (rc2 == 0 && !out2.empty()) {
         auto at = out2.find('@');
         std::string nic = (at == std::string::npos) ? out2 : out2.substr(0, at);
-        if (isSafeNic(nic)) return nic;
+        if (isSafeNic(nic)) {
+            cached_container_nic_ = nic;
+            return nic;
+        }
     }
     return "eth0";
 }

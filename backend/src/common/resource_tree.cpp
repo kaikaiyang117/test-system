@@ -587,7 +587,10 @@ bool ResourceTree::setCommandTimeoutMs(const std::string& path, int timeout_ms) 
     return true;
 }
 
-CommandResult ResourceTree::invokeCommand(const std::string& path, const nlohmann::json& args) {
+CommandResult ResourceTree::invokeCommand(const std::string& path,
+                                          const nlohmann::json& args,
+                                          bool controlled_read_only,
+                                          bool lock_already_held) {
     std::string norm = normalizePath(path);
     // Also support legacy ".../Execute" or ".../execute" suffix
     const std::string exec_suf1 = "/Execute";
@@ -642,36 +645,62 @@ CommandResult ResourceTree::invokeCommand(const std::string& path, const nlohman
         }
     }
 
-    auto lock_attempt = lock_mgr_.tryAcquireWrite(target_lock_prefixes, norm);
-    if (!lock_attempt.acquired) {
-        const int64_t now_ms = nowEpochMs();
-        CommandResult conflict;
-        conflict.ok = false;
-        conflict.message = "路径并发写锁占用冲突: 目标子树 [" + lock_attempt.conflict_path +
-                           "] 正被命令 [" + lock_attempt.active_holder + "] 操作中";
-        conflict.data = {
-            {"lock_conflict", true},
-            {"conflict_path", lock_attempt.conflict_path},
-            {"active_holder", lock_attempt.active_holder}
-        };
-        conflict.start_epoch_ms = now_ms;
-        conflict.end_epoch_ms = now_ms;
-        conflict.duration_ms = 0.0;
+    PathLockManager::WriteLockGuard write_guard;
+    PathLockManager::ControlledReadLockGuard cread_guard;
+    if (!lock_already_held) {
+        if (controlled_read_only && !is_writable_attr) {
+            auto ro_attempt = lock_mgr_.tryAcquireControlledRead(target_lock_prefixes, norm);
+            if (!ro_attempt.acquired) {
+                const int64_t now_ms = nowEpochMs();
+                CommandResult conflict;
+                conflict.ok = false;
+                conflict.message = "路径受控读锁被并发写锁阻断: 目标子树 [" + ro_attempt.conflict_path +
+                                   "] 正被命令 [" + ro_attempt.active_holder + "] 操作中";
+                conflict.data = {
+                    {"lock_conflict", true},
+                    {"conflict_path", ro_attempt.conflict_path},
+                    {"active_holder", ro_attempt.active_holder}
+                };
+                conflict.start_epoch_ms = now_ms;
+                conflict.end_epoch_ms = now_ms;
+                conflict.duration_ms = 0.0;
+                return conflict;
+            }
+            cread_guard = std::move(ro_attempt.guard);
+        } else {
+            auto lock_attempt = lock_mgr_.tryAcquireWrite(target_lock_prefixes, norm);
+            if (!lock_attempt.acquired) {
+                const int64_t now_ms = nowEpochMs();
+                CommandResult conflict;
+                conflict.ok = false;
+                conflict.message = "路径并发写锁占用冲突: 目标子树 [" + lock_attempt.conflict_path +
+                                   "] 正被命令 [" + lock_attempt.active_holder + "] 操作中";
+                conflict.data = {
+                    {"lock_conflict", true},
+                    {"conflict_path", lock_attempt.conflict_path},
+                    {"active_holder", lock_attempt.active_holder}
+                };
+                conflict.start_epoch_ms = now_ms;
+                conflict.end_epoch_ms = now_ms;
+                conflict.duration_ms = 0.0;
 
-        CommandTraceRecord trace;
-        trace.trace_id = generateUniqueId("cmd");
-        trace.node_name = owner;
-        trace.resource_path = norm;
-        trace.command_name = cmd_name;
-        trace.params = args;
-        trace.output = conflict.data;
-        trace.start_epoch_ms = now_ms;
-        trace.end_epoch_ms = now_ms;
-        trace.duration_ms = 0.0;
-        trace.ok = false;
-        trace.message = conflict.message;
-        history_.record(std::move(trace));
-        return conflict;
+                CommandTraceRecord trace;
+                trace.trace_id = generateUniqueId("cmd");
+                trace.node_name = owner;
+                trace.resource_path = norm;
+                trace.command_name = cmd_name;
+                trace.params = args;
+                trace.output = conflict.data;
+                trace.start_epoch_ms = now_ms;
+                trace.end_epoch_ms = now_ms;
+                trace.duration_ms = 0.0;
+                trace.ok = false;
+                trace.message = conflict.message;
+                history_.record(std::move(trace));
+                return conflict;
+            }
+            write_guard = std::move(lock_attempt.guard);
+        }
     }
 
     if (is_writable_attr) {
