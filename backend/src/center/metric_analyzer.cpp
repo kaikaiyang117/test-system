@@ -37,6 +37,116 @@ std::string formatDouble3(double v) {
     return oss.str();
 }
 
+std::string formatDouble1(double v) {
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(1) << (std::round(v * 10.0) / 10.0);
+    return oss.str();
+}
+
+std::string asciiToLower(std::string s) {
+    for (char& ch : s) {
+        if (ch >= 'A' && ch <= 'Z') {
+            ch = static_cast<char>(ch - 'A' + 'a');
+        }
+    }
+    return s;
+}
+
+const nlohmann::json& unwrapCellJson(const nlohmann::json& cell) {
+    if (cell.is_object() && cell.contains("value")) {
+        return cell["value"];
+    }
+    return cell;
+}
+
+bool parseJsonDoubleValue(const nlohmann::json& raw, double& out) {
+    const nlohmann::json& v = unwrapCellJson(raw);
+    if (v.is_number()) {
+        out = v.get<double>();
+        return std::isfinite(out);
+    }
+    if (v.is_boolean()) {
+        out = v.get<bool>() ? 1.0 : 0.0;
+        return true;
+    }
+    if (v.is_string()) {
+        const std::string s = v.get<std::string>();
+        if (s == "true") {
+            out = 1.0;
+            return true;
+        }
+        if (s == "false") {
+            out = 0.0;
+            return true;
+        }
+        try {
+            std::size_t pos = 0;
+            const double d = std::stod(s, &pos);
+            if (pos == s.size() && std::isfinite(d)) {
+                out = d;
+                return true;
+            }
+        } catch (...) {
+        }
+    }
+    return false;
+}
+
+bool parseJsonInt64Value(const nlohmann::json& raw, int64_t& out) {
+    const nlohmann::json& v = unwrapCellJson(raw);
+    if (v.is_number_integer()) {
+        out = v.get<int64_t>();
+        return true;
+    }
+    if (v.is_number_unsigned()) {
+        out = static_cast<int64_t>(v.get<uint64_t>());
+        return true;
+    }
+    if (v.is_number_float()) {
+        const double d = v.get<double>();
+        if (std::isfinite(d)) {
+            out = static_cast<int64_t>(std::llround(d));
+            return true;
+        }
+    }
+    if (v.is_string()) {
+        try {
+            std::size_t pos = 0;
+            const long long parsed = std::stoll(v.get<std::string>(), &pos);
+            if (pos == v.get<std::string>().size()) {
+                out = static_cast<int64_t>(parsed);
+                return true;
+            }
+        } catch (...) {
+        }
+    }
+    return false;
+}
+
+std::string jsonStringOr(const nlohmann::json& obj,
+                         const std::string& key,
+                         const std::string& def = "") {
+    if (!obj.is_object() || !obj.contains(key) || obj[key].is_null()) return def;
+    const nlohmann::json& v = unwrapCellJson(obj[key]);
+    if (v.is_string()) return v.get<std::string>();
+    if (v.is_number_integer()) return std::to_string(v.get<int64_t>());
+    if (v.is_number_unsigned()) return std::to_string(v.get<uint64_t>());
+    if (v.is_boolean()) return v.get<bool>() ? "true" : "false";
+    return def;
+}
+
+double jsonDoubleOr(const nlohmann::json& obj, const std::string& key, double def) {
+    if (!obj.is_object() || !obj.contains(key) || obj[key].is_null()) return def;
+    double val = 0.0;
+    return parseJsonDoubleValue(obj[key], val) ? val : def;
+}
+
+int64_t jsonInt64Or(const nlohmann::json& obj, const std::string& key, int64_t def) {
+    if (!obj.is_object() || !obj.contains(key) || obj[key].is_null()) return def;
+    int64_t val = 0;
+    return parseJsonInt64Value(obj[key], val) ? val : def;
+}
+
 bool extractNumericSample(const nlohmann::json& sample, double& out) {
     if (sample.contains("numeric_value") && sample["numeric_value"].is_number()) {
         out = sample["numeric_value"].get<double>();
@@ -449,7 +559,1019 @@ void evaluateFaultRecoveryLatencyRule(
     }
 }
 
+struct PlatformPoseSample {
+    int64_t timestamp_ms = 0;
+    double east_m = 0.0;
+    double north_m = 0.0;
+    double heading_deg = 0.0;
+    bool has_heading = false;
+    std::string status;
+};
+
+struct EscortCandidateSeries {
+    std::string platform_name;
+    std::vector<PlatformPoseSample> samples;
+};
+
+struct EscortSlotSpec {
+    std::string slot_name;
+    double desired_east_m = 0.0;
+    double desired_north_m = 0.0;
+    std::string status_col;
+    std::set<std::string> exclude_statuses_lower;
+    std::vector<EscortCandidateSeries> candidates;
+};
+
+struct SlotTickEval {
+    double radial_error_m = 0.0;
+    double tangential_error_m = 0.0;
+    double position_error_m = 0.0;
+    double bearing_error_deg = 0.0;
+    bool in_band = false;
+    std::string platform_name;
+};
+
+struct AlignedFormationTick {
+    int64_t timestamp_ms = 0;
+    double max_position_error_m = 0.0;
+    bool all_in_band = false;
+    std::vector<SlotTickEval> slot_evals;
+};
+
+double wrappedAngleDiffDeg(double rad_a, double rad_b) {
+    constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+    double diff_deg = std::fabs((rad_a - rad_b) * kRadToDeg);
+    diff_deg = std::fmod(diff_deg, 360.0);
+    if (diff_deg > 180.0) {
+        diff_deg = 360.0 - diff_deg;
+    }
+    return diff_deg;
+}
+
+double interpolateHeadingDeg(double h0_deg, double h1_deg, double alpha) {
+    double diff = std::fmod(h1_deg - h0_deg, 360.0);
+    if (diff > 180.0) {
+        diff -= 360.0;
+    } else if (diff < -180.0) {
+        diff += 360.0;
+    }
+    double out = std::fmod(h0_deg + alpha * diff, 360.0);
+    if (out < 0.0) {
+        out += 360.0;
+    }
+    return out;
+}
+
+bool extractRowTimestampMs(const nlohmann::json& item,
+                           const nlohmann::json& row,
+                           int64_t& ts_out) {
+    int64_t src_ts = 0;
+    const bool has_item_src =
+        item.is_object() && item.contains("source_timestamp_ms") &&
+        !item["source_timestamp_ms"].is_null() &&
+        parseJsonInt64Value(item["source_timestamp_ms"], src_ts);
+    int64_t col_ts = 0;
+    const bool has_item_col =
+        item.is_object() && item.contains("collect_timestamp_ms") &&
+        !item["collect_timestamp_ms"].is_null() &&
+        parseJsonInt64Value(item["collect_timestamp_ms"], col_ts);
+
+    if (has_item_src) {
+        if (src_ts > 0) {
+            ts_out = src_ts;
+            return true;
+        }
+        if (src_ts == 0) {
+            ts_out = (has_item_col && col_ts > 0) ? col_ts : 0;
+            return true;
+        }
+    }
+    if (has_item_col && col_ts >= 0) {
+        ts_out = col_ts;
+        return true;
+    }
+
+    for (const char* key : {"timestamp_ms", "sim_time_ms"}) {
+        int64_t v = 0;
+        if (item.is_object() && item.contains(key) && !item[key].is_null() &&
+            parseJsonInt64Value(item[key], v) && v >= 0) {
+            ts_out = v;
+            return true;
+        }
+    }
+
+    for (const char* key : {"source_timestamp_ms", "timestamp_ms", "sim_time_ms", "仿真时间ms", "collect_timestamp_ms"}) {
+        int64_t v = 0;
+        if (row.is_object() && row.contains(key) && !row[key].is_null() &&
+            parseJsonInt64Value(row[key], v) && v >= 0) {
+            ts_out = v;
+            return true;
+        }
+    }
+    return false;
+}
+
+void normalizePoseSeries(std::vector<PlatformPoseSample>& series) {
+    if (series.empty()) return;
+    constexpr int64_t kEpochDomainThresholdMs = 100000000000LL;
+    int64_t max_ts = 0;
+    for (const auto& pt : series) {
+        max_ts = std::max(max_ts, pt.timestamp_ms);
+    }
+    if (max_ts >= kEpochDomainThresholdMs) {
+        series.erase(
+            std::remove_if(series.begin(), series.end(),
+                           [](const PlatformPoseSample& pt) { return pt.timestamp_ms <= 0; }),
+            series.end());
+    }
+    std::stable_sort(series.begin(), series.end(),
+                     [](const PlatformPoseSample& a, const PlatformPoseSample& b) {
+                         return a.timestamp_ms < b.timestamp_ms;
+                     });
+    std::vector<PlatformPoseSample> deduped;
+    deduped.reserve(series.size());
+    for (const auto& pt : series) {
+        if (!deduped.empty() && deduped.back().timestamp_ms == pt.timestamp_ms) {
+            deduped.back() = pt;
+        } else {
+            deduped.push_back(pt);
+        }
+    }
+    series = std::move(deduped);
+}
+
+bool isStatusExcluded(const std::string& status,
+                      const std::set<std::string>& excluded_lower) {
+    if (status.empty() || excluded_lower.empty()) return false;
+    return excluded_lower.count(asciiToLower(status)) > 0;
+}
+
+std::optional<PlatformPoseSample> queryPoseAtTick(
+    const std::vector<PlatformPoseSample>& series,
+    int64_t target_ts,
+    int64_t pair_window_ms,
+    const std::set<std::string>& excluded_lower,
+    bool interpolate) {
+    if (series.empty()) return std::nullopt;
+
+    auto it = std::lower_bound(
+        series.begin(), series.end(), target_ts,
+        [](const PlatformPoseSample& s, int64_t ts) { return s.timestamp_ms < ts; });
+
+    if (it != series.end() && it->timestamp_ms == target_ts) {
+        if (isStatusExcluded(it->status, excluded_lower)) return std::nullopt;
+        return *it;
+    }
+
+    if (it == series.begin()) {
+        if ((it->timestamp_ms - target_ts) <= pair_window_ms &&
+            !isStatusExcluded(it->status, excluded_lower)) {
+            return *it;
+        }
+        return std::nullopt;
+    }
+
+    if (it == series.end()) {
+        const auto& back = series.back();
+        if ((target_ts - back.timestamp_ms) <= pair_window_ms &&
+            !isStatusExcluded(back.status, excluded_lower)) {
+            return back;
+        }
+        return std::nullopt;
+    }
+
+    const auto prev = std::prev(it);
+    const int64_t span_ms = it->timestamp_ms - prev->timestamp_ms;
+    const int64_t diff_prev = target_ts - prev->timestamp_ms;
+    const int64_t diff_next = it->timestamp_ms - target_ts;
+
+    // A raw telemetry gap exceeding pair_window_ms must not be bridged across intermediate ticks
+    if (span_ms > pair_window_ms) {
+        return std::nullopt;
+    }
+
+    const bool prev_excl = isStatusExcluded(prev->status, excluded_lower);
+    const bool next_excl = isStatusExcluded(it->status, excluded_lower);
+    if (prev_excl && next_excl) {
+        return std::nullopt;
+    }
+    if (prev_excl || next_excl) {
+        if (diff_prev <= diff_next) {
+            return (!prev_excl && diff_prev <= pair_window_ms)
+                       ? std::optional<PlatformPoseSample>(*prev)
+                       : std::nullopt;
+        }
+        return (!next_excl && diff_next <= pair_window_ms)
+                   ? std::optional<PlatformPoseSample>(*it)
+                   : std::nullopt;
+    }
+
+    if (!interpolate || span_ms <= 0) {
+        const auto& nearest = (diff_prev <= diff_next) ? *prev : *it;
+        return (std::min(diff_prev, diff_next) <= pair_window_ms)
+                   ? std::optional<PlatformPoseSample>(nearest)
+                   : std::nullopt;
+    }
+
+    const double alpha = static_cast<double>(diff_prev) / static_cast<double>(span_ms);
+    PlatformPoseSample out;
+    out.timestamp_ms = target_ts;
+    out.east_m = prev->east_m + alpha * (it->east_m - prev->east_m);
+    out.north_m = prev->north_m + alpha * (it->north_m - prev->north_m);
+    if (prev->has_heading && it->has_heading) {
+        out.heading_deg = interpolateHeadingDeg(prev->heading_deg, it->heading_deg, alpha);
+        out.has_heading = true;
+    } else if (prev->has_heading || it->has_heading) {
+        out.heading_deg = prev->has_heading ? prev->heading_deg : it->heading_deg;
+        out.has_heading = true;
+    }
+    out.status = (diff_prev <= diff_next) ? prev->status : it->status;
+    return out;
+}
+
+std::unordered_map<std::string, std::vector<TimedValue>> indexNumericSamplesByPath(
+    const nlohmann::json& all_samples) {
+    std::unordered_map<std::string, std::vector<TimedValue>> by_path;
+    if (!all_samples.is_array()) return by_path;
+    for (const auto& s : all_samples) {
+        if (!s.is_object()) continue;
+        if (jsonStringOr(s, "node_name", "") == "中心评估指标") continue;
+        const std::string mpath = jsonStringOr(s, "metric_path", "");
+        if (mpath.empty()) continue;
+        double val = 0.0;
+        if (!extractNumericSample(s, val)) continue;
+        by_path[mpath].push_back({
+            jsonInt64Or(s, "timestamp_ms", int64_t{0}),
+            jsonInt64Or(s, "elapsed_run_ms", int64_t{0}),
+            val
+        });
+    }
+    for (auto& [_, vec] : by_path) {
+        std::sort(vec.begin(), vec.end(),
+                  [](const TimedValue& a, const TimedValue& b) {
+                      return a.timestamp_ms < b.timestamp_ms;
+                  });
+    }
+    return by_path;
+}
+
+std::vector<PlatformPoseSample> buildPoseSeriesFromSamplePaths(
+    const std::unordered_map<std::string, std::vector<TimedValue>>& by_path,
+    const std::string& x_path,
+    const std::string& y_path,
+    const std::string& heading_path,
+    const std::string& valid_path,
+    double valid_target,
+    int64_t pair_window_ms) {
+    std::vector<PlatformPoseSample> out;
+    if (x_path.empty() || y_path.empty()) return out;
+    auto it_x = by_path.find(x_path);
+    auto it_y = by_path.find(y_path);
+    if (it_x == by_path.end() || it_y == by_path.end() ||
+        it_x->second.empty() || it_y->second.empty()) {
+        return out;
+    }
+
+    const std::vector<TimedValue>* heading_vec = nullptr;
+    if (!heading_path.empty()) {
+        auto it_h = by_path.find(heading_path);
+        if (it_h != by_path.end() && !it_h->second.empty()) {
+            heading_vec = &it_h->second;
+        }
+    }
+    const std::vector<TimedValue>* valid_vec = nullptr;
+    if (!valid_path.empty()) {
+        auto it_v = by_path.find(valid_path);
+        if (it_v != by_path.end() && !it_v->second.empty()) {
+            valid_vec = &it_v->second;
+        }
+    }
+
+    out.reserve(it_x->second.size());
+    for (const auto& px : it_x->second) {
+        auto py = findNearestWithinMs(it_y->second, px.timestamp_ms, pair_window_ms);
+        if (!py.has_value()) continue;
+        if (valid_vec != nullptr) {
+            auto pv = findNearestWithinMs(*valid_vec, px.timestamp_ms, pair_window_ms);
+            if (!pv.has_value() || std::fabs(pv->value - valid_target) >= 1e-6) {
+                continue;
+            }
+        }
+        if (!std::isfinite(px.value) || !std::isfinite(py->value)) continue;
+        PlatformPoseSample sample;
+        sample.timestamp_ms = px.timestamp_ms;
+        sample.east_m = px.value;
+        sample.north_m = py->value;
+        if (heading_vec != nullptr) {
+            auto ph = findNearestWithinMs(*heading_vec, px.timestamp_ms, pair_window_ms);
+            if (ph.has_value() && std::isfinite(ph->value)) {
+                sample.heading_deg = ph->value;
+                sample.has_heading = true;
+            }
+        }
+        out.push_back(std::move(sample));
+    }
+    normalizePoseSeries(out);
+    return out;
+}
+
+std::unordered_map<std::string, std::vector<PlatformPoseSample>> extractPlatformSeriesFromTableRows(
+    const nlohmann::json& truth_table_rows,
+    const std::string& truth_table_path,
+    const std::string& platform_col,
+    const std::string& east_col,
+    const std::string& north_col,
+    const std::string& heading_col,
+    const std::string& status_col) {
+    std::unordered_map<std::string, std::vector<PlatformPoseSample>> by_platform;
+    if (!truth_table_rows.is_array() || platform_col.empty() || east_col.empty() || north_col.empty()) {
+        return by_platform;
+    }
+
+    for (const auto& item : truth_table_rows) {
+        if (!item.is_object()) continue;
+
+        if (!truth_table_path.empty() && item.contains("table_path") && item["table_path"].is_string()) {
+            const std::string item_tbl = item["table_path"].get<std::string>();
+            if (!item_tbl.empty() && item_tbl != truth_table_path) {
+                continue;
+            }
+        }
+
+        nlohmann::json parsed_row;
+        const nlohmann::json* row_ptr = &item;
+        if (item.contains("row") && item["row"].is_object()) {
+            row_ptr = &item["row"];
+        } else if (item.contains("row_json") && item["row_json"].is_string()) {
+            try {
+                parsed_row = nlohmann::json::parse(item["row_json"].get<std::string>());
+                if (parsed_row.is_object()) {
+                    row_ptr = &parsed_row;
+                }
+            } catch (...) {
+                continue;
+            }
+        }
+
+        const nlohmann::json& row = *row_ptr;
+        if (!row.is_object()) continue;
+
+        const std::string pname = jsonStringOr(row, platform_col, "");
+        if (pname.empty()) continue;
+
+        if (!row.contains(east_col) || !row.contains(north_col)) continue;
+        double east_m = 0.0;
+        double north_m = 0.0;
+        if (!parseJsonDoubleValue(row[east_col], east_m) ||
+            !parseJsonDoubleValue(row[north_col], north_m)) {
+            continue;
+        }
+
+        int64_t ts_ms = 0;
+        if (!extractRowTimestampMs(item, row, ts_ms)) {
+            continue;
+        }
+
+        PlatformPoseSample pose;
+        pose.timestamp_ms = ts_ms;
+        pose.east_m = east_m;
+        pose.north_m = north_m;
+        if (!heading_col.empty() && row.contains(heading_col)) {
+            double hdg = 0.0;
+            if (parseJsonDoubleValue(row[heading_col], hdg)) {
+                pose.heading_deg = hdg;
+                pose.has_heading = true;
+            }
+        }
+        if (!status_col.empty() && row.contains(status_col)) {
+            pose.status = jsonStringOr(row, status_col, "");
+        }
+        by_platform[pname].push_back(std::move(pose));
+    }
+
+    for (auto& [_, vec] : by_platform) {
+        normalizePoseSeries(vec);
+    }
+    return by_platform;
+}
+
 }  // namespace
+
+nlohmann::json MetricAnalyzer::evaluateEscortFormationRuleData(
+    const nlohmann::json& rule,
+    const nlohmann::json& truth_table_rows,
+    const nlohmann::json& metric_samples) {
+    const std::string name_prefix = jsonStringOr(rule, "name_prefix", "双侧伴随围控");
+    const std::string derived_path = jsonStringOr(
+        rule, "derived_sample_path", "/root/中心评估指标/" + name_prefix + "最大合位置误差m");
+
+    auto makeEmptyResult = [&]() -> nlohmann::json {
+        return {
+            {"valid", false},
+            {"has_data", false},
+            {"converged", false},
+            {"reconverged", false},
+            {"tick_count", 0},
+            {"eval_tick_count", 0},
+            {"radial_error_m", 0.0},
+            {"tangential_error_m", 0.0},
+            {"position_error_m", 0.0},
+            {"bearing_error_deg", 0.0},
+            {"max_position_error_m", 0.0},
+            {"enter_band_epoch_ms", int64_t{0}},
+            {"converged_hold_epoch_ms", int64_t{0}},
+            {"converged_elapsed_ms", int64_t{0}},
+            {"derived_sample_path", derived_path},
+            {"slots", nlohmann::json::array()},
+            {"metrics", nlohmann::json::array()},
+            {"derived_samples", nlohmann::json::array()}
+        };
+    };
+
+    if (!rule.is_object() || !rule.contains("escorts") || !rule["escorts"].is_array() ||
+        rule["escorts"].empty()) {
+        return makeEmptyResult();
+    }
+
+    const std::string run_id = jsonStringOr(rule, "run_id", "");
+    const std::string truth_table_path = jsonStringOr(rule, "truth_table_path", "");
+    const std::string target_platform_name = jsonStringOr(rule, "target_platform_name", "");
+    const std::string platform_col = jsonStringOr(rule, "platform_col", "平台名称");
+    const std::string east_col = jsonStringOr(rule, "east_col", "东向真值m");
+    const std::string north_col = jsonStringOr(rule, "north_col", "北向真值m");
+    const std::string heading_col = jsonStringOr(rule, "heading_col", "航向deg");
+    const std::string default_status_col = jsonStringOr(rule, "status_col", "平台状态");
+    const std::string truth_x_path = jsonStringOr(rule, "truth_x_path", "");
+    const std::string truth_y_path = jsonStringOr(rule, "truth_y_path", "");
+    const std::string truth_heading_path = jsonStringOr(rule, "truth_heading_path", "");
+
+    const int64_t align_step_ms = std::max<int64_t>(10, jsonInt64Or(rule, "align_step_ms", int64_t{100}));
+    const int64_t pair_window_ms = std::max<int64_t>(10, jsonInt64Or(rule, "pair_window_ms", int64_t{500}));
+    const double radial_threshold_m = jsonDoubleOr(rule, "radial_threshold_m", 20.0);
+    const double tangential_threshold_m = jsonDoubleOr(rule, "tangential_threshold_m", 40.0);
+    const double position_threshold_m = jsonDoubleOr(rule, "position_threshold_m", 50.0);
+    const double bearing_threshold_deg = jsonDoubleOr(rule, "bearing_threshold_deg", 10.0);
+    const int64_t hold_duration_ms = std::max<int64_t>(0, jsonInt64Or(rule, "hold_duration_ms", int64_t{2000}));
+    const bool radial_projected = (jsonStringOr(rule, "radial_mode", "range_diff") == "projected");
+    const bool interpolate_timeline = (jsonStringOr(rule, "align_mode", "interpolate") != "nearest");
+
+    std::set<std::string> default_excluded_lower = {"fault", "offline", "disabled"};
+    if (rule.contains("exclude_statuses") && rule["exclude_statuses"].is_array()) {
+        default_excluded_lower.clear();
+        for (const auto& item : rule["exclude_statuses"]) {
+            if (item.is_string() && !item.get<std::string>().empty()) {
+                default_excluded_lower.insert(asciiToLower(item.get<std::string>()));
+            }
+        }
+    }
+
+    const auto by_path = indexNumericSamplesByPath(metric_samples);
+
+    // Cache table extractions keyed by status_col so custom per-slot status_col is supported in O(N)
+    std::unordered_map<std::string, std::unordered_map<std::string, std::vector<PlatformPoseSample>>> table_cache;
+    auto getTableMapForStatusCol =
+        [&](const std::string& st_col) -> const std::unordered_map<std::string, std::vector<PlatformPoseSample>>& {
+        auto it = table_cache.find(st_col);
+        if (it == table_cache.end()) {
+            it = table_cache.emplace(
+                st_col,
+                extractPlatformSeriesFromTableRows(
+                    truth_table_rows, truth_table_path, platform_col,
+                    east_col, north_col, heading_col, st_col)).first;
+        }
+        return it->second;
+    };
+
+    // 1. Extract target trajectory from truth_table_rows, falling back to metric_samples (truth_x_path / truth_y_path)
+    std::vector<PlatformPoseSample> target_series;
+    if (!target_platform_name.empty()) {
+        const auto& tbl_map = getTableMapForStatusCol(default_status_col);
+        auto it_t = tbl_map.find(target_platform_name);
+        if (it_t != tbl_map.end()) {
+            target_series = it_t->second;
+        }
+    }
+    if (target_series.empty() && !truth_x_path.empty() && !truth_y_path.empty()) {
+        target_series = buildPoseSeriesFromSamplePaths(
+            by_path, truth_x_path, truth_y_path, truth_heading_path, "", 1.0, pair_window_ms);
+    }
+    if (target_series.empty()) {
+        return makeEmptyResult();
+    }
+
+    // 2. Extract candidate escort trajectories per slot
+    std::vector<EscortSlotSpec> slots;
+    slots.reserve(rule["escorts"].size());
+    std::size_t slot_idx = 0;
+    for (const auto& scfg : rule["escorts"]) {
+        if (!scfg.is_object()) continue;
+        ++slot_idx;
+        EscortSlotSpec slot;
+        slot.slot_name = jsonStringOr(scfg, "slot_name", "阵位" + std::to_string(slot_idx));
+        slot.desired_east_m = jsonDoubleOr(scfg, "desired_offset_east_m", 0.0);
+        slot.desired_north_m = jsonDoubleOr(scfg, "desired_offset_north_m", 0.0);
+        slot.status_col = jsonStringOr(scfg, "status_col", default_status_col);
+        slot.exclude_statuses_lower = default_excluded_lower;
+        if (scfg.contains("exclude_statuses") && scfg["exclude_statuses"].is_array()) {
+            slot.exclude_statuses_lower.clear();
+            for (const auto& ex : scfg["exclude_statuses"]) {
+                if (ex.is_string() && !ex.get<std::string>().empty()) {
+                    slot.exclude_statuses_lower.insert(asciiToLower(ex.get<std::string>()));
+                }
+            }
+        }
+
+        std::vector<std::string> cand_names;
+        if (scfg.contains("candidate_platforms") && scfg["candidate_platforms"].is_array()) {
+            for (const auto& cp : scfg["candidate_platforms"]) {
+                if (cp.is_string() && !cp.get<std::string>().empty()) {
+                    cand_names.push_back(cp.get<std::string>());
+                }
+            }
+        } else {
+            const std::string single_pf = jsonStringOr(scfg, "platform", "");
+            if (!single_pf.empty()) {
+                cand_names.push_back(single_pf);
+            }
+        }
+
+        const auto& tbl_map = getTableMapForStatusCol(slot.status_col);
+        for (const auto& cname : cand_names) {
+            auto it_c = tbl_map.find(cname);
+            if (it_c != tbl_map.end() && !it_c->second.empty()) {
+                slot.candidates.push_back({cname, it_c->second});
+            }
+        }
+
+        // Fallback to metric_samples (candidate_sources or x_path/y_path) when table rows have no matching series
+        if (slot.candidates.empty()) {
+            if (scfg.contains("candidate_sources") && scfg["candidate_sources"].is_array()) {
+                std::size_t src_idx = 0;
+                for (const auto& src : scfg["candidate_sources"]) {
+                    if (!src.is_object()) continue;
+                    ++src_idx;
+                    const std::string sx = jsonStringOr(src, "x_path", "");
+                    const std::string sy = jsonStringOr(src, "y_path", "");
+                    const std::string sh = jsonStringOr(src, "heading_path", "");
+                    const std::string sv = jsonStringOr(src, "valid_path", "");
+                    const double sv_val = jsonDoubleOr(src, "valid_value", 1.0);
+                    std::string label = jsonStringOr(src, "platform", jsonStringOr(src, "node", ""));
+                    if (label.empty()) {
+                        label = (src_idx <= cand_names.size()) ? cand_names[src_idx - 1]
+                                                               : (slot.slot_name + "#候选" + std::to_string(src_idx));
+                    }
+                    auto s_vec = buildPoseSeriesFromSamplePaths(
+                        by_path, sx, sy, sh, sv, sv_val, pair_window_ms);
+                    if (!s_vec.empty()) {
+                        slot.candidates.push_back({label, std::move(s_vec)});
+                    }
+                }
+            }
+            const std::string sx = jsonStringOr(scfg, "x_path", "");
+            const std::string sy = jsonStringOr(scfg, "y_path", "");
+            if (slot.candidates.empty() && !sx.empty() && !sy.empty()) {
+                const std::string sh = jsonStringOr(scfg, "heading_path", "");
+                const std::string sv = jsonStringOr(scfg, "valid_path", "");
+                const double sv_val = jsonDoubleOr(scfg, "valid_value", 1.0);
+                const std::string label = !cand_names.empty() ? cand_names.front() : slot.slot_name;
+                auto s_vec = buildPoseSeriesFromSamplePaths(
+                    by_path, sx, sy, sh, sv, sv_val, pair_window_ms);
+                if (!s_vec.empty()) {
+                    slot.candidates.push_back({label, std::move(s_vec)});
+                }
+            }
+        }
+
+        if (slot.candidates.empty()) {
+            return makeEmptyResult();
+        }
+        slots.push_back(std::move(slot));
+    }
+
+    if (slots.empty()) {
+        return makeEmptyResult();
+    }
+
+    // 3. Determine timeline bounds [t_start, t_end]
+    int64_t t_start = target_series.front().timestamp_ms;
+    int64_t t_end = target_series.back().timestamp_ms;
+    for (const auto& slot : slots) {
+        for (const auto& cand : slot.candidates) {
+            if (!cand.samples.empty()) {
+                t_start = std::min(t_start, cand.samples.front().timestamp_ms);
+                t_end = std::max(t_end, cand.samples.back().timestamp_ms);
+            }
+        }
+    }
+    if (t_end < t_start) {
+        return makeEmptyResult();
+    }
+
+    constexpr int64_t kMaxAlignedTicks = 500000;
+    int64_t eff_step_ms = align_step_ms;
+    if ((t_end - t_start) / eff_step_ms > kMaxAlignedTicks) {
+        eff_step_ms = std::max<int64_t>(eff_step_ms, (t_end - t_start) / kMaxAlignedTicks);
+    }
+
+    std::vector<int64_t> grid_ticks;
+    grid_ticks.reserve(static_cast<std::size_t>((t_end - t_start) / eff_step_ms) + 2);
+    for (int64_t t = t_start; t <= t_end; t += eff_step_ms) {
+        grid_ticks.push_back(t);
+    }
+    if (!grid_ticks.empty() && grid_ticks.back() < t_end) {
+        grid_ticks.push_back(t_end);
+    }
+
+    // Determine effective run_start_ms in the same clock domain as [t_start, t_end]
+    constexpr int64_t kEpochDomainThresholdMs = 100000000000LL;
+    int64_t eff_run_start_ms = t_start;
+    const bool timeline_is_epoch = (t_start >= kEpochDomainThresholdMs);
+    if (rule.contains("run_start_ms") && !rule["run_start_ms"].is_null()) {
+        const int64_t cfg_start = jsonInt64Or(rule, "run_start_ms", t_start);
+        const bool cfg_is_epoch = (cfg_start >= kEpochDomainThresholdMs);
+        if (cfg_is_epoch == timeline_is_epoch && cfg_start <= t_end) {
+            eff_run_start_ms = cfg_start;
+        }
+    } else if (metric_samples.is_array()) {
+        for (const auto& s : metric_samples) {
+            if (!s.is_object()) continue;
+            const int64_t sts = jsonInt64Or(s, "timestamp_ms", int64_t{-1});
+            const int64_t sel = jsonInt64Or(s, "elapsed_run_ms", int64_t{-1});
+            if (sts >= 0 && sel >= 0) {
+                const int64_t inferred = sts - sel;
+                const bool inf_is_epoch = (inferred >= kEpochDomainThresholdMs);
+                if (inf_is_epoch == timeline_is_epoch && inferred <= t_end) {
+                    eff_run_start_ms = inferred;
+                    break;
+                }
+            }
+        }
+    }
+
+    const int64_t raw_cfg_run_start_ms = jsonInt64Or(rule, "run_start_ms", int64_t{0});
+
+    // 4. Evaluate 4 spatial error metrics across aligned timeline & track continuous hold
+    const std::size_t num_slots = slots.size();
+    const std::set<std::string> empty_excluded;
+    constexpr double kThresholdEps = 1e-9;
+
+    std::vector<AlignedFormationTick> aligned_ticks;
+    aligned_ticks.reserve(grid_ticks.size());
+
+    bool streak_active = false;
+    bool streak_qualified = false;
+    int64_t streak_enter_ms = 0;
+    int64_t prev_in_band_tick_ms = 0;
+
+    bool converged = false;
+    int64_t first_enter_band_ms = 0;
+    int64_t first_converged_hold_ms = 0;
+    int64_t last_enter_band_ms = 0;
+    int qualified_streak_count = 0;
+
+    std::vector<std::size_t> slot_in_band_counts(num_slots, 0);
+    std::vector<std::set<std::string>> slot_selected_platforms(num_slots);
+    std::vector<std::string> slot_final_platform(num_slots);
+
+    for (const int64_t tick_ms : grid_ticks) {
+        if (streak_active && (tick_ms - prev_in_band_tick_ms) > pair_window_ms) {
+            streak_active = false;
+            streak_qualified = false;
+        }
+
+        auto target_pose = queryPoseAtTick(
+            target_series, tick_ms, pair_window_ms, empty_excluded, interpolate_timeline);
+        if (!target_pose.has_value()) {
+            streak_active = false;
+            streak_qualified = false;
+            continue;
+        }
+
+        AlignedFormationTick tick_eval;
+        tick_eval.timestamp_ms = tick_ms;
+        tick_eval.slot_evals.resize(num_slots);
+        tick_eval.all_in_band = true;
+        tick_eval.max_position_error_m = 0.0;
+
+        bool all_slots_available = true;
+        for (std::size_t i = 0; i < num_slots; ++i) {
+            const auto& slot = slots[i];
+            const double d_east = slot.desired_east_m;
+            const double d_north = slot.desired_north_m;
+
+            const PlatformPoseSample* best_pose = nullptr;
+            PlatformPoseSample best_pose_storage;
+            std::string best_platform;
+            double best_pos_err = std::numeric_limits<double>::infinity();
+
+            for (const auto& cand : slot.candidates) {
+                auto cpose = queryPoseAtTick(
+                    cand.samples, tick_ms, pair_window_ms,
+                    slot.exclude_statuses_lower, interpolate_timeline);
+                if (!cpose.has_value()) continue;
+                const double r_e = cpose->east_m - target_pose->east_m;
+                const double r_n = cpose->north_m - target_pose->north_m;
+                const double pos_err = std::hypot(r_e - d_east, r_n - d_north);
+                if (!std::isfinite(pos_err)) continue;
+                if (pos_err < best_pos_err) {
+                    best_pos_err = pos_err;
+                    best_pose_storage = *cpose;
+                    best_pose = &best_pose_storage;
+                    best_platform = cand.platform_name;
+                }
+            }
+
+            if (best_pose == nullptr) {
+                all_slots_available = false;
+                break;
+            }
+
+            const double r_e = best_pose->east_m - target_pose->east_m;
+            const double r_n = best_pose->north_m - target_pose->north_m;
+            const double r_actual = std::hypot(r_e, r_n);
+            const double r_desired = std::hypot(d_east, d_north);
+            const double e_e = r_e - d_east;
+            const double e_n = r_n - d_north;
+
+            double radial_err = 0.0;
+            double tangential_err = 0.0;
+            double bearing_err_deg = 0.0;
+            if (r_desired > 1e-9) {
+                const double er_x = d_east / r_desired;
+                const double er_y = d_north / r_desired;
+                const double et_x = -er_y;
+                const double et_y = er_x;
+                if (radial_projected) {
+                    radial_err = std::fabs(e_e * er_x + e_n * er_y);
+                } else {
+                    radial_err = std::fabs(r_actual - r_desired);
+                }
+                tangential_err = std::fabs(e_e * et_x + e_n * et_y);
+                if (r_actual > 1e-9) {
+                    bearing_err_deg = wrappedAngleDiffDeg(
+                        std::atan2(r_e, r_n), std::atan2(d_east, d_north));
+                } else {
+                    bearing_err_deg = 180.0;
+                }
+            } else {
+                radial_err = r_actual;
+                tangential_err = 0.0;
+                bearing_err_deg = 0.0;
+            }
+
+            const double position_err = std::hypot(e_e, e_n);
+            const bool slot_ok =
+                (radial_err <= radial_threshold_m + kThresholdEps) &&
+                (tangential_err <= tangential_threshold_m + kThresholdEps) &&
+                (position_err <= position_threshold_m + kThresholdEps) &&
+                (bearing_err_deg <= bearing_threshold_deg + kThresholdEps);
+
+            tick_eval.slot_evals[i] = {
+                radial_err,
+                tangential_err,
+                position_err,
+                bearing_err_deg,
+                slot_ok,
+                best_platform
+            };
+            if (slot_ok) {
+                ++slot_in_band_counts[i];
+            } else {
+                tick_eval.all_in_band = false;
+            }
+            tick_eval.max_position_error_m = std::max(tick_eval.max_position_error_m, position_err);
+            if (!best_platform.empty()) {
+                slot_selected_platforms[i].insert(best_platform);
+                slot_final_platform[i] = best_platform;
+            }
+        }
+
+        if (!all_slots_available) {
+            streak_active = false;
+            streak_qualified = false;
+            continue;
+        }
+
+        if (tick_eval.all_in_band) {
+            if (!streak_active) {
+                streak_active = true;
+                streak_qualified = false;
+                streak_enter_ms = tick_ms;
+            }
+            prev_in_band_tick_ms = tick_ms;
+            if ((tick_ms - streak_enter_ms) >= hold_duration_ms) {
+                if (!converged) {
+                    converged = true;
+                    first_enter_band_ms = streak_enter_ms;
+                    first_converged_hold_ms = tick_ms;
+                }
+                if (!streak_qualified) {
+                    streak_qualified = true;
+                    ++qualified_streak_count;
+                    last_enter_band_ms = streak_enter_ms;
+                }
+            }
+        } else {
+            streak_active = false;
+            streak_qualified = false;
+        }
+
+        aligned_ticks.push_back(std::move(tick_eval));
+    }
+
+    if (aligned_ticks.empty()) {
+        return makeEmptyResult();
+    }
+
+    // 5. Select post-convergence window (or tail window if not converged) for steady-state error means
+    std::vector<const AlignedFormationTick*> eval_ticks;
+    if (converged) {
+        const int64_t eval_from_ms = last_enter_band_ms;
+        for (const auto& tk : aligned_ticks) {
+            if (tk.timestamp_ms >= eval_from_ms) {
+                eval_ticks.push_back(&tk);
+            }
+        }
+    } else {
+        const int64_t total_span_ms = std::max<int64_t>(0, aligned_ticks.back().timestamp_ms - aligned_ticks.front().timestamp_ms);
+        const int64_t tail_span_ms = std::max<int64_t>(hold_duration_ms, total_span_ms / 4);
+        const int64_t tail_cutoff_ms = aligned_ticks.back().timestamp_ms - tail_span_ms;
+        for (const auto& tk : aligned_ticks) {
+            if (tk.timestamp_ms >= tail_cutoff_ms) {
+                eval_ticks.push_back(&tk);
+            }
+        }
+    }
+    if (eval_ticks.empty()) {
+        const std::size_t fallback_n = std::max<std::size_t>(1, aligned_ticks.size() / 4);
+        for (std::size_t idx = aligned_ticks.size() - fallback_n; idx < aligned_ticks.size(); ++idx) {
+            eval_ticks.push_back(&aligned_ticks[idx]);
+        }
+    }
+
+    std::vector<double> slot_sum_radial(num_slots, 0.0);
+    std::vector<double> slot_sum_tangential(num_slots, 0.0);
+    std::vector<double> slot_sum_position(num_slots, 0.0);
+    std::vector<double> slot_sum_bearing(num_slots, 0.0);
+    double total_radial = 0.0;
+    double total_tangential = 0.0;
+    double total_position = 0.0;
+    double total_bearing = 0.0;
+
+    for (const auto* tk : eval_ticks) {
+        for (std::size_t i = 0; i < num_slots; ++i) {
+            const auto& se = tk->slot_evals[i];
+            slot_sum_radial[i] += se.radial_error_m;
+            slot_sum_tangential[i] += se.tangential_error_m;
+            slot_sum_position[i] += se.position_error_m;
+            slot_sum_bearing[i] += se.bearing_error_deg;
+            total_radial += se.radial_error_m;
+            total_tangential += se.tangential_error_m;
+            total_position += se.position_error_m;
+            total_bearing += se.bearing_error_deg;
+        }
+    }
+
+    const double eval_tick_d = static_cast<double>(eval_ticks.size());
+    const double total_pairs_d = eval_tick_d * static_cast<double>(num_slots);
+    const double mean_radial = total_radial / total_pairs_d;
+    const double mean_tangential = total_tangential / total_pairs_d;
+    const double mean_position = total_position / total_pairs_d;
+    const double mean_bearing = total_bearing / total_pairs_d;
+
+    double peak_max_position = 0.0;
+    nlohmann::json derived_samples = nlohmann::json::array();
+    for (const auto& tk : aligned_ticks) {
+        peak_max_position = std::max(peak_max_position, tk.max_position_error_m);
+        const int64_t elapsed_ms = std::max<int64_t>(0, tk.timestamp_ms - eff_run_start_ms);
+        const int64_t sample_ts_ms =
+            (!timeline_is_epoch && raw_cfg_run_start_ms >= kEpochDomainThresholdMs)
+                ? (raw_cfg_run_start_ms + elapsed_ms)
+                : tk.timestamp_ms;
+        const double rounded = round3(tk.max_position_error_m);
+        derived_samples.push_back({
+            {"run_id", run_id},
+            {"stage", "测试执行"},
+            {"node_name", "中心评估指标"},
+            {"metric_path", derived_path},
+            {"timestamp_ms", sample_ts_ms},
+            {"elapsed_run_ms", elapsed_ms},
+            {"value_text", formatDouble3(rounded)},
+            {"numeric_value", rounded}
+        });
+    }
+
+    nlohmann::json slots_summary = nlohmann::json::array();
+    std::string slot_desc;
+    for (std::size_t i = 0; i < num_slots; ++i) {
+        if (!slot_desc.empty()) slot_desc += "+";
+        slot_desc += slots[i].slot_name;
+        nlohmann::json pfs = nlohmann::json::array();
+        for (const auto& pf : slot_selected_platforms[i]) {
+            pfs.push_back(pf);
+        }
+        slots_summary.push_back({
+            {"slot_name", slots[i].slot_name},
+            {"desired_offset_east_m", slots[i].desired_east_m},
+            {"desired_offset_north_m", slots[i].desired_north_m},
+            {"radial_error_m", round3(slot_sum_radial[i] / eval_tick_d)},
+            {"tangential_error_m", round3(slot_sum_tangential[i] / eval_tick_d)},
+            {"position_error_m", round3(slot_sum_position[i] / eval_tick_d)},
+            {"bearing_error_deg", round3(slot_sum_bearing[i] / eval_tick_d)},
+            {"in_band_tick_count", slot_in_band_counts[i]},
+            {"selected_platforms", std::move(pfs)},
+            {"final_platform", slot_final_platform[i]}
+        });
+    }
+
+    const int64_t converged_elapsed_ms =
+        converged ? std::max<int64_t>(0, first_enter_band_ms - eff_run_start_ms) : int64_t{0};
+    const bool reconverged = (qualified_streak_count >= 2);
+    const std::string window_desc = converged ? "收敛保持期" : "尾段评估窗";
+
+    const std::string radial_metric_name =
+        jsonStringOr(rule, "radial_metric_name", name_prefix + "径向距离误差");
+    const std::string tangential_metric_name =
+        jsonStringOr(rule, "tangential_metric_name", name_prefix + "切向位置误差");
+    const std::string position_metric_name =
+        jsonStringOr(rule, "position_metric_name", name_prefix + "合位置欧氏误差");
+    const std::string bearing_metric_name =
+        jsonStringOr(rule, "bearing_metric_name", name_prefix + "方位角偏差");
+    const std::string hold_metric_name =
+        jsonStringOr(rule, "hold_convergence_metric_name", name_prefix + "连续保持收敛耗时");
+
+    nlohmann::json rule_metrics = nlohmann::json::array();
+    rule_metrics.push_back({
+        {"metric_name", radial_metric_name},
+        {"metric_value", round3(mean_radial)},
+        {"unit", "m"},
+        {"detail", "各伴随阵位(" + slot_desc + ")" + window_desc + "平均径向距离误差 (阈值 <= " +
+                   formatDouble1(radial_threshold_m) + "m, 评估 " +
+                   std::to_string(eval_ticks.size()) + " 步)"}
+    });
+    rule_metrics.push_back({
+        {"metric_name", tangential_metric_name},
+        {"metric_value", round3(mean_tangential)},
+        {"unit", "m"},
+        {"detail", "各伴随阵位(" + slot_desc + ")" + window_desc + "平均切向位置误差 (阈值 <= " +
+                   formatDouble1(tangential_threshold_m) + "m)"}
+    });
+    rule_metrics.push_back({
+        {"metric_name", position_metric_name},
+        {"metric_value", round3(mean_position)},
+        {"unit", "m"},
+        {"detail", "各伴随阵位(" + slot_desc + ")" + window_desc + "平均合位置欧氏误差 (阈值 <= " +
+                   formatDouble1(position_threshold_m) + "m)"}
+    });
+    rule_metrics.push_back({
+        {"metric_name", bearing_metric_name},
+        {"metric_value", round3(mean_bearing)},
+        {"unit", "deg"},
+        {"detail", "各伴随阵位(" + slot_desc + ")" + window_desc + "平均方位角偏差 (阈值 <= " +
+                   formatDouble1(bearing_threshold_deg) + "deg)"}
+    });
+    if (converged) {
+        rule_metrics.push_back({
+            {"metric_name", hold_metric_name},
+            {"metric_value", static_cast<double>(converged_elapsed_ms)},
+            {"unit", "ms"},
+            {"detail", "全阵位(" + slot_desc + ")同时满足四项阈值(径向<=" +
+                       formatDouble1(radial_threshold_m) + "m, 切向<=" +
+                       formatDouble1(tangential_threshold_m) + "m, 合位置<=" +
+                       formatDouble1(position_threshold_m) + "m, 方位角<=" +
+                       formatDouble1(bearing_threshold_deg) + "deg)并连续保持 >= " +
+                       std::to_string(hold_duration_ms) + "ms 的首次入带收敛耗时"}
+        });
+    }
+
+    return {
+        {"valid", true},
+        {"has_data", true},
+        {"converged", converged},
+        {"reconverged", reconverged},
+        {"tick_count", aligned_ticks.size()},
+        {"eval_tick_count", eval_ticks.size()},
+        {"align_step_ms", eff_step_ms},
+        {"pair_window_ms", pair_window_ms},
+        {"hold_duration_ms", hold_duration_ms},
+        {"timeline_start_ms", t_start},
+        {"timeline_end_ms", t_end},
+        {"run_start_ms", eff_run_start_ms},
+        {"enter_band_epoch_ms", converged ? first_enter_band_ms : int64_t{0}},
+        {"converged_hold_epoch_ms", converged ? first_converged_hold_ms : int64_t{0}},
+        {"converged_elapsed_ms", converged ? converged_elapsed_ms : int64_t{0}},
+        {"final_enter_band_epoch_ms", converged ? last_enter_band_ms : int64_t{0}},
+        {"radial_error_m", round3(mean_radial)},
+        {"tangential_error_m", round3(mean_tangential)},
+        {"position_error_m", round3(mean_position)},
+        {"bearing_error_deg", round3(mean_bearing)},
+        {"max_position_error_m", round3(peak_max_position)},
+        {"derived_sample_path", derived_path},
+        {"slots", std::move(slots_summary)},
+        {"metrics", std::move(rule_metrics)},
+        {"derived_samples", std::move(derived_samples)}
+    };
+}
 
 nlohmann::json MetricAnalyzer::analyzeAndPersist(const std::string& run_id,
                                                  SqliteStore& store,
@@ -500,6 +1622,50 @@ nlohmann::json MetricAnalyzer::analyzeAndPersist(const std::string& run_id,
             } else if (rtype == "fault_recovery_latency") {
                 evaluateFaultRecoveryLatencyRule(
                     rule, step_logs, assertion_results, by_path, metrics_to_save);
+            } else if (rtype == "escort_formation_error") {
+                const std::string truth_table_path = jsonStringOr(rule, "truth_table_path", "");
+                const nlohmann::json truth_table_rows =
+                    store.queryTableWindowRows(run_id, "", 0, "", truth_table_path, 250000);
+                nlohmann::json rule_with_ctx = rule;
+                if (!rule_with_ctx.contains("run_id")) {
+                    rule_with_ctx["run_id"] = run_id;
+                }
+                if (!rule_with_ctx.contains("run_start_ms") && run_start_ms > 0) {
+                    rule_with_ctx["run_start_ms"] = run_start_ms;
+                }
+
+                const nlohmann::json eval_res =
+                    evaluateEscortFormationRuleData(rule_with_ctx, truth_table_rows, all_samples);
+                if (eval_res.value("has_data", false)) {
+                    const std::string derived_path = jsonStringOr(eval_res, "derived_sample_path", "");
+                    if (!derived_path.empty() &&
+                        eval_res.contains("derived_samples") &&
+                        eval_res["derived_samples"].is_array() &&
+                        !eval_res["derived_samples"].empty()) {
+                        bool already_persisted = false;
+                        for (const auto& s : all_samples) {
+                            if (s.value("node_name", "") == "中心评估指标" &&
+                                s.value("metric_path", "") == derived_path) {
+                                already_persisted = true;
+                                break;
+                            }
+                        }
+                        if (!already_persisted) {
+                            std::vector<nlohmann::json> derived_batch;
+                            derived_batch.reserve(eval_res["derived_samples"].size());
+                            for (const auto& ds : eval_res["derived_samples"]) {
+                                derived_batch.push_back(ds);
+                            }
+                            store.insertSampleBatch(derived_batch);
+                        }
+                    }
+
+                    if (eval_res.contains("metrics") && eval_res["metrics"].is_array()) {
+                        for (const auto& m : eval_res["metrics"]) {
+                            metrics_to_save.push_back(m);
+                        }
+                    }
+                }
             }
         }
     }

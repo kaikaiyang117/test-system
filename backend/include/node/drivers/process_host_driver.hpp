@@ -33,9 +33,13 @@ private:
 
     double sampleCpuPercent();
     void sampleMemStats(double& used_pct, int64_t& avail_mb);
-    std::string inspectContainerState(const std::string& container_name);
-    std::string inspectRuntimeStateLocked(int64_t* out_pid = nullptr);
+    std::string inspectContainerState(const std::string& container_name) const;
+    std::string inspectRuntimeStateLocked(int64_t* out_pid = nullptr) const;
     int64_t resolveProcessPidLocked() const;
+    int64_t queryCoreProcessPid() const;
+    int64_t queryAuxProcessPid() const;
+    int64_t getCoreProcessPidThrottled(int64_t min_interval_ms = 500);
+    int64_t getAuxProcessPidThrottled(int64_t min_interval_ms = 500);
 
     void invalidateContainerCache();
     void invalidateContainerCacheLocked();
@@ -66,11 +70,24 @@ private:
     std::string restart_cmd_;
     std::string workdir_;
 
+    // Generic config-driven core & auxiliary process inspection fields
+    std::string core_process_match_;
+    std::string aux_label_;
+    std::string aux_process_match_;
+    std::string aux_restart_cmd_;
+    bool has_aux_service_ = false;
+
     ResourceTree& tree_;
 
     std::mutex cpu_mtx_;
     uint64_t prev_total_jiffies_ = 0;
     uint64_t prev_idle_jiffies_ = 0;
+
+    mutable std::mutex pid_query_mtx_;
+    int64_t cached_core_pid_ = 0;
+    int64_t last_core_pid_query_ms_ = 0;
+    int64_t cached_aux_pid_ = 0;
+    int64_t last_aux_pid_query_ms_ = 0;
 
     mutable std::mutex container_mtx_;
     int64_t cached_container_pid_ = 0;

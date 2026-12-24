@@ -1,0 +1,93 @@
+{
+  "dataset_id": "sc02_standard_4probe_tracks",
+  "description": "场景二离线回放跨部署一致性与中继转发评估参考真值（仅用于离线后评估，严禁注入被测CRMS节点）",
+  "frame_count": 12,
+  "interval_ms": 1000,
+  "probe_nodes": [
+    "固定翼无人机",
+    "1号无人艇",
+    "2号无人艇",
+    "3号无人艇"
+  ],
+  "frames": [
+    {
+      "frame_idx": 0,
+      "sim_time_ms": 22000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 1,
+      "sim_time_ms": 23000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 2,
+      "sim_time_ms": 24000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 3,
+      "sim_time_ms": 25000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 4,
+      "sim_time_ms": 26000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 5,
+      "sim_time_ms": 27000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 6,
+      "sim_time_ms": 28000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 7,
+      "sim_time_ms": 29000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 8,
+      "sim_time_ms": 30000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 9,
+      "sim_time_ms": 31000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 10,
+      "sim_time_ms": 32000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    },
+    {
+      "frame_idx": 11,
+      "sim_time_ms": 33000,
+      "truth_east_m": 1000.0,
+      "truth_north_m": 0.0
+    }
+  ],
+  "expected_fused_east_m": 1001.2,
+  "expected_fused_north_m": -0.8,
+  "expected_rmse_m": 1.4422,
+  "expected_cross_deployment_diff_limit_m": 0.001,
+  "expected_relay_frames": 12,
+  "expected_fusion_table_rows": 6,
+  "expected_fusion_table_max_interval_ms": 2000
+}

@@ -15,6 +15,7 @@
   },
   "crms_container": "crms-fixedwing",
   "redis_container": "redis-fixedwing",
+  "core_process_match": "/usr/local/bin/crms --crms_config",
   "cli_port": 39898,
   "interop_port": 39888,
   "rest_port": 31121,

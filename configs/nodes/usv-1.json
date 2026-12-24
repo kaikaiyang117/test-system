@@ -15,6 +15,7 @@
   },
   "crms_container": "crms-usv-1",
   "redis_container": "redis-usv-1",
+  "core_process_match": "/usr/local/bin/crms --crms_config",
   "cli_port": 19898,
   "interop_port": 19888,
   "rest_port": 11121,
@@ -59,7 +60,9 @@
     {"source_path": "多源航迹融合/融合状态/融合东向坐标", "local_name": "融合东向坐标m", "data_type": "Double", "default_value": 0.0},
     {"source_path": "多源航迹融合/融合状态/融合北向坐标", "local_name": "融合北向坐标m", "data_type": "Double", "default_value": 0.0},
     {"source_path": "多源航迹融合/融合状态/融合置信度", "local_name": "融合置信度", "data_type": "Double", "default_value": 0.0},
-    {"source_path": "多源航迹融合/融合状态/融合更新次数", "local_name": "融合更新次数", "data_type": "Int", "default_value": 0}
+    {"source_path": "多源航迹融合/融合状态/融合更新次数", "local_name": "融合更新次数", "data_type": "Int", "default_value": 0},
+    {"source_path": "多源航迹融合/融合状态/服务进程号", "local_name": "本地融合服务进程号", "data_type": "Int", "default_value": 0},
+    {"source_path": "/root/global/岸基指挥节点/岸基指挥节点/多源航迹融合/融合状态/服务进程号", "local_name": "远端岸基融合服务进程号", "data_type": "Int", "default_value": 0}
   ],
   "watched_tables": [
     {

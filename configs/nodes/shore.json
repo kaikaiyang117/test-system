@@ -15,6 +15,12 @@
   },
   "crms_container": "crms-shore",
   "redis_container": "redis-shore",
+  "core_process_match": "/usr/local/bin/crms --crms_config",
+  "auxiliary_service": {
+    "label": "显控Web后端服务",
+    "process_match": "crms_webviewer_backend",
+    "restart_cmd": "/usr/local/bin/crms-webview-ctl.sh restart 10"
+  },
   "cli_port": 29898,
   "interop_port": 29888,
   "rest_port": 21121,
@@ -48,7 +54,10 @@
     {"source_path": "多源航迹融合/融合状态/融合东向坐标", "local_name": "融合东向坐标m", "data_type": "Double", "default_value": 0.0},
     {"source_path": "多源航迹融合/融合状态/融合北向坐标", "local_name": "融合北向坐标m", "data_type": "Double", "default_value": 0.0},
     {"source_path": "多源航迹融合/融合状态/融合置信度", "local_name": "融合置信度", "data_type": "Double", "default_value": 0.0},
-    {"source_path": "多源航迹融合/融合状态/融合更新次数", "local_name": "融合更新次数", "data_type": "Int", "default_value": 0}
+    {"source_path": "多源航迹融合/融合状态/融合更新次数", "local_name": "融合更新次数", "data_type": "Int", "default_value": 0},
+    {"source_path": "多源航迹融合/融合状态/服务进程号", "local_name": "本地融合服务进程号", "data_type": "Int", "default_value": 0},
+    {"source_path": "/root/global/1号无人艇/1号无人艇/多源航迹融合/融合状态/服务进程号", "local_name": "远端艇端融合服务进程号", "data_type": "Int", "default_value": 0},
+    {"source_path": "/root/global/1号无人艇/1号无人艇/业务服务/活跃服务数", "local_name": "远端艇端活跃服务数", "data_type": "Int", "default_value": 0}
   ],
   "watched_tables": [
     {

@@ -131,17 +131,18 @@ int main(int argc, char** argv) {
 
     std::mutex io_refresh_mtx;
     std::atomic<int64_t> last_io_refresh_ms{0};
+    const int64_t min_io_refresh_ms = std::max<int64_t>(50, cfg.value("driver_poll_interval_ms", 160));
 
     // Fast in-memory + throttled non-blocking I/O driver refresh so injected SUT faults never stall management plane
     auto refreshDriversFast = [&](bool allow_io_wait) {
         fault_driver.refreshFaultStatus();
         const int64_t now_st = thesis::nowSteadyMs();
-        if (now_st - last_io_refresh_ms.load() < 350) {
+        if (now_st - last_io_refresh_ms.load() < min_io_refresh_ms) {
             return;
         }
         if (allow_io_wait) {
             std::lock_guard<std::mutex> lk(io_refresh_mtx);
-            if (thesis::nowSteadyMs() - last_io_refresh_ms.load() >= 350) {
+            if (thesis::nowSteadyMs() - last_io_refresh_ms.load() >= min_io_refresh_ms) {
                 port_driver.refreshPorts();
                 if (ext_plugin) ext_plugin->pollRefresh(tree);
                 last_io_refresh_ms.store(thesis::nowSteadyMs());

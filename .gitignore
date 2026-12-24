@@ -11,3 +11,4 @@ runtime/*.log
 runtime/*.pid
 runtime/*.lock
 runtime/.*.lock
+runtime/benchmarks/

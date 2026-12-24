@@ -15,6 +15,7 @@
   },
   "crms_container": "crms-multirotor",
   "redis_container": "redis-multirotor",
+  "core_process_match": "/usr/local/bin/crms --crms_config",
   "cli_port": 49898,
   "interop_port": 49888,
   "rest_port": 41121,

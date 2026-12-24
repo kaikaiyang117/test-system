@@ -71,6 +71,40 @@ std::string shellQuote(const std::string& s) {
     return q;
 }
 
+std::string base64Encode(const std::string& in) {
+    static constexpr char kTable[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((in.size() + 2) / 3) * 4);
+    std::size_t i = 0;
+    while (i + 3 <= in.size()) {
+        const uint32_t n = (static_cast<uint32_t>(static_cast<unsigned char>(in[i])) << 16) |
+                           (static_cast<uint32_t>(static_cast<unsigned char>(in[i + 1])) << 8) |
+                           static_cast<uint32_t>(static_cast<unsigned char>(in[i + 2]));
+        out.push_back(kTable[(n >> 18) & 0x3F]);
+        out.push_back(kTable[(n >> 12) & 0x3F]);
+        out.push_back(kTable[(n >> 6) & 0x3F]);
+        out.push_back(kTable[n & 0x3F]);
+        i += 3;
+    }
+    const std::size_t rem = in.size() - i;
+    if (rem == 1) {
+        const uint32_t n = static_cast<uint32_t>(static_cast<unsigned char>(in[i])) << 16;
+        out.push_back(kTable[(n >> 18) & 0x3F]);
+        out.push_back(kTable[(n >> 12) & 0x3F]);
+        out.push_back('=');
+        out.push_back('=');
+    } else if (rem == 2) {
+        const uint32_t n = (static_cast<uint32_t>(static_cast<unsigned char>(in[i])) << 16) |
+                           (static_cast<uint32_t>(static_cast<unsigned char>(in[i + 1])) << 8);
+        out.push_back(kTable[(n >> 18) & 0x3F]);
+        out.push_back(kTable[(n >> 12) & 0x3F]);
+        out.push_back(kTable[(n >> 6) & 0x3F]);
+        out.push_back('=');
+    }
+    return out;
+}
+
 bool parseDockerMemToMb(const std::string& raw, double& out_mb) {
     std::string s = trimStr(raw);
     auto slash = s.find('/');
@@ -130,6 +164,55 @@ std::string readProcCmdline(int64_t pid) {
     return trimStr(raw);
 }
 
+int64_t parseFirstPositiveInt64(const std::string& raw) {
+    std::istringstream iss(raw);
+    std::string line;
+    while (std::getline(iss, line)) {
+        std::string s = trimStr(line);
+        if (s.empty()) continue;
+        try {
+            std::size_t idx = 0;
+            int64_t val = std::stoll(s, &idx);
+            if (idx == s.size() && val > 0) {
+                return val;
+            }
+        } catch (...) {
+        }
+    }
+    return 0;
+}
+
+int64_t findHostPidByCmdlineMatch(const std::string& match_pattern) {
+    if (match_pattern.empty()) return 0;
+    const int64_t self_pid = static_cast<int64_t>(::getpid());
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator("/proc", ec)) {
+        const std::string dname = entry.path().filename().string();
+        if (dname.empty() || !std::all_of(dname.begin(), dname.end(), [](unsigned char c) {
+                return std::isdigit(c) != 0;
+            })) {
+            continue;
+        }
+        int64_t pid = 0;
+        try {
+            pid = std::stoll(dname);
+        } catch (...) {
+            continue;
+        }
+        if (pid <= 1 || pid == self_pid) continue;
+        std::string cmdline = readProcCmdline(pid);
+        if (cmdline.empty()) continue;
+        if (cmdline.find("test_node") != std::string::npos ||
+            cmdline.find("test_center") != std::string::npos) {
+            continue;
+        }
+        if (cmdline.find(match_pattern) != std::string::npos && isProcessAliveNotZombie(pid)) {
+            return pid;
+        }
+    }
+    return 0;
+}
+
 }  // namespace
 
 ProcessHostDriver::ProcessHostDriver(nlohmann::json node_config, ResourceTree& tree)
@@ -175,6 +258,23 @@ ProcessHostDriver::ProcessHostDriver(nlohmann::json node_config, ResourceTree& t
             runtime_mode_ = RuntimeMode::Docker;
         }
     }
+
+    core_process_match_ = cfg_.value("core_process_match", "");
+    if (core_process_match_.empty() && cfg_.contains("runtime") && cfg_["runtime"].is_object()) {
+        core_process_match_ = cfg_["runtime"].value("core_process_match", "");
+    }
+
+    nlohmann::json aux = nlohmann::json::object();
+    if (cfg_.contains("auxiliary_service") && cfg_["auxiliary_service"].is_object()) {
+        aux = cfg_["auxiliary_service"];
+    } else if (cfg_.contains("runtime") && cfg_["runtime"].is_object() &&
+               cfg_["runtime"].contains("auxiliary_service") && cfg_["runtime"]["auxiliary_service"].is_object()) {
+        aux = cfg_["runtime"]["auxiliary_service"];
+    }
+    aux_label_ = aux.value("label", "附属服务");
+    aux_process_match_ = aux.value("process_match", "");
+    aux_restart_cmd_ = aux.value("restart_cmd", "");
+    has_aux_service_ = (!aux_process_match_.empty() || !aux_restart_cmd_.empty());
 }
 
 double ProcessHostDriver::sampleCpuPercent() {
@@ -219,7 +319,7 @@ void ProcessHostDriver::sampleMemStats(double& used_pct, int64_t& avail_mb) {
     }
 }
 
-std::string ProcessHostDriver::inspectContainerState(const std::string& container_name) {
+std::string ProcessHostDriver::inspectContainerState(const std::string& container_name) const {
     if (!isValidIdentifier(container_name)) return "not_configured";
     auto [rc, out] = runShellCapture("docker inspect -f '{{.State.Status}}' " + container_name);
     if (rc != 0 || out.empty()) return "stopped";
@@ -251,38 +351,99 @@ int64_t ProcessHostDriver::resolveProcessPidLocked() const {
             }
         }
         if (!process_match_.empty()) {
-            const int64_t self_pid = static_cast<int64_t>(::getpid());
-            std::error_code ec;
-            for (const auto& entry : fs::directory_iterator("/proc", ec)) {
-                const std::string dname = entry.path().filename().string();
-                if (dname.empty() || !std::all_of(dname.begin(), dname.end(), [](unsigned char c) {
-                        return std::isdigit(c) != 0;
-                    })) {
-                    continue;
-                }
-                int64_t pid = 0;
-                try {
-                    pid = std::stoll(dname);
-                } catch (...) {
-                    continue;
-                }
-                if (pid <= 1 || pid == self_pid) continue;
-                std::string cmdline = readProcCmdline(pid);
-                if (cmdline.empty()) continue;
-                if (cmdline.find("test_node") != std::string::npos ||
-                    cmdline.find("test_center") != std::string::npos) {
-                    continue;
-                }
-                if (cmdline.find(process_match_) != std::string::npos && isProcessAliveNotZombie(pid)) {
-                    return pid;
-                }
-            }
+            return findHostPidByCmdlineMatch(process_match_);
         }
     }
     return 0;
 }
 
-std::string ProcessHostDriver::inspectRuntimeStateLocked(int64_t* out_pid) {
+int64_t ProcessHostDriver::queryCoreProcessPid() const {
+    if (runtime_mode_ == RuntimeMode::Docker) {
+        if (!isValidIdentifier(crms_container_)) return 0;
+        if (!core_process_match_.empty()) {
+            auto [rc, out] = runShellCapture(
+                "docker exec " + crms_container_ + " pgrep -f " + shellQuote(core_process_match_));
+            if (rc == 0 && !out.empty()) {
+                return parseFirstPositiveInt64(out);
+            }
+            return 0;
+        }
+        auto [rc, out] = runShellCapture("docker inspect -f '{{.State.Pid}}' " + crms_container_);
+        if (rc == 0 && !out.empty()) {
+            return parseFirstPositiveInt64(out);
+        }
+        return 0;
+    }
+    if (runtime_mode_ == RuntimeMode::Process || runtime_mode_ == RuntimeMode::Systemd) {
+        if (runtime_mode_ == RuntimeMode::Process && !core_process_match_.empty() &&
+            core_process_match_ != process_match_) {
+            int64_t matched = findHostPidByCmdlineMatch(core_process_match_);
+            if (matched > 0) return matched;
+        }
+        int64_t pid = 0;
+        {
+            std::lock_guard<std::mutex> lk(container_mtx_);
+            (void)inspectRuntimeStateLocked(&pid);
+        }
+        return pid > 0 ? pid : 0;
+    }
+    if (!core_process_match_.empty()) {
+        return findHostPidByCmdlineMatch(core_process_match_);
+    }
+    return 0;
+}
+
+int64_t ProcessHostDriver::queryAuxProcessPid() const {
+    if (aux_process_match_.empty()) return 0;
+    if (runtime_mode_ == RuntimeMode::Docker) {
+        if (!isValidIdentifier(crms_container_)) return 0;
+        auto [rc, out] = runShellCapture(
+            "docker exec " + crms_container_ + " pgrep -f " + shellQuote(aux_process_match_));
+        if (rc == 0 && !out.empty()) {
+            return parseFirstPositiveInt64(out);
+        }
+        return 0;
+    }
+    return findHostPidByCmdlineMatch(aux_process_match_);
+}
+
+int64_t ProcessHostDriver::getCoreProcessPidThrottled(int64_t min_interval_ms) {
+    const int64_t now_ms = nowSteadyMs();
+    {
+        std::lock_guard<std::mutex> lk(pid_query_mtx_);
+        if (min_interval_ms > 0 && last_core_pid_query_ms_ > 0 &&
+            (now_ms - last_core_pid_query_ms_) < min_interval_ms) {
+            return cached_core_pid_;
+        }
+    }
+    const int64_t fresh_pid = queryCoreProcessPid();
+    {
+        std::lock_guard<std::mutex> lk(pid_query_mtx_);
+        cached_core_pid_ = fresh_pid;
+        last_core_pid_query_ms_ = nowSteadyMs();
+    }
+    return fresh_pid;
+}
+
+int64_t ProcessHostDriver::getAuxProcessPidThrottled(int64_t min_interval_ms) {
+    const int64_t now_ms = nowSteadyMs();
+    {
+        std::lock_guard<std::mutex> lk(pid_query_mtx_);
+        if (min_interval_ms > 0 && last_aux_pid_query_ms_ > 0 &&
+            (now_ms - last_aux_pid_query_ms_) < min_interval_ms) {
+            return cached_aux_pid_;
+        }
+    }
+    const int64_t fresh_pid = queryAuxProcessPid();
+    {
+        std::lock_guard<std::mutex> lk(pid_query_mtx_);
+        cached_aux_pid_ = fresh_pid;
+        last_aux_pid_query_ms_ = nowSteadyMs();
+    }
+    return fresh_pid;
+}
+
+std::string ProcessHostDriver::inspectRuntimeStateLocked(int64_t* out_pid) const {
     if (runtime_mode_ == RuntimeMode::Docker) {
         return inspectContainerState(crms_container_);
     }
@@ -777,6 +938,13 @@ nlohmann::json ProcessHostDriver::collectHostMetrics() {
         tree_.setAttributeValue(base_path_ + "/Redis容器运行状态", redis_state);
     }
 
+    const int64_t core_pid = getCoreProcessPidThrottled(4500);
+    tree_.setAttributeValue(base_path_ + "/核心宿主进程PID", core_pid);
+    if (has_aux_service_) {
+        const int64_t aux_pid = getAuxProcessPidThrottled(4500);
+        tree_.setAttributeValue(base_path_ + "/外围附属服务PID", aux_pid);
+    }
+
     std::string mode_label = "none";
     if (runtime_mode_ == RuntimeMode::Docker) mode_label = "docker";
     else if (runtime_mode_ == RuntimeMode::Systemd) mode_label = "systemd";
@@ -1069,6 +1237,97 @@ void ProcessHostDriver::initialize() {
                         {{"state", st}}};
             },
             "重启当前节点托管的业务进程或 systemd 服务");
+    }
+
+    const int64_t init_core_pid = getCoreProcessPidThrottled(0);
+    tree_.registerAttribute(
+        base_path_ + "/核心宿主进程PID", "Int", init_core_pid, true);
+    tree_.registerAttribute(
+        base_path_ + "/最近重启前核心进程PID", "Int", init_core_pid, true);
+
+    if (has_aux_service_) {
+        const int64_t init_aux_pid = getAuxProcessPidThrottled(0);
+        tree_.registerAttribute(
+            base_path_ + "/外围附属服务PID", "Int", init_aux_pid, true);
+
+        tree_.registerCommand(
+            base_path_ + "/重启外围附属服务", {},
+            [this](const nlohmann::json&) -> CommandResult {
+                const int64_t pid_before = getCoreProcessPidThrottled(0);
+                const int64_t aux_pid_before = getAuxProcessPidThrottled(0);
+                tree_.setAttributeValue(base_path_ + "/最近重启前核心进程PID", pid_before);
+                tree_.setAttributeValue(base_path_ + "/核心宿主进程PID", pid_before);
+
+                if (aux_restart_cmd_.empty()) {
+                    return {
+                        false,
+                        "未配置外围附属服务重启命令",
+                        {
+                            {"core_pid_before", pid_before},
+                            {"core_pid_after", pid_before},
+                            {"core_pid_unchanged", true},
+                            {"aux_pid_after", aux_pid_before}
+                        }
+                    };
+                }
+
+                int rc = 0;
+                std::string out;
+                const std::string b64_script = base64Encode(aux_restart_cmd_);
+                const std::string safe_pipe_script =
+                    "printf '%s' '" + b64_script + "' | base64 -d | sh";
+                if (runtime_mode_ == RuntimeMode::Docker) {
+                    if (!isValidIdentifier(crms_container_)) {
+                        return {false, "未配置有效的业务容器标识", {}};
+                    }
+                    std::tie(rc, out) = runShellCapture(
+                        "docker exec " + crms_container_ + " sh -c " + shellQuote(safe_pipe_script));
+                } else {
+                    std::string cmd = workdir_.empty()
+                        ? ("nohup sh -c " + shellQuote(safe_pipe_script) + " >/dev/null 2>&1 &")
+                        : ("cd " + shellQuote(workdir_) + " && nohup sh -c " + shellQuote(safe_pipe_script) +
+                           " >/dev/null 2>&1 &");
+                    std::tie(rc, out) = runShellCapture(cmd);
+                }
+
+                std::this_thread::sleep_for(std::chrono::milliseconds(350));
+                int64_t aux_pid_after = getAuxProcessPidThrottled(0);
+                if (rc == 0 && !aux_process_match_.empty()) {
+                    for (int retry = 0; retry < 8; ++retry) {
+                        if (aux_pid_after > 0 && (aux_pid_before <= 0 || aux_pid_after != aux_pid_before)) {
+                            break;
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                        aux_pid_after = getAuxProcessPidThrottled(0);
+                    }
+                }
+                const int64_t pid_after = getCoreProcessPidThrottled(0);
+
+                tree_.setAttributeValue(base_path_ + "/核心宿主进程PID", pid_after);
+                tree_.setAttributeValue(base_path_ + "/外围附属服务PID", aux_pid_after);
+
+                const bool ok = (rc == 0 && pid_before > 0 && pid_after == pid_before);
+                const std::string msg = ok
+                    ? ("已独立重启外围附属服务，核心宿主进程 PID 保持不变 (" + std::to_string(pid_after) + ")")
+                    : (rc != 0
+                           ? ("重启外围附属服务执行失败: " + out)
+                           : ("外围附属服务重启后核心宿主进程 PID 校验未通过 (before=" +
+                              std::to_string(pid_before) + ", after=" + std::to_string(pid_after) + ")"));
+
+                return {
+                    ok,
+                    msg,
+                    {
+                        {"label", aux_label_},
+                        {"core_pid_before", pid_before},
+                        {"core_pid_after", pid_after},
+                        {"core_pid_unchanged", pid_before == pid_after},
+                        {"aux_pid_before", aux_pid_before},
+                        {"aux_pid_after", aux_pid_after}
+                    }
+                };
+            },
+            "独立重启当前节点配置的外围附属服务并校验核心宿主进程隔离性");
     }
 }
 

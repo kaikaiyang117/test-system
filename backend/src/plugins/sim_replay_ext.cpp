@@ -331,8 +331,8 @@ private:
         while (nowSteadyMs() < deadline) {
             bool all_ports_up = true;
             for (const auto& ep : probe_nodes) {
-                const bool sim_ok = (ep.sim_port <= 0) || probeTcpHostPort(ep.host, ep.sim_port, 150);
-                const bool cli_ok = probeTcpHostPort(ep.host, ep.cli_port, 150);
+                const bool sim_ok = (ep.sim_port <= 0) || probeTcpHostPort(ep.host, ep.sim_port, 600);
+                const bool cli_ok = probeTcpHostPort(ep.host, ep.cli_port, 600);
                 if (!sim_ok || !cli_ok) {
                     all_ports_up = false;
                     last_pending = ep.name + " SimAdapter/CLI 端口未就绪";

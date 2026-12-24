@@ -15,6 +15,7 @@
   },
   "crms_container": "crms-relay",
   "redis_container": "redis-relay",
+  "core_process_match": "/usr/local/bin/crms --crms_config",
   "cli_port": 61898,
   "interop_port": 61888,
   "rest_port": 61121,

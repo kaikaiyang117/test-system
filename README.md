@@ -11,25 +11,26 @@
 ├── backend/                  # C++17 后端源码 (CMake 构建)
 │   ├── include/              # 中心控制端、节点执行端、通信协议、脚本解析器与插件接口头文件
 │   ├── src/
-│   │   ├── common/           # 本地内存资源树 (std::shared_mutex)、路径级指令排他锁 (PathLockManager)、命令耗时记录
-│   │   ├── protocol/         # 主从节点管理通道 TCP 10087 帧协议与四时间戳心跳 RTT 同步
-│   │   ├── compiler/         # 正式测试 DSL 编译器 (TestFlowDSL ANTLR4 解析 + SemanticChecker 静态检查 + 流程图双向转换)
-│   │   ├── center/           # 三阶段调度、跨节点条件分支、时间窗口约束 (TimelineController)、事件触发器 (EventWatcher)、
-│   │   │                     # 定量指标计算 (MetricAnalyzer)、分层结论判定、断点单步控制、SQLite 存储、HTTP/WS 服务
-│   │   ├── node/             # 本地步骤执行、plan_revision 修订号防重、steady_clock 故障超时恢复、周期采样及三类内置驱动
-│   │   │                     # (含基于 Linux cgroup v1/v2 的容器级独立 CPU 与内存采集)
-│   │   ├── plugins/          # 自定义接口扩展动态库 (libcrms_protocol_ext.so / libsim_replay_ext.so)
+│   │   ├── common/           # 本地内存资源树 (单调行游标 + 摘要模式)、路径级受控读写互斥锁 (PathLockManager)、命令耗时记录
+│   │   ├── protocol/         # 主从节点管理通道 TCP 10087 帧协议 (分片预分发、参考零点广播、表窗口增量批次、四时间戳时钟同步)
+│   │   ├── compiler/         # 正式测试 DSL 编译器 (TestFlowDSL ANTLR4 解析 + SemanticChecker + StnPlanner 简单时间网络求解器 + 流程图双向转换)
+│   │   ├── center/           # 三阶段调度、分片预分发编排、跨节点条件分支、时间窗口约束 (TimelineController)、事件触发器 (EventWatcher)、
+│   │   │                     # 在线计划重算与映射快照隔离 (DynamicPlanCoordinator)、6态双端误差区间三维判定 (LayeredVerdictEngine)、
+│   │   │                     # 定量指标计算 (MetricAnalyzer 含伴随四项空间姿态误差)、断点单步控制、SQLite 存储、HTTP/WS 服务
+│   │   ├── node/             # 单机分片单调时钟触发器 (ScheduledTaskRunner + 10s非对称会话租约冻结)、数据表游标窗口增量推送 (TableWindowSubscriber)、
+│   │   │                     # 本地步骤执行、plan_revision 修订号防重、steady_clock 故障超时恢复、周期采样及三类内置驱动 (含 cgroup 容器监控)
+│   │   ├── plugins/          # 自定义接口扩展动态库 (libcrms_protocol_ext.so 含本地离线数据包周期同步回放 / libsim_replay_ext.so 含1:1步进同步监测)
 │   │   ├── main_center.cpp   # 中心控制节点入口 (test_center)
-│   │   └── main_node.cpp     # 节点测试执行服务入口 (test_node)
+│   │   └── main_node.cpp     # 节点测试执行服务入口 (test_node，含 flock 单实例防重入锁)
 │   ├── grammar/              # ANTLR4 TestFlowDSL.g4 (正式测试脚本语法) 与 DRMSCLI.g4 (原生资源语句语法)
 │   └── third_party/          # nlohmann/json、httplib、websocketpp、sqlite3 单文件源码
 ├── frontend/                 # 测试控制客户端 (Electron + Vue 3 + Pinia + TypeScript)
-│   └── src/                  # 星型拓扑监控、菱形条件流程图与双击节点编辑、带路径自动补全的 DslCodeEditor、
-│                             # 实时双纵轴/归一化采样曲线与事件标注、Markdown 报告与 UTF-8 BOM CSV 导出
+│   └── src/                  # 星型拓扑监控、单表按需拉取抽屉、菱形条件流程图与双击节点编辑、带路径自动补全的 DslCodeEditor、
+│                             # 在线计划修订高亮泳道、6态子项与 [Δt_min, Δt_max] 双端误差区间评定表、Markdown 报告与 UTF-8 BOM CSV 导出
 ├── configs/                  # 中心控制节点配置 (center.json) 与 8 个受控节点配置 (cluster_nodes.json, nodes/*.json)
-├── testcases/                # 标准协同测试流程脚本 (tc01 ~ tc06 .tdsl) 与对应可视化流程图 (.flow.json)
-├── scripts/                  # 集群一键启停与全阶段回归验收脚本 (run_smoke_test.py, verify_stage1 ~ 5, run_all_verifications.sh)
-└── runtime/                  # 运行日志、PID 与 SQLite 测试记录库 (test_records.db)
+├── testcases/                # 快速回归用例 (tc01 ~ tc06)、1:1 等速标准实验场景 (sc01 ~ sc04) 与离线标准航迹数据集 (datasets/)
+├── scripts/                  # 集群一键启停、五阶段基线回归、三阶段时间编排验收与表8能力基准套件 (run_benchmark_suite.py)
+└── runtime/                  # 运行日志、PID、SQLite 测试记录库 (test_records.db) 与基准评测报告 (benchmarks/)
 ```
 
 ## 2. 架构通信与节点并发控制机制
@@ -57,6 +58,10 @@
 | `tc04` | `tc04_basic_service_unload_reload.tdsl` | CRMS `BasicService` 模块级动态卸载、跨节点容错接管、在线热重载恢复及跨节点 `如果 / 否则` 条件分支判定 |
 | `tc05` | `tc05_weak_network_delay_loss.tdsl` | 中继浮标与领航无人艇并发注入高延迟抖动与丢包弱网扰动，通过 `保持 (hold)` 断言验证融合航迹持续稳定不中断 |
 | `tc06` | `tc06_timeline_event_driven_guard.tdsl` | 综合示范参数化配置、多容器 cgroup CPU/内存 `400ms` 周期采样、`时间窗口 [min, max] 相对 <step>` 时序约束、`当 W1/W2` 后台事件触发响应、`限时 Xms 扩展观察 Yms` 分层断言与恢复后稳态驻留校验 |
+| `sc01` | `sc01_cluster_lifecycle_and_migration.tdsl` | 集群运维与在线迁移：七节点容器有序重置、外围显控附属服务独立重启核心宿主 PID 隔离、单机基础服务在线卸载重载与 `<= 5.0 s` `/root/global` 远端目录同步、艇岸融合方案在线切换 (`<= 30.0 s`) |
+| `sc02` | `sc02_offline_replay_cross_deployment.tdsl` | 离线数据回放跨节点处理：四台探测主机以 `同步偏差 200ms` 按 `1.0 s` 周期同步回放标准局部航迹包 (`datasets/sc02_standard_4probe_tracks.jsonl`)，仅切换顶层参数零改写完成艇端 (V1) 与岸基 (V2) 双部署解算一致性 (`<= 0.001 m`) 与处理时延对比 |
+| `sc03` | `sc03_closed_loop_full_coop_1x.tdsl` | `1:1` 等速闭环多阶段协同：提前 `1.0 s` 三控制点建链订阅、`20.0 s` 搜寻请求触发、职责确认、多源航迹融合、多旋翼光电查证、双侧伴随四项空间误差收敛保持 `>= 2.0 s` 与岸基态势移交 |
+| `sc04` | `sc04_runtime_fault_takeover_and_compound_netem.tdsl` | 运行期故障注入容错与复合抗扰：`300.0 s` 南侧伴随艇失能、`3号无人艇` 分层就绪核验与动态角色重绑定、过渡期 `4.0 s` 复合弱网抗扰配对与本地实时门控、阵位恢复与 `binding_version=2` 移交核验 |
 
 ## 4. 编译与运行说明
 
@@ -87,6 +92,13 @@ bash /home/mars/thesis-project/scripts/verify_stage5_ui.sh
 
 # 或直接运行全阶段一键回归脚本（自动预检 14 个被测容器与 1+8 集群并输出耗时汇总表）
 /home/mars/thesis-project/scripts/run_all_verifications.sh
+
+# 运行通用异构集群零编译接入、时间约束编排三迭代验收门禁与表8核心技术指标基准评测套件
+python3 /home/mars/thesis-project/scripts/verify_decoupled_generic_swarm.py
+python3 /home/mars/thesis-project/scripts/verify_temporal_iter1_stn_predispatch.py
+python3 /home/mars/thesis-project/scripts/verify_temporal_iter2_dynamic_verdict.py
+python3 /home/mars/thesis-project/scripts/verify_temporal_iter3_scenarios_benchmark.py
+python3 /home/mars/thesis-project/scripts/run_benchmark_suite.py
 
 # 停止全部后台测试进程（退出前自动清理未到期故障并释放监听端口）
 /home/mars/thesis-project/scripts/stop_cluster.sh

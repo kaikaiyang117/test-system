@@ -93,6 +93,42 @@
       "recovery_metric_name": "替补接管恢复耗时",
       "recovery_label": "3号无人艇 替补接替已就位",
       "unit": "ms"
+    },
+    {
+      "type": "escort_formation_error",
+      "name_prefix": "双侧伴随围控",
+      "truth_table_path": "/root/仿真环境节点/客观真值态势/真值态势表",
+      "target_platform_name": "可疑目标船",
+      "platform_col": "平台名称",
+      "east_col": "东向真值m",
+      "north_col": "北向真值m",
+      "heading_col": "航向deg",
+      "speed_col": "航速mps",
+      "align_step_ms": 100,
+      "pair_window_ms": 600,
+      "radial_threshold_m": 20.0,
+      "tangential_threshold_m": 40.0,
+      "position_threshold_m": 50.0,
+      "bearing_threshold_deg": 10.0,
+      "hold_duration_ms": 2000,
+      "escorts": [
+        {
+          "slot_name": "北侧伴随阵位",
+          "candidate_platforms": ["1号无人艇"],
+          "status_col": "平台状态",
+          "exclude_statuses": ["fault", "offline", "drift"],
+          "desired_offset_east_m": 0.0,
+          "desired_offset_north_m": 200.0
+        },
+        {
+          "slot_name": "南侧伴随阵位",
+          "candidate_platforms": ["2号无人艇", "3号无人艇"],
+          "status_col": "平台状态",
+          "exclude_statuses": ["fault", "offline", "drift"],
+          "desired_offset_east_m": 0.0,
+          "desired_offset_north_m": -200.0
+        }
+      ]
     }
   ],
   "nodes": [
@@ -113,6 +149,12 @@
       },
       "crms_container": "crms-shore",
       "redis_container": "redis-shore",
+      "core_process_match": "/usr/local/bin/crms --crms_config",
+      "auxiliary_service": {
+        "label": "显控Web后端服务",
+        "process_match": "crms_webviewer_backend",
+        "restart_cmd": "/usr/local/bin/crms-webview-ctl.sh restart 10"
+      },
       "cli_port": 29898,
       "interop_port": 29888,
       "rest_port": 21121,
@@ -208,6 +250,7 @@
       },
       "crms_container": "crms-usv-1",
       "redis_container": "redis-usv-1",
+      "core_process_match": "/usr/local/bin/crms --crms_config",
       "cli_port": 19898,
       "interop_port": 19888,
       "rest_port": 11121,
