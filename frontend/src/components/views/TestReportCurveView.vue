@@ -1127,7 +1127,7 @@
                 :class="{ active: activeEvidenceTab === 'resource' }"
                 @click="activeEvidenceTab = 'resource'"
               >
-                节点容器资源开销
+                节点实例资源开销
                 <span v-if="resourceMetricSeries.length > 0" class="tab-mini-cnt">
                   {{ resourceNodeStats.length }}
                 </span>
@@ -1574,12 +1574,12 @@
           />
         </div>
 
-        <!-- Sub-tab 3: 节点容器资源开销 -->
+        <!-- Sub-tab 3: 节点实例资源开销 -->
         <div v-else-if="activeEvidenceTab === 'resource'" class="evidence-pane resource-pane">
           <template v-if="resourceNodeStats.length > 0">
             <div class="res-sub-title">
-              <strong>各参测节点容器 CPU 与内存峰值 / 均值统计表</strong>
-              <span class="res-sub-hint">自动聚合运行期采集的业务容器与节点主机 CPU（%）及内存（MB / %）开销</span>
+              <strong>各参测节点业务实例 CPU 与内存统计表</strong>
+              <span class="res-sub-hint">自动聚合运行期采集的业务实例（容器 / 原生进程 / 服务单元）与节点主机 CPU（%）及内存（MB / %）开销</span>
             </div>
 
             <div class="tbl-wrap">
@@ -1614,7 +1614,7 @@
             <!-- Dedicated Dual-Axis Resource Overhead SVG Curve (Left: CPU %, Right: Memory MB) -->
             <div class="res-chart-block" v-if="resourcePlottedLines.length > 0">
               <div class="res-chart-hdr">
-                <strong>容器与节点资源开销双轴时序曲线（左轴：CPU 占用率 % · 右轴：内存开销 MB）</strong>
+                <strong>业务实例与节点资源开销双轴时序曲线（左轴：CPU 占用率 % · 右轴：内存开销 MB）</strong>
                 <div class="res-legend-list">
                   <label
                     v-for="(rs, rIdx) in resourceChartSeries"
@@ -1892,6 +1892,8 @@ import {
   shortMetricDisplayName,
   inferMetricUnit,
   isResourceOverheadMetric,
+  isFaultActionText,
+  isFaultClearOrRecoveryText,
   seriesKeyOf,
   buildSmartDefaultSeriesMap,
   formatHumanAssertionExpression,
@@ -3056,6 +3058,13 @@ function seriesColor(idx: number): string {
 // CRITICAL Smart Default Checkbox Strategy (At most 2~3 core series; NEVER set all to true; NEVER mix MB & CPU %)
 const activeDisplayRunId = computed(() => displayRunSummary.value?.run_id || '')
 
+function buildReportDefaultSeries(list: MetricSeriesMeta[]) {
+  return buildSmartDefaultSeriesMap(list, {
+    metricRules: Array.isArray(store.clusterConfig?.metric_rules) ? store.clusterConfig.metric_rules : [],
+    assertions: displayAssertions.value
+  })
+}
+
 watch(activeDisplayRunId, () => {
   userManuallyToggledSeries.value = false
   manualAxisOverrides.value = {}
@@ -3063,7 +3072,7 @@ watch(activeDisplayRunId, () => {
   zoomRangeMs.value = null
   hoverPlotX.value = null
   dragZoom.active = false
-  enabledSeries.value = buildSmartDefaultSeriesMap(displayMetricSeries.value)
+  enabledSeries.value = buildReportDefaultSeries(displayMetricSeries.value)
 })
 
 watch(liveWindowSec, () => {
@@ -3074,7 +3083,7 @@ watch(
   displayMetricSeries,
   (list) => {
     if (!userManuallyToggledSeries.value) {
-      enabledSeries.value = buildSmartDefaultSeriesMap(list)
+      enabledSeries.value = buildReportDefaultSeries(list)
       return
     }
     const next: Record<string, boolean> = {}
@@ -3085,7 +3094,7 @@ watch(
       next[k] = val
       if (val) anyChecked = true
     }
-    enabledSeries.value = anyChecked ? next : buildSmartDefaultSeriesMap(list)
+    enabledSeries.value = anyChecked ? next : buildReportDefaultSeries(list)
   },
   { immediate: true, deep: true }
 )
@@ -3097,7 +3106,7 @@ function onManualSeriesToggle() {
 function applyCoreSeriesPreset() {
   userManuallyToggledSeries.value = false
   manualAxisOverrides.value = {}
-  enabledSeries.value = buildSmartDefaultSeriesMap(displayMetricSeries.value)
+  enabledSeries.value = buildReportDefaultSeries(displayMetricSeries.value)
 }
 
 function applyAllBusinessSeriesPreset() {
@@ -3109,9 +3118,9 @@ function applyAllBusinessSeriesPreset() {
     next[seriesKey(s)] = isBiz
     if (isBiz) count++
   }
-  // Fallback if a run only sampled host/container metrics
+  // Fallback if a run only sampled host/instance metrics
   if (count === 0) {
-    enabledSeries.value = buildSmartDefaultSeriesMap(displayMetricSeries.value)
+    enabledSeries.value = buildReportDefaultSeries(displayMetricSeries.value)
     return
   }
   enabledSeries.value = next
@@ -3696,8 +3705,10 @@ const resourceNodeStats = computed(() => {
   if (resSamples.length === 0) return []
 
   interface Bucket {
+    processCpu: number[]
     containerCpu: number[]
     hostCpu: number[]
+    processMemMb: number[]
     containerMemMb: number[]
     hostMemPct: number[]
     availMemMb: number[]
@@ -3709,13 +3720,23 @@ const resourceNodeStats = computed(() => {
     if (!Number.isFinite(val)) continue
     let b = byNode.get(s.node_name)
     if (!b) {
-      b = { containerCpu: [], hostCpu: [], containerMemMb: [], hostMemPct: [], availMemMb: [] }
+      b = {
+        processCpu: [],
+        containerCpu: [],
+        hostCpu: [],
+        processMemMb: [],
+        containerMemMb: [],
+        hostMemPct: [],
+        availMemMb: []
+      }
       byNode.set(s.node_name, b)
     }
     const p = s.metric_path
-    if (p.includes('容器CPU')) b.containerCpu.push(val)
+    if (p.includes('业务进程CPU') || p.includes('进程CPU')) b.processCpu.push(val)
+    else if (p.includes('业务容器CPU') || p.includes('容器CPU')) b.containerCpu.push(val)
     else if (p.includes('主机CPU')) b.hostCpu.push(val)
-    else if (p.includes('容器内存')) b.containerMemMb.push(val)
+    else if (p.includes('业务进程内存') || p.includes('进程内存')) b.processMemMb.push(val)
+    else if (p.includes('业务容器内存') || p.includes('容器内存')) b.containerMemMb.push(val)
     else if (p.includes('主机内存')) b.hostMemPct.push(val)
     else if (p.includes('可用内存')) b.availMemMb.push(val)
   }
@@ -3724,15 +3745,19 @@ const resourceNodeStats = computed(() => {
   const maxOf = (arr: number[]) => Math.max(...arr)
 
   return Array.from(byNode.entries()).map(([nodeName, b]) => {
-    const useContCpu = b.containerCpu.length > 0
-    const cpuArr = useContCpu ? b.containerCpu : b.hostCpu
-    const useContMem = b.containerMemMb.length > 0
+    const hasProcCpu = b.processCpu.length > 0
+    const hasContCpu = b.containerCpu.length > 0
+    const cpuArr = hasProcCpu ? b.processCpu : (hasContCpu ? b.containerCpu : b.hostCpu)
+
+    const hasProcMem = b.processMemMb.length > 0
+    const hasContMem = b.containerMemMb.length > 0
+    const instMemArr = hasProcMem ? b.processMemMb : b.containerMemMb
 
     let memAvgText = '-'
     let memMaxText = '-'
-    if (useContMem) {
-      memAvgText = `${avgOf(b.containerMemMb).toFixed(1)} MB`
-      memMaxText = `${maxOf(b.containerMemMb).toFixed(1)} MB`
+    if (instMemArr.length > 0) {
+      memAvgText = `${avgOf(instMemArr).toFixed(1)} MB`
+      memMaxText = `${maxOf(instMemArr).toFixed(1)} MB`
     } else if (b.hostMemPct.length > 0) {
       memAvgText = `${avgOf(b.hostMemPct).toFixed(1)} %`
       memMaxText = `${maxOf(b.hostMemPct).toFixed(1)} %`
@@ -3743,14 +3768,18 @@ const resourceNodeStats = computed(() => {
 
     const totalPts = Math.max(
       cpuArr.length,
-      b.containerMemMb.length,
+      instMemArr.length,
       b.hostMemPct.length,
       b.availMemMb.length
     )
 
+    let scopeLabel = '节点主机级'
+    if (hasProcCpu || hasProcMem) scopeLabel = '业务进程级'
+    else if (hasContCpu || hasContMem) scopeLabel = '业务容器级'
+
     return {
       nodeName,
-      scopeLabel: useContCpu || useContMem ? '业务容器级' : '节点主机级',
+      scopeLabel,
       cpuAvgText: cpuArr.length > 0 ? `${avgOf(cpuArr).toFixed(2)} %` : '-',
       cpuMaxText: cpuArr.length > 0 ? `${maxOf(cpuArr).toFixed(2)} %` : '-',
       memAvgText,
@@ -3854,16 +3883,7 @@ const resourcePlottedLines = computed(() => {
 // ==================== Event Markers & Fault Active Bands ====================
 function isFaultInjectionLog(s: StepLogRecord): boolean {
   if (s.action_type === 'fault') return true
-  const tp = s.target_path || ''
-  const sn = s.step_name || ''
-  if (tp.includes('清除全部故障') || sn.includes('清除全部故障')) return false
-  return (
-    tp.includes('故障注入控制/注入') ||
-    tp.includes('暂停业务容器') ||
-    tp.includes('故障注入') ||
-    sn.includes('注入故障') ||
-    sn.includes('暂停业务容器')
-  )
+  return isFaultActionText(`${s.target_path || ''} ${s.step_name || ''}`)
 }
 
 function inferFaultDurationMs(s: StepLogRecord, startElapsedMs: number): number {
@@ -3934,9 +3954,7 @@ const faultIntervals = computed<FaultInterval[]>(() => {
 
     for (let j = idx + 1; j < logs.length; j++) {
       const nxt = logs[j]
-      const isClear =
-        (nxt.target_path || '').includes('清除全部故障') ||
-        (nxt.step_name || '').includes('清除全部故障')
+      const isClear = isFaultClearOrRecoveryText(`${nxt.target_path || ''} ${nxt.step_name || ''}`)
       if (isClear && (!nxt.node_name || nxt.node_name === s.node_name)) {
         const clearMs = Math.max(startMs, nxt.start_epoch_ms - baseStart)
         if (clearMs < endMs) {
@@ -4048,12 +4066,13 @@ const renderedEventMarkers = computed(() => {
         color: '#15803D',
         tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} 启动基础服务 @ ${(tMs / 1000).toFixed(2)}s`
       })
-    } else if (tp.includes('启动仿真')) {
+    } else if (s.stage === '环境准备' && s.action_type === 'command' && tp && !isFaultClearOrRecoveryText(tp)) {
+      const cmdShort = sanitizeDisplayText(tp.split('/').filter(Boolean).pop() || sn || s.step_id)
       rawMarkers.push({
         elapsedMs: tMs,
-        label: '启动仿真引擎',
+        label: cmdShort.length > 10 ? cmdShort.slice(0, 10) + '…' : cmdShort,
         color: '#0D9488',
-        tooltip: `[${s.step_id}] 启动战场物理环境仿真 @ ${(tMs / 1000).toFixed(2)}s`
+        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} · ${cmdShort} @ ${(tMs / 1000).toFixed(2)}s`
       })
     } else if (s.stage === '环境清理' && !sawCleanupStart) {
       sawCleanupStart = true
@@ -4063,12 +4082,13 @@ const renderedEventMarkers = computed(() => {
         color: '#16A34A',
         tooltip: `[${s.step_id}] 进入环境清理阶段 @ ${(tMs / 1000).toFixed(2)}s`
       })
-    } else if (s.stage === '测试执行' && (tp.includes('清除全部故障') || sn.includes('清除全部故障'))) {
+    } else if (s.stage === '测试执行' && isFaultClearOrRecoveryText(`${tp} ${sn}`)) {
+      const recShort = sanitizeDisplayText(tp.split('/').filter(Boolean).pop() || '故障恢复')
       rawMarkers.push({
         elapsedMs: tMs,
-        label: `清除故障(${shortNode})`,
+        label: `${recShort}(${shortNode})`,
         color: '#16A34A',
-        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} 清除全部故障 @ ${(tMs / 1000).toFixed(2)}s`
+        tooltip: `[${s.step_id}] ${sanitizeDisplayText(s.node_name)} ${recShort} @ ${(tMs / 1000).toFixed(2)}s`
       })
     }
   }

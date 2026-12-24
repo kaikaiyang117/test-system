@@ -70,7 +70,12 @@ void WsPushServer::broadcastEvent(const std::string& event_type, const nlohmann:
         {"timestamp_ms", nowEpochMs()},
         {"data", data}
     };
-    const std::string serialized = msg.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    broadcastRawJson(msg);
+}
+
+void WsPushServer::broadcastRawJson(const nlohmann::json& raw_msg) {
+    if (!running_.load()) return;
+    const std::string serialized = raw_msg.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     std::lock_guard<std::mutex> lk(conn_mtx_);
     for (const auto& hdl : connections_) {
         try {

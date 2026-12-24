@@ -54,6 +54,8 @@ int64_t parseInt64Param(const httplib::Request& req, const std::string& key, int
 }  // namespace
 
 HttpApiServer::HttpApiServer(const std::string& testcase_dir,
+                             ProfileManager& profile_mgr,
+                             WsPushServer& ws_server,
                              CenterTcpServer& tcp_server,
                              GlobalResourceTree& global_tree,
                              TaskDispatcher& dispatcher,
@@ -61,6 +63,8 @@ HttpApiServer::HttpApiServer(const std::string& testcase_dir,
                              StageScheduler& scheduler,
                              SqliteStore& store)
     : testcase_dir_(testcase_dir),
+      profile_mgr_(profile_mgr),
+      ws_server_(ws_server),
       tcp_server_(tcp_server),
       global_tree_(global_tree),
       dispatcher_(dispatcher),
@@ -68,6 +72,11 @@ HttpApiServer::HttpApiServer(const std::string& testcase_dir,
       scheduler_(scheduler),
       store_(store) {
     registerRoutes();
+}
+
+std::string HttpApiServer::currentTestcaseDir() const {
+    const std::string dynamic_dir = profile_mgr_.activeTestcaseDir();
+    return dynamic_dir.empty() ? testcase_dir_ : dynamic_dir;
 }
 
 HttpApiServer::~HttpApiServer() {
@@ -105,13 +114,97 @@ void HttpApiServer::registerRoutes() {
             {"ok", true},
             {"service", "test_center"},
             {"timestamp_ms", nowEpochMs()},
-            {"running_test", scheduler_.isRunning()}
+            {"running_test", scheduler_.isRunning()},
+            {"active_profile_id", profile_mgr_.activeProfileId()}
         });
+    });
+
+    server_.Get("/api/profiles", [this](const httplib::Request&, httplib::Response& res) {
+        sendJson(res, profile_mgr_.listProfilesJson());
+    });
+
+    server_.Get("/api/profiles/detail", [this](const httplib::Request& req, httplib::Response& res) {
+        const std::string pid = req.has_param("profile_id")
+            ? req.get_param_value("profile_id")
+            : (req.has_param("id") ? req.get_param_value("id") : "");
+        std::string err;
+        int status = 200;
+        auto out = profile_mgr_.getProfileDetailJson(pid, &err, &status);
+        if (out.empty()) {
+            sendJson(res, {{"ok", false}, {"error", err}}, status);
+            return;
+        }
+        sendJson(res, out, status);
+    });
+
+    server_.Post("/api/profiles/activate", [this](const httplib::Request& req, httplib::Response& res) {
+        if (scheduler_.isRunning()) {
+            sendJson(res, {{"ok", false}, {"error", "当前有测试正在运行，禁止在线切换被测集群配置档"}}, 409);
+            return;
+        }
+        nlohmann::json body;
+        try {
+            body = nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "请求体 JSON 格式错误"}}, 400);
+            return;
+        }
+        const std::string pid = body.value("profile_id", body.value("id", ""));
+        if (pid.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少 profile_id 参数"}}, 400);
+            return;
+        }
+        nlohmann::json out;
+        std::string err;
+        int status = 200;
+        if (!profile_mgr_.activateProfile(pid, tcp_server_, global_tree_, ws_server_, &out, &err, &status)) {
+            sendJson(res, {{"ok", false}, {"error", err}}, status);
+            return;
+        }
+        sendJson(res, out, 200);
+    });
+
+    server_.Post("/api/profiles/save", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "请求体 JSON 格式错误"}}, 400);
+            return;
+        }
+        nlohmann::json out;
+        std::string err;
+        int status = 200;
+        if (!profile_mgr_.saveProfile(body, global_tree_, ws_server_, &out, &err, &status)) {
+            sendJson(res, {{"ok", false}, {"error", err}}, status);
+            return;
+        }
+        sendJson(res, out, 200);
+    });
+
+    server_.Post("/api/profiles/delete", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "请求体 JSON 格式错误"}}, 400);
+            return;
+        }
+        const std::string pid = body.value("profile_id", body.value("id", ""));
+        const bool remove_files = body.value("remove_files", false);
+        std::string err;
+        int status = 200;
+        if (!profile_mgr_.deleteProfile(pid, remove_files, &err, &status)) {
+            sendJson(res, {{"ok", false}, {"error", err}}, status);
+            return;
+        }
+        sendJson(res, {{"ok", true}, {"deleted_profile_id", pid}}, 200);
     });
 
     server_.Get("/api/cluster", [this](const httplib::Request&, httplib::Response& res) {
         sendJson(res, {
             {"ok", true},
+            {"active_profile_id", profile_mgr_.activeProfileId()},
             {"config", global_tree_.getClusterConfigJson()},
             {"nodes", global_tree_.getNodesStatusJson()}
         });
@@ -125,6 +218,7 @@ void HttpApiServer::registerRoutes() {
         }
         sendJson(res, {
             {"ok", true},
+            {"active_profile_id", profile_mgr_.activeProfileId()},
             {"online_count", online_cnt},
             {"total_count", nodes.size()},
             {"nodes", nodes},
@@ -197,13 +291,14 @@ void HttpApiServer::registerRoutes() {
     // Test case files management
     server_.Get("/api/testcases", [this](const httplib::Request&, httplib::Response& res) {
         nlohmann::json list = nlohmann::json::array();
-        if (fs::exists(testcase_dir_)) {
-            for (const auto& entry : fs::directory_iterator(testcase_dir_)) {
+        const std::string tc_dir = currentTestcaseDir();
+        if (fs::exists(tc_dir)) {
+            for (const auto& entry : fs::directory_iterator(tc_dir)) {
                 if (!entry.is_regular_file()) continue;
                 if (entry.path().extension() == ".tdsl") {
                     std::string stem = entry.path().stem().string();
                     std::string case_name;
-                    fs::path flow_path = fs::path(testcase_dir_) / (stem + ".flow.json");
+                    fs::path flow_path = fs::path(tc_dir) / (stem + ".flow.json");
                     if (fs::exists(flow_path)) {
                         try {
                             std::ifstream ffs(flow_path);
@@ -232,7 +327,12 @@ void HttpApiServer::registerRoutes() {
                 }
             }
         }
-        sendJson(res, {{"ok", true}, {"testcases", list}});
+        sendJson(res, {
+            {"ok", true},
+            {"active_profile_id", profile_mgr_.activeProfileId()},
+            {"testcase_dir", tc_dir},
+            {"testcases", list}
+        });
     });
 
     server_.Get("/api/testcases/detail", [this](const httplib::Request& req, httplib::Response& res) {
@@ -241,7 +341,8 @@ void HttpApiServer::registerRoutes() {
             sendJson(res, {{"ok", false}, {"error", "缺少 id 参数"}}, 400);
             return;
         }
-        fs::path tdsl_path = fs::path(testcase_dir_) / (id + ".tdsl");
+        const std::string tc_dir = currentTestcaseDir();
+        fs::path tdsl_path = fs::path(tc_dir) / (id + ".tdsl");
         if (!fs::exists(tdsl_path)) {
             sendJson(res, {{"ok", false}, {"error", "未找到测试脚本: " + id}}, 404);
             return;
@@ -271,14 +372,15 @@ void HttpApiServer::registerRoutes() {
             sendJson(res, {{"ok", false}, {"error", "id 与 dsl_text 不能为空"}}, 400);
             return;
         }
-        fs::create_directories(testcase_dir_);
+        const std::string tc_dir = currentTestcaseDir();
+        fs::create_directories(tc_dir);
         auto compiled = ScriptCompiler::compileDsl(dsl_text, &global_tree_);
         {
-            std::ofstream ofs(fs::path(testcase_dir_) / (id + ".tdsl"));
+            std::ofstream ofs(fs::path(tc_dir) / (id + ".tdsl"));
             ofs << dsl_text;
         }
         {
-            std::ofstream ofs(fs::path(testcase_dir_) / (id + ".flow.json"));
+            std::ofstream ofs(fs::path(tc_dir) / (id + ".flow.json"));
             ofs << compiled.flow_graph.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
         }
         sendJson(res, {{"ok", true}, {"id", id}, {"compile", compiled.toJson()}});
@@ -406,6 +508,7 @@ void HttpApiServer::registerRoutes() {
         }
 
         compiled.spec["stn_plan"] = compiled.stn_plan;
+        compiled.spec["profile_id"] = profile_mgr_.activeProfileId();
 
         if (body.contains("dispatch_mode") && body["dispatch_mode"].is_string()) {
             const std::string dm = body["dispatch_mode"].get<std::string>();
@@ -486,8 +589,15 @@ void HttpApiServer::registerRoutes() {
 
     // SQLite Historical Test Reports & Multi-Node Sample Curves
     server_.Get("/api/runs", [this](const httplib::Request& req, httplib::Response& res) {
-        int limit = req.has_param("limit") ? std::stoi(req.get_param_value("limit")) : 50;
-        sendJson(res, {{"ok", true}, {"runs", store_.listRuns(limit)}});
+        int limit = parseIntParam(req, "limit", 50);
+        std::string pid = req.has_param("profile_id")
+            ? req.get_param_value("profile_id")
+            : profile_mgr_.activeProfileId();
+        sendJson(res, {
+            {"ok", true},
+            {"profile_id", pid},
+            {"runs", store_.listRuns(limit, pid)}
+        });
     });
 
     server_.Get("/api/runs/detail", [this](const httplib::Request& req, httplib::Response& res) {

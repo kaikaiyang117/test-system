@@ -4,6 +4,7 @@
   "ws_port": 10089,
   "tcp_mgmt_port": 10087,
   "cluster_config_path": "/home/mars/thesis-project/configs/cluster_nodes.json",
+  "profiles_config_path": "/home/mars/thesis-project/configs/profiles.json",
   "testcase_dir": "/home/mars/thesis-project/testcases",
   "sqlite_db_path": "/home/mars/thesis-project/runtime/test_records.db",
   "heartbeat_timeout_ms": 15000

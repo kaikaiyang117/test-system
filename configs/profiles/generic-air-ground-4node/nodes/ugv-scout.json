@@ -1,0 +1,64 @@
+{
+  "name": "侦察无人车",
+  "slug": "ugv-scout",
+  "ip": "127.0.0.1",
+  "host_ip": "127.0.0.1",
+  "type": "RPI",
+  "category_label": "地面侦察节点",
+  "lane_color": "#0D9488",
+  "role": "地面抵近侦察核验与协同跟踪节点",
+  "runtime": {
+    "mode": "process",
+    "pid_file": "/home/mars/thesis-project/runtime/mock_swarm/ugv-scout.pid",
+    "process_match": "mock_air_ground_worker.py --role ugv-scout",
+    "start_cmd": "python3 /home/mars/thesis-project/scripts/mock_air_ground_worker.py --role ugv-scout --port 19104 --state-file /home/mars/thesis-project/runtime/mock_swarm/ugv-scout.json",
+    "workdir": "/home/mars/thesis-project"
+  },
+  "monitored_ports": [
+    {
+      "label": "协同控制HTTP端口",
+      "attr": "控制端口可达",
+      "host": "127.0.0.1",
+      "port": 19104
+    }
+  ],
+  "plugin_dir": "/home/mars/thesis-project/backend/build",
+  "plugin_so": "libjson_telemetry_ext.so",
+  "business_subtree": "协同业务状态",
+  "state_file": "/home/mars/thesis-project/runtime/mock_swarm/ugv-scout.json",
+  "control_http_host": "127.0.0.1",
+  "control_http_port": 19104,
+  "watched_attributes": [
+    {"source_path": "service_online", "local_name": "业务服务在线", "data_type": "Int", "default_value": 0},
+    {"source_path": "active_role", "local_name": "当前协同角色", "data_type": "String", "default_value": ""},
+    {"source_path": "preset_mode", "local_name": "装配模式", "data_type": "String", "default_value": "STANDARD"},
+    {"source_path": "task_active", "local_name": "任务激活", "data_type": "Int", "default_value": 0},
+    {"source_path": "mission_phase", "local_name": "当前协同阶段", "data_type": "String", "default_value": "IDLE"},
+    {"source_path": "formation_health", "local_name": "编队健康状态", "data_type": "String", "default_value": "NOMINAL"},
+    {"source_path": "lead_online", "local_name": "长机在线标志", "data_type": "Int", "default_value": 1},
+    {"source_path": "takeover_active", "local_name": "协同接管激活", "data_type": "Int", "default_value": 0},
+    {"source_path": "recon_verified", "local_name": "侦察核验完成", "data_type": "Int", "default_value": 0},
+    {"source_path": "heartbeat_seq", "local_name": "编队心跳计数", "data_type": "Int", "default_value": 0},
+    {"source_path": "heading_deg", "local_name": "航向角deg", "data_type": "Double", "default_value": 0.0},
+    {"source_path": "pos_east_m", "local_name": "当前东向坐标m", "data_type": "Double", "default_value": 0.0},
+    {"source_path": "pos_north_m", "local_name": "当前北向坐标m", "data_type": "Double", "default_value": 0.0}
+  ],
+  "watched_tables": [
+    {
+      "source_path": "command_receipts",
+      "local_name": "协同指令回执表",
+      "row_limit": 40,
+      "columns": [
+        ["seq", "Int"],
+        ["timestamp_ms", "Int"],
+        ["cmd_type", "String"],
+        ["source", "String"],
+        ["status", "String"],
+        ["detail", "String"]
+      ]
+    }
+  ],
+  "center_host": "127.0.0.1",
+  "center_tcp_port": 10087,
+  "heartbeat_interval_ms": 2000
+}

@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('dialog:openFile', { filters }),
   readDefaultConfig: () => ipcRenderer.invoke('config:readDefault'),
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
-  clusterStart: () => ipcRenderer.invoke('cluster:start'),
-  clusterStop: () => ipcRenderer.invoke('cluster:stop')
+  clusterStart: (opts?: { profileId?: string }) => ipcRenderer.invoke('cluster:start', opts || {}),
+  clusterStop: () => ipcRenderer.invoke('cluster:stop'),
+  launchExternalTool: (opts: { profileId: string; toolId: string }) =>
+    ipcRenderer.invoke('externalTool:launch', opts),
+  openSimGui: () => ipcRenderer.invoke('simgui:open')
 })

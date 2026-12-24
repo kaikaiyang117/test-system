@@ -70,7 +70,8 @@ bool SqliteStore::open(const std::string& db_path) {
             total_steps INTEGER DEFAULT 0,
             passed_steps INTEGER DEFAULT 0,
             total_assertions INTEGER DEFAULT 0,
-            passed_assertions INTEGER DEFAULT 0
+            passed_assertions INTEGER DEFAULT 0,
+            profile_id TEXT DEFAULT 'maritime-crms-8node'
         );
 
         CREATE TABLE IF NOT EXISTS step_logs (
@@ -180,6 +181,7 @@ bool SqliteStore::open(const std::string& db_path) {
     ensureColumnExistsLocked("test_runs", "clock_drift_exceeded", "INTEGER DEFAULT 0");
     ensureColumnExistsLocked("test_runs", "sim_step_sync_ok", "INTEGER DEFAULT 1");
     ensureColumnExistsLocked("test_runs", "final_snapshot_seq", "INTEGER DEFAULT 1");
+    ensureColumnExistsLocked("test_runs", "profile_id", "TEXT DEFAULT 'maritime-crms-8node'");
     ensureColumnExistsLocked("assertion_results", "late_recovered", "INTEGER DEFAULT 0");
     ensureColumnExistsLocked("assertion_results", "outcome", "TEXT DEFAULT ''");
 
@@ -199,12 +201,14 @@ void SqliteStore::createRun(const std::string& run_id,
                             const std::string& case_name,
                             const std::string& script_source,
                             int64_t start_epoch_ms,
-                            const std::string& dispatch_mode) {
+                            const std::string& dispatch_mode,
+                            const std::string& profile_id) {
     std::lock_guard<std::mutex> lk(mtx_);
     if (!db_) return;
+    const std::string eff_profile = profile_id.empty() ? "maritime-crms-8node" : profile_id;
     const char* sql = "INSERT OR REPLACE INTO test_runs "
-                      "(run_id, case_name, script_source, verdict, verdict_category, verdict_code, summary, start_epoch_ms, dispatch_mode) "
-                      "VALUES (?, ?, ?, 'RUNNING', 'SUT_VERDICT', 'RUNNING', '测试正在执行', ?, ?);";
+                      "(run_id, case_name, script_source, verdict, verdict_category, verdict_code, summary, start_epoch_ms, dispatch_mode, profile_id) "
+                      "VALUES (?, ?, ?, 'RUNNING', 'SUT_VERDICT', 'RUNNING', '测试正在执行', ?, ?, ?);";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
         sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
@@ -212,6 +216,7 @@ void SqliteStore::createRun(const std::string& run_id,
         sqlite3_bind_text(stmt, 3, script_source.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_int64(stmt, 4, start_epoch_ms);
         sqlite3_bind_text(stmt, 5, dispatch_mode.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 6, eff_profile.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_step(stmt);
         sqlite3_finalize(stmt);
     }
@@ -472,23 +477,43 @@ nlohmann::json SqliteStore::queryRunMetrics(const std::string& run_id) {
     return arr;
 }
 
-nlohmann::json SqliteStore::listRuns(int limit) {
+nlohmann::json SqliteStore::listRuns(int limit, const std::string& profile_id) {
     std::lock_guard<std::mutex> lk(mtx_);
     nlohmann::json arr = nlohmann::json::array();
     if (!db_) return arr;
 
-    const char* sql = "SELECT run_id, case_name, verdict, verdict_category, verdict_code, summary, "
-                      "start_epoch_ms, end_epoch_ms, duration_ms, total_steps, passed_steps, "
-                      "total_assertions, passed_assertions "
-                      "FROM test_runs ORDER BY start_epoch_ms DESC LIMIT ?;";
+    const bool filter_all = profile_id.empty() || profile_id == "all";
+    const bool is_default_maritime = (profile_id == "maritime-crms-8node");
+
+    std::string sql =
+        "SELECT run_id, case_name, verdict, verdict_category, verdict_code, summary, "
+        "start_epoch_ms, end_epoch_ms, duration_ms, total_steps, passed_steps, "
+        "total_assertions, passed_assertions, profile_id "
+        "FROM test_runs ";
+    if (!filter_all) {
+        if (is_default_maritime) {
+            sql += "WHERE (profile_id = ? OR profile_id IS NULL OR profile_id = '') ";
+        } else {
+            sql += "WHERE profile_id = ? ";
+        }
+    }
+    sql += "ORDER BY start_epoch_ms DESC LIMIT ?;";
+
     sqlite3_stmt* stmt = nullptr;
-    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
-        sqlite3_bind_int(stmt, 1, limit);
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+        if (filter_all) {
+            sqlite3_bind_int(stmt, 1, limit);
+        } else {
+            sqlite3_bind_text(stmt, 1, profile_id.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int(stmt, 2, limit);
+        }
         while (sqlite3_step(stmt) == SQLITE_ROW) {
             auto colStr = [&](int c) -> std::string {
                 const unsigned char* p = sqlite3_column_text(stmt, c);
                 return p ? reinterpret_cast<const char*>(p) : "";
             };
+            std::string row_prof = colStr(13);
+            if (row_prof.empty()) row_prof = "maritime-crms-8node";
             arr.push_back({
                 {"run_id", colStr(0)},
                 {"case_name", colStr(1)},
@@ -502,7 +527,8 @@ nlohmann::json SqliteStore::listRuns(int limit) {
                 {"total_steps", sqlite3_column_int(stmt, 9)},
                 {"passed_steps", sqlite3_column_int(stmt, 10)},
                 {"total_assertions", sqlite3_column_int(stmt, 11)},
-                {"passed_assertions", sqlite3_column_int(stmt, 12)}
+                {"passed_assertions", sqlite3_column_int(stmt, 12)},
+                {"profile_id", row_prof}
             });
         }
         sqlite3_finalize(stmt);
@@ -524,7 +550,7 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
         const char* sql = "SELECT run_id, case_name, script_source, verdict, verdict_category, verdict_code, "
                           "summary, start_epoch_ms, end_epoch_ms, duration_ms, total_steps, passed_steps, "
                           "total_assertions, passed_assertions, dispatch_mode, max_clock_skew_ms, "
-                          "clock_drift_exceeded, sim_step_sync_ok, final_snapshot_seq "
+                          "clock_drift_exceeded, sim_step_sync_ok, final_snapshot_seq, profile_id "
                           "FROM test_runs WHERE run_id=?;";
         sqlite3_stmt* stmt = nullptr;
         if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
@@ -532,6 +558,8 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
             if (sqlite3_step(stmt) == SQLITE_ROW) {
                 std::string dmode = colStr(stmt, 14);
                 if (dmode.empty()) dmode = "predispatch";
+                std::string rprof = colStr(stmt, 19);
+                if (rprof.empty()) rprof = "maritime-crms-8node";
                 out["run"] = {
                     {"run_id", colStr(stmt, 0)},
                     {"case_name", colStr(stmt, 1)},
@@ -551,7 +579,8 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
                     {"max_clock_skew_ms", sqlite3_column_double(stmt, 15)},
                     {"clock_drift_exceeded", sqlite3_column_int(stmt, 16) == 1},
                     {"sim_step_sync_ok", sqlite3_column_type(stmt, 17) == SQLITE_NULL ? true : (sqlite3_column_int(stmt, 17) != 0)},
-                    {"final_snapshot_seq", std::max(1, sqlite3_column_int(stmt, 18))}
+                    {"final_snapshot_seq", std::max(1, sqlite3_column_int(stmt, 18))},
+                    {"profile_id", rprof}
                 };
             }
             sqlite3_finalize(stmt);

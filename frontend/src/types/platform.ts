@@ -1,7 +1,36 @@
 import type { ResourceNodeType, CommandParamSpec } from '@/types/tree'
 
-export type PlatformType = 'RPI' | 'SIM' | 'VIS'
+export type PlatformType = 'RPI' | 'SIM' | 'VIS' | string
 export type WorkspaceTab = 'topology' | 'editor' | 'monitor' | 'reports'
+
+export interface ExternalToolConfig {
+  id: string
+  label: string
+  cwd: string
+  command: string
+  args?: string[]
+  auto_open_keyword?: string
+}
+
+export interface ClusterProfileMeta {
+  id: string
+  name: string
+  description?: string
+  cluster_config: string
+  nodes_dir: string
+  testcase_dir: string
+  node_count?: number
+  external_tools: ExternalToolConfig[]
+  is_default?: boolean
+  is_active?: boolean
+}
+
+export interface ClusterProfileDetailResponse {
+  ok: boolean
+  profile: ClusterProfileMeta
+  cluster: Record<string, any>
+  nodes: Record<string, any>[]
+}
 
 export interface HostMetrics {
   runtime_mode?: 'docker' | 'systemd' | 'process' | 'none' | string
@@ -271,6 +300,7 @@ export interface TestRunSummary {
   sim_step_sync_ok?: boolean
   final_snapshot_seq?: number
   plan_revision?: number
+  profile_id?: string
 }
 
 export interface ComputedMetricRecord {

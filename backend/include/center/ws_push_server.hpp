@@ -27,6 +27,7 @@ public:
     void stop();
 
     void broadcastEvent(const std::string& event_type, const nlohmann::json& data);
+    void broadcastRawJson(const nlohmann::json& raw_msg);
     std::size_t clientCount() const;
 
 private:

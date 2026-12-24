@@ -245,7 +245,9 @@ ProcessHostDriver::ProcessHostDriver(nlohmann::json node_config, ResourceTree& t
             }
         } else {
             // docker mode (respect explicit empty legacy override for sandboxed tests)
-            crms_container_ = has_legacy_crms_key ? legacy_crms : rt.value("container", "");
+            crms_container_ = has_legacy_crms_key
+                ? legacy_crms
+                : rt.value("container", rt.value("container_name", ""));
             redis_container_ = has_legacy_redis_key ? legacy_redis : rt.value("aux_container", "");
             if (!crms_container_.empty() && isValidIdentifier(crms_container_)) {
                 runtime_mode_ = RuntimeMode::Docker;
@@ -1084,8 +1086,17 @@ void ProcessHostDriver::initialize() {
                                              ? unit_name_
                                              : (!process_match_.empty() ? process_match_ : pid_file_);
         tree_.registerAttribute(base_path_ + "/业务进程名称", "String", target_label, true);
-        tree_.registerAttribute(base_path_ + "/业务进程状态", "String", init_state, true);
-        tree_.registerAttribute(base_path_ + "/业务容器运行状态", "String", init_state, true);
+        if (runtime_mode_ == RuntimeMode::Process) {
+            auto state_getter = [this]() -> nlohmann::json {
+                std::lock_guard<std::mutex> lk(container_mtx_);
+                return inspectRuntimeStateLocked();
+            };
+            tree_.registerAttribute(base_path_ + "/业务进程状态", "String", init_state, true, state_getter);
+            tree_.registerAttribute(base_path_ + "/业务容器运行状态", "String", init_state, true, state_getter);
+        } else {
+            tree_.registerAttribute(base_path_ + "/业务进程状态", "String", init_state, true);
+            tree_.registerAttribute(base_path_ + "/业务容器运行状态", "String", init_state, true);
+        }
 
         auto cpu_getter = [this]() -> nlohmann::json {
             refreshContainerMetrics(250);

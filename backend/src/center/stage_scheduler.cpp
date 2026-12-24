@@ -4176,7 +4176,8 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
         active_spec_ = spec;
     }
 
-    store_.createRun(run_id, case_name, dsl_source, start_epoch, dispatch_mode);
+    const std::string profile_id = spec.value("profile_id", dispatcher_.globalTree().activeProfileId());
+    store_.createRun(run_id, case_name, dsl_source, start_epoch, dispatch_mode, profile_id);
     sample_agg_.bindActiveRun(run_id, start_epoch);
 
     const auto stages = spec.value("stages", nlohmann::json::object());

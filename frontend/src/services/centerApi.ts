@@ -49,6 +49,32 @@ export async function fetchCenterStatus(host: string) {
   return requestGet(`${buildCenterHttpBase(host)}/api/status`)
 }
 
+export async function fetchProfiles(host: string) {
+  return requestGet(`${buildCenterHttpBase(host)}/api/profiles`)
+}
+
+export async function fetchProfileDetail(host: string, profileId?: string) {
+  const q = profileId ? `?profile_id=${encodeURIComponent(profileId)}` : ''
+  return requestGet(`${buildCenterHttpBase(host)}/api/profiles/detail${q}`)
+}
+
+export async function activateProfile(host: string, profileId: string) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/profiles/activate`, {
+    profile_id: profileId
+  })
+}
+
+export async function saveProfile(host: string, payload: Record<string, any>) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/profiles/save`, payload)
+}
+
+export async function deleteProfile(host: string, profileId: string, removeFiles = false) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/profiles/delete`, {
+    profile_id: profileId,
+    remove_files: removeFiles
+  })
+}
+
 export async function fetchClusterConfig(host: string) {
   return requestGet(`${buildCenterHttpBase(host)}/api/cluster`)
 }
@@ -162,8 +188,10 @@ export async function sendDebugAction(host: string, action: string, breakpoints?
   })
 }
 
-export async function fetchRunList(host: string, limit = 50) {
-  const res = await requestGet(`${buildCenterHttpBase(host)}/api/runs?limit=${limit}`)
+export async function fetchRunList(host: string, limit = 50, profileId?: string) {
+  const q = new URLSearchParams({ limit: String(limit) })
+  if (profileId) q.set('profile_id', profileId)
+  const res = await requestGet(`${buildCenterHttpBase(host)}/api/runs?${q.toString()}`)
   return res.runs || []
 }
 

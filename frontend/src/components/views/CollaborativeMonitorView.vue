@@ -788,6 +788,8 @@ import {
   sanitizeDisplayText,
   shortMetricDisplayName,
   inferMetricUnit,
+  isFaultActionText,
+  isFaultClearOrRecoveryText,
   seriesKeyOf,
   buildSmartDefaultSeriesMap,
   formatHumanAssertionExpression,
@@ -1395,9 +1397,16 @@ function seriesColor(idx: number): string {
   return LIGHT_CURVE_PALETTE[idx % LIGHT_CURVE_PALETTE.length]
 }
 
+function buildMonitorDefaultSeries(list: typeof activeMetricSeries.value) {
+  return buildSmartDefaultSeriesMap(list, {
+    metricRules: Array.isArray(store.clusterConfig?.metric_rules) ? store.clusterConfig.metric_rules : [],
+    assertions: activeAssertions.value
+  })
+}
+
 function applySmartDefaultSelection() {
   userCustomizedSeries.value = false
-  enabledSeries.value = buildSmartDefaultSeriesMap(activeMetricSeries.value)
+  enabledSeries.value = buildMonitorDefaultSeries(activeMetricSeries.value)
   manualAxisOverrides.value = {}
 }
 
@@ -1407,14 +1416,14 @@ watch(currentRunId, () => {
   selectedStepId.value = ''
   selectedStepRelSecHint.value = null
   hoverRatio.value = null
-  enabledSeries.value = buildSmartDefaultSeriesMap(activeMetricSeries.value)
+  enabledSeries.value = buildMonitorDefaultSeries(activeMetricSeries.value)
 })
 
 watch(
   activeMetricSeries,
   (list) => {
     if (!userCustomizedSeries.value) {
-      enabledSeries.value = buildSmartDefaultSeriesMap(list)
+      enabledSeries.value = buildMonitorDefaultSeries(list)
       return
     }
     // Preserve user manual choices; default newly arriving series to false
@@ -1924,15 +1933,7 @@ const selectedStepCurveMarker = computed(() => {
 // Fault Shaded Bands & Key Event Markers on Curve
 function isFaultInjectionLog(s: StepLogRecord): boolean {
   if (s.action_type === 'fault') return true
-  const tp = `${s.target_path || ''} ${s.step_name || ''}`
-  if (tp.includes('清除全部故障')) return false
-  return (
-    tp.includes('故障注入控制/注入') ||
-    tp.includes('暂停业务容器') ||
-    tp.includes('故障注入') ||
-    tp.includes('注入故障') ||
-    tp.includes('注入网卡')
-  )
+  return isFaultActionText(`${s.target_path || ''} ${s.step_name || ''}`)
 }
 
 const renderedFaultBands = computed(() => {
@@ -1962,9 +1963,7 @@ const renderedFaultBands = computed(() => {
     let endMs = startMs + dur
     for (let j = idx + 1; j < logs.length; j++) {
       const nxt = logs[j]
-      const isClear =
-        (nxt.target_path || '').includes('清除全部故障') ||
-        (nxt.step_name || '').includes('清除全部故障')
+      const isClear = isFaultClearOrRecoveryText(`${nxt.target_path || ''} ${nxt.step_name || ''}`)
       if (isClear && (!nxt.node_name || nxt.node_name === s.node_name)) {
         const clearMs = Math.max(startMs, nxt.start_epoch_ms - base)
         if (clearMs < endMs) endMs = clearMs

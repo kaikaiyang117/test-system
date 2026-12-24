@@ -89,6 +89,16 @@ FaultInjectionDriver::FaultInjectionDriver(nlohmann::json node_config,
     center_tcp_port_ = cfg_.value("center_tcp_port", 10087);
     fault_target_nic_ = cfg_.value("fault_target_nic", "");
     fault_target_cidr_ = cfg_.value("fault_target_cidr", "");
+    std::string explicit_fault_mode = cfg_.value("fault_mode", "");
+    if (cfg_.contains("fault_injection") && cfg_["fault_injection"].is_object()) {
+        const auto& fi = cfg_["fault_injection"];
+        if (explicit_fault_mode.empty()) {
+            explicit_fault_mode = fi.value("mode", "");
+        }
+        if (fault_target_nic_.empty()) {
+            fault_target_nic_ = fi.value("net_iface", fi.value("fault_target_nic", ""));
+        }
+    }
 
     const bool has_legacy_crms_key = cfg_.contains("crms_container") && cfg_["crms_container"].is_string();
     const std::string legacy_crms = cfg_.value("crms_container", "");
@@ -97,7 +107,9 @@ FaultInjectionDriver::FaultInjectionDriver(nlohmann::json node_config,
         const auto& rt = cfg_["runtime"];
         runtime_mode_str_ = rt.value("mode", "docker");
         if (runtime_mode_str_ == "docker") {
-            container_name_ = has_legacy_crms_key ? legacy_crms : rt.value("container", "");
+            container_name_ = has_legacy_crms_key
+                ? legacy_crms
+                : rt.value("container", rt.value("container_name", ""));
         } else if (runtime_mode_str_ == "systemd") {
             unit_name_ = rt.value("unit_name", "");
             has_process_runtime_ = !unit_name_.empty();
@@ -110,9 +122,10 @@ FaultInjectionDriver::FaultInjectionDriver(nlohmann::json node_config,
         container_name_ = legacy_crms;
     }
 
-    const std::string explicit_fault_mode = cfg_.value("fault_mode", "");
     if (explicit_fault_mode == "host_nic" && isSafeNic(fault_target_nic_)) {
         carrier_mode_ = CarrierMode::HostNic;
+    } else if (explicit_fault_mode == "none") {
+        carrier_mode_ = CarrierMode::None;
     } else if (!container_name_.empty() && isSafeIdentifier(container_name_)) {
         carrier_mode_ = CarrierMode::Container;
     } else if (isSafeNic(fault_target_nic_)) {
@@ -428,15 +441,37 @@ void FaultInjectionDriver::initialize() {
                 if (rc != 0) {
                     return {false, "暂停业务容器失败: " + out, {}};
                 }
+                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                tree_.setAttributeValue(host_base + "/业务容器运行状态", "paused");
+                tree_.setAttributeValue(host_base + "/业务进程状态", "paused");
                 std::string desc = "暂停容器进程 " + container_name_;
                 std::string fid = recovery_timer_.registerFault(
                     "进程暂停", desc, duration_ms,
-                    [this]() { ensureContainerUnpaused(); });
+                    [this]() {
+                        ensureContainerUnpaused();
+                        const std::string hb = "/root/" + node_name_ + "/主机与进程监控";
+                        tree_.setAttributeValue(hb + "/业务容器运行状态", "running");
+                        tree_.setAttributeValue(hb + "/业务进程状态", "running");
+                    });
                 refreshFaultStatus();
                 return {true, "已暂停容器 " + container_name_ + " (" + std::to_string(duration_ms) + " ms 后自动恢复)",
                         {{"fault_id", fid}, {"duration_ms", duration_ms}}};
             },
             "冻结业务容器内全部进程以模拟节点挂起故障，到期自动解冻");
+
+        tree_.registerCommand(
+            base_path_ + "/恢复业务容器进程", {},
+            [this](const nlohmann::json&) -> CommandResult {
+                std::size_t n = recovery_timer_.recoverFaultsByType("进程暂停", "命令主动恢复容器");
+                ensureContainerUnpaused();
+                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                tree_.setAttributeValue(host_base + "/业务容器运行状态", "running");
+                tree_.setAttributeValue(host_base + "/业务进程状态", "running");
+                refreshFaultStatus();
+                return {true, "已恢复业务容器 " + container_name_,
+                        {{"container", container_name_}, {"recovered_faults", n}}};
+            },
+            "立即解冻恢复已暂停的业务容器内进程");
     } else if (has_process_runtime_) {
         tree_.registerCommand(
             base_path_ + "/暂停业务进程",
@@ -452,15 +487,44 @@ void FaultInjectionDriver::initialize() {
                 if (::kill(static_cast<pid_t>(pid), SIGSTOP) != 0) {
                     return {false, "发送 SIGSTOP 暂停进程失败", {}};
                 }
+                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                tree_.setAttributeValue(host_base + "/业务进程状态", "paused");
+                tree_.setAttributeValue(host_base + "/业务容器运行状态", "paused");
                 std::string desc = "暂停业务进程 PID=" + std::to_string(pid);
                 std::string fid = recovery_timer_.registerFault(
                     "进程暂停", desc, duration_ms,
-                    [this, pid]() { ::kill(static_cast<pid_t>(pid), SIGCONT); });
+                    [this, pid]() {
+                        ::kill(static_cast<pid_t>(pid), SIGCONT);
+                        const std::string hb = "/root/" + node_name_ + "/主机与进程监控";
+                        tree_.setAttributeValue(hb + "/业务进程状态", "running");
+                        tree_.setAttributeValue(hb + "/业务容器运行状态", "running");
+                    });
                 refreshFaultStatus();
                 return {true, "已暂停进程 PID=" + std::to_string(pid) + " (" + std::to_string(duration_ms) + " ms 后自动恢复)",
                         {{"fault_id", fid}, {"duration_ms", duration_ms}, {"pid", pid}}};
             },
             "通过 SIGSTOP 冻结托管业务进程模拟节点挂起故障，到期自动发送 SIGCONT 恢复");
+
+        tree_.registerCommand(
+            base_path_ + "/恢复业务进程", {},
+            [this](const nlohmann::json&) -> CommandResult {
+                std::size_t n = recovery_timer_.recoverFaultsByType("进程暂停", "命令主动恢复进程");
+                int64_t pid = resolveTargetProcessPid();
+                if (pid > 0) {
+                    ::kill(static_cast<pid_t>(pid), SIGCONT);
+                }
+                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                const std::string st = (pid > 0) ? "running" : "stopped";
+                tree_.setAttributeValue(host_base + "/业务进程状态", st);
+                tree_.setAttributeValue(host_base + "/业务容器运行状态", st);
+                refreshFaultStatus();
+                if (pid <= 0 && n == 0) {
+                    return {false, "未找到已暂停或运行中的托管业务进程", {}};
+                }
+                return {true, "已恢复业务进程 PID=" + std::to_string(pid),
+                        {{"pid", pid}, {"recovered_faults", n}}};
+            },
+            "立即向已冻结的托管业务进程发送 SIGCONT 信号恢复运行");
     }
 
     tree_.registerCommand(

@@ -4,8 +4,10 @@ export interface ElectronAPI {
   openFile: (filters?: { name: string; extensions: string[] }[]) => Promise<{ filePath: string | null; content: string | null }>
   readDefaultConfig: () => Promise<{ content: string | null; path: string | null; error: string | null }>
   getVersion: () => Promise<string>
-  clusterStart: () => Promise<{ ok: boolean; output: string }>
+  clusterStart: (opts?: { profileId?: string }) => Promise<{ ok: boolean; output: string }>
   clusterStop: () => Promise<{ ok: boolean; output: string }>
+  launchExternalTool?: (opts: { profileId: string; toolId: string }) => Promise<{ ok: boolean; output: string }>
+  openSimGui?: () => Promise<{ ok: boolean; output: string }>
 }
 
 declare global {

@@ -70,6 +70,63 @@
     </nav>
 
     <div class="topbar-right">
+      <!-- Active SUT Cluster Profile Switcher -->
+      <div ref="profileMenuRef" class="profile-switcher-wrap">
+        <button
+          type="button"
+          class="profile-switch-btn"
+          :disabled="Boolean(store.activeRun.running) || profileBusy"
+          @click="toggleProfileMenu"
+          :title="
+            store.activeRun.running
+              ? '测试正在执行中，暂停切换被测集群配置档'
+              : `当前被测集群：${activeProfileLabel}（点击切换或新建配置档）`
+          "
+        >
+          <span class="prof-icon" aria-hidden="true">◈</span>
+          <span class="prof-name">{{ profileBusy ? '切换中...' : activeProfileLabel }}</span>
+          <span class="prof-caret" aria-hidden="true">▾</span>
+        </button>
+
+        <div v-if="profileMenuOpen" class="profile-dropdown-panel" role="menu">
+          <div class="pdp-hdr">切换被测分布式软件簇工作区</div>
+          <div class="pdp-list">
+            <button
+              v-for="prof in store.profiles"
+              :key="prof.id"
+              type="button"
+              class="pdp-item"
+              :class="{ active: prof.id === store.activeProfileId }"
+              :disabled="Boolean(store.activeRun.running) || profileBusy"
+              @click="handleSelectProfile(prof)"
+            >
+              <div class="pdp-item-top">
+                <span class="pdp-check">{{ prof.id === store.activeProfileId ? '●' : '○' }}</span>
+                <strong class="pdp-title">{{ prof.name }}</strong>
+                <span class="pdp-cnt">{{ prof.node_count ?? 0 }} 节点</span>
+              </div>
+              <div v-if="prof.description" class="pdp-desc">{{ prof.description }}</div>
+            </button>
+          </div>
+          <div class="pdp-footer">
+            <button
+              type="button"
+              class="pdp-action-btn"
+              @click="openConfigDrawer('edit')"
+            >
+              ⚙ 配置当前集群与节点...
+            </button>
+            <button
+              type="button"
+              class="pdp-action-btn is-create"
+              @click="openConfigDrawer('create')"
+            >
+              + 新建 / 配置被测集群...
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="center-endpoint">
         <span class="status-dot" :class="{ online: store.centerOnline }"></span>
         <span class="ep-label">中心端</span>
@@ -86,12 +143,25 @@
         在线节点 <strong>{{ store.onlineNodeCount }}</strong> / {{ store.nodes.length }}
       </span>
 
+      <template v-if="hasElectronExternalTool">
+        <button
+          v-for="tool in store.activeExternalTools"
+          :key="tool.id"
+          class="tb-btn"
+          @click="handleLaunchExternalTool(tool.id, tool.label)"
+          :disabled="busyToolId === tool.id"
+          :title="`打开外部联动工具：${tool.label}`"
+        >
+          {{ busyToolId === tool.id ? '打开中...' : tool.label }}
+        </button>
+      </template>
+
       <button
         v-if="hasElectronClusterCtrl"
         class="tb-btn"
         @click="handleRestartCluster"
         :disabled="clusterBusy"
-        title="在本机拉起中心编排控制端与 8 个受控节点服务"
+        :title="clusterStartTooltip"
       >
         {{ clusterBusy ? '启动中...' : '拉起测试集群' }}
       </button>
@@ -109,13 +179,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
-import { openShortcutsHelp } from '@/utils/uxFeedback'
+import { openShortcutsHelp, pushToast, requestConfirm } from '@/utils/uxFeedback'
+import type { ClusterProfileMeta } from '@/types/platform'
 
 const store = useTestPlatformStore()
 const hostInput = ref(store.centerHost)
 const clusterBusy = ref(false)
+const busyToolId = ref<string>('')
+const profileBusy = ref(false)
+const profileMenuOpen = ref(false)
+const profileMenuRef = ref<HTMLElement | null>(null)
 
 watch(
   () => store.centerHost,
@@ -125,6 +200,90 @@ watch(
 )
 
 const hasElectronClusterCtrl = computed(() => Boolean(window.electronAPI?.clusterStart))
+const hasElectronExternalTool = computed(
+  () => Boolean(window.electronAPI?.launchExternalTool || window.electronAPI?.openSimGui)
+)
+
+const activeProfileLabel = computed(() => {
+  if (store.activeProfile?.name) return store.activeProfile.name
+  const cnt = store.nodes.length
+  return cnt > 0 ? `${store.activeProfileId} (${cnt}节点)` : store.activeProfileId
+})
+
+const clusterStartTooltip = computed(() => {
+  const cnt = store.nodes.length || store.activeProfile?.node_count || 0
+  const pname = store.activeProfile?.name || store.activeProfileId
+  return `在本机拉起中心编排控制端与当前集群「${pname}」的 ${cnt} 个受控节点服务`
+})
+
+function toggleProfileMenu() {
+  if (store.activeRun.running || profileBusy.value) return
+  profileMenuOpen.value = !profileMenuOpen.value
+}
+
+function handleOutsideClick(ev: MouseEvent) {
+  if (!profileMenuOpen.value) return
+  const el = profileMenuRef.value
+  if (el && !el.contains(ev.target as Node)) {
+    profileMenuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('mousedown', handleOutsideClick)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('mousedown', handleOutsideClick)
+})
+
+function openConfigDrawer(mode: 'edit' | 'create') {
+  profileMenuOpen.value = false
+  store.openClusterConfigDrawer(mode, store.activeProfileId)
+}
+
+async function handleSelectProfile(prof: ClusterProfileMeta) {
+  profileMenuOpen.value = false
+  if (prof.id === store.activeProfileId) return
+  if (store.activeRun.running) return
+
+  profileBusy.value = true
+  try {
+    await store.switchProfile(prof.id)
+    store.statusBanner = `已切换被测集群配置档：${prof.name}`
+
+    if (hasElectronClusterCtrl.value && window.electronAPI?.clusterStart) {
+      const shouldStart = await requestConfirm({
+        title: `已切换至「${prof.name}」，是否立即拉起该集群的本地节点代理？`,
+        message: `中心控制节点已加载新配置档（共 ${prof.node_count ?? store.nodes.length} 个受控节点）并隔离历史测试记录。`,
+        impactDetail: '确认后将自动停止旧配置档遗留的 test_node 进程，并按新配置档节点清单启动本地受控节点守护服务。',
+        tone: 'primary',
+        confirmText: '立即拉起节点代理'
+      })
+      if (shouldStart) {
+        await handleRestartCluster()
+        return
+      }
+    }
+
+    pushToast({
+      title: `已切换至「${prof.name}」`,
+      detail: hasElectronClusterCtrl.value
+        ? '可点击顶栏右侧「拉起测试集群」启动对应集群的受控节点守护进程。'
+        : `如需重启本机受控节点代理，可执行 scripts/start_cluster.sh --profile ${prof.id}`,
+      tone: 'info',
+      durationMs: 4800
+    })
+  } catch (err: any) {
+    pushToast({
+      title: '切换被测集群失败',
+      detail: err?.message || String(err),
+      tone: 'error'
+    })
+  } finally {
+    profileBusy.value = false
+  }
+}
 
 async function applyHost() {
   const nextHost = hostInput.value.trim() || '127.0.0.1'
@@ -158,11 +317,44 @@ async function handleRestartCluster() {
   if (!window.electronAPI?.clusterStart) return
   clusterBusy.value = true
   try {
-    await window.electronAPI.clusterStart()
-    await new Promise((r) => setTimeout(r, 1500))
+    const res = await window.electronAPI.clusterStart({ profileId: store.activeProfileId })
+    await new Promise((r) => setTimeout(r, 1200))
     await store.initializePlatform()
+    if (res?.output) {
+      store.statusBanner = res.output
+    }
+    pushToast({
+      title: res?.ok !== false ? '测试集群服务已拉起' : '拉起测试集群异常',
+      detail: res?.output || `已按配置档 ${store.activeProfileId} 重启受控节点服务`,
+      tone: res?.ok !== false ? 'success' : 'error'
+    })
   } finally {
     clusterBusy.value = false
+  }
+}
+
+async function handleLaunchExternalTool(toolId: string, label: string) {
+  busyToolId.value = toolId
+  try {
+    let res: { ok: boolean; output: string } | undefined
+    if (window.electronAPI?.launchExternalTool) {
+      res = await window.electronAPI.launchExternalTool({
+        profileId: store.activeProfileId,
+        toolId
+      })
+    } else if (toolId === 'sim-3d-viewer' && window.electronAPI?.openSimGui) {
+      res = await window.electronAPI.openSimGui()
+    }
+    if (res) {
+      store.statusBanner = res.output
+      pushToast({
+        title: res.ok ? `${label}联动就绪` : `启动${label}失败`,
+        detail: res.output,
+        tone: res.ok ? 'success' : 'error'
+      })
+    }
+  } finally {
+    busyToolId.value = ''
   }
 }
 </script>
@@ -177,7 +369,7 @@ async function handleRestartCluster() {
   align-items: center;
   justify-content: space-between;
   padding: 0 14px;
-  gap: 12px;
+  gap: 10px;
   flex-shrink: 0;
   z-index: 20;
 }
@@ -209,7 +401,7 @@ async function handleRestartCluster() {
 }
 
 .brand-main {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-bright);
   letter-spacing: 0.2px;
@@ -219,7 +411,7 @@ async function handleRestartCluster() {
 .topbar-tabs {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   background: #F8FAFC;
   padding: 4px 6px;
   border-radius: 8px;
@@ -238,7 +430,7 @@ async function handleRestartCluster() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -316,8 +508,179 @@ async function handleRestartCluster() {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-shrink: 0;
+}
+
+.profile-switcher-wrap {
+  position: relative;
+}
+
+.profile-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1E40AF;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  max-width: 225px;
+}
+
+.profile-switch-btn:hover:not(:disabled) {
+  background: #DBEAFE;
+  border-color: #60A5FA;
+}
+
+.profile-switch-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.prof-icon {
+  font-size: 11px;
+  color: #2563EB;
+  flex-shrink: 0;
+}
+
+.prof-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prof-caret {
+  font-size: 10px;
+  color: #3B82F6;
+  flex-shrink: 0;
+}
+
+.profile-dropdown-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 340px;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  z-index: 120;
+  overflow: hidden;
+}
+
+.pdp-hdr {
+  padding: 8px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #475569;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.pdp-list {
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.pdp-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: background 0.12s ease;
+}
+
+.pdp-item:hover:not(:disabled) {
+  background: #F1F5F9;
+}
+
+.pdp-item.active {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+}
+
+.pdp-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pdp-check {
+  color: #2563EB;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.pdp-title {
+  font-size: 12.5px;
+  color: #0F172A;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdp-cnt {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1D4ED8;
+  background: #DBEAFE;
+  padding: 1px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.pdp-desc {
+  font-size: 11px;
+  color: #64748B;
+  padding-left: 17px;
+  line-height: 1.35;
+}
+
+.pdp-footer {
+  border-top: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pdp-action-btn {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+  color: #1E293B;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.pdp-action-btn:hover {
+  border-color: #93C5FD;
+  background: #EFF6FF;
+  color: #1D4ED8;
+}
+
+.pdp-action-btn.is-create {
+  color: #1D4ED8;
+  border-color: #BFDBFE;
 }
 
 .center-endpoint {
@@ -326,7 +689,7 @@ async function handleRestartCluster() {
   gap: 6px;
   background: #F8FAFC;
   border: 1px solid var(--border);
-  padding: 4px 9px;
+  padding: 4px 8px;
   border-radius: 999px;
   font-size: 12px;
 }
@@ -351,7 +714,7 @@ async function handleRestartCluster() {
 }
 
 .host-input {
-  width: 92px;
+  width: 86px;
   background: transparent;
   border: none;
   color: var(--text-bright);
@@ -369,7 +732,7 @@ async function handleRestartCluster() {
   font-size: 12px;
   color: var(--text-secondary);
   background: #F8FAFC;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid var(--border);
   white-space: nowrap;
@@ -382,7 +745,7 @@ async function handleRestartCluster() {
 }
 
 .tb-btn {
-  padding: 5px 11px;
+  padding: 5px 10px;
   border: 1px solid var(--border-light);
   background: #FFFFFF;
   color: var(--text-primary);

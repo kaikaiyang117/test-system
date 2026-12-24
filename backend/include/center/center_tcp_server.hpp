@@ -31,6 +31,7 @@ public:
 
     bool start(uint16_t port, int64_t heartbeat_timeout_ms = 15000);
     void stop();
+    void disconnectAllNodeSessions();
 
     void setSampleBatchCallback(SampleBatchCallback cb) { on_sample_batch_ = std::move(cb); }
     void setStepResultCallback(StepResultCallback cb) { on_step_result_ = std::move(cb); }

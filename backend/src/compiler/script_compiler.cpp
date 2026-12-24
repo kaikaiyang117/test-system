@@ -1055,7 +1055,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             }
             std::string native_cmd_path = global_tree
                 ? global_tree->resolveNativeCommandPath(node_name)
-                : ("/root/" + node_name + "/CRMS业务状态/执行CRMS语句");
+                : ("/root/" + node_name + "/业务状态/执行原生语句");
             out = {
                 {"_line", line},
                 {"_col", col},

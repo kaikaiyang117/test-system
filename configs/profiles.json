@@ -1,0 +1,34 @@
+{
+  "default_profile_id": "maritime-crms-8node",
+  "profiles": [
+    {
+      "id": "maritime-crms-8node",
+      "name": "海战协同 CRMS 软件簇 (8节点)",
+      "description": "7 个 Docker 容器业务节点 + 1 个三维战场物理仿真节点",
+      "cluster_config": "configs/cluster_nodes.json",
+      "nodes_dir": "configs/nodes",
+      "testcase_dir": "testcases",
+      "external_tools": [
+        {
+          "id": "sim-3d-viewer",
+          "label": "三维仿真视窗",
+          "cwd": "/home/mars/CLionProjects/unmanned-cluster-simulator/desktop",
+          "command": "node",
+          "args": [
+            "scripts/launch-electron.cjs"
+          ],
+          "auto_open_keyword": "启动仿真进程"
+        }
+      ]
+    },
+    {
+      "id": "generic-air-ground-4node",
+      "name": "通用空地协同进程簇 (4节点)",
+      "description": "基于原生本地进程 (process 模式) 的 2 无人机 + 1 无人车 + 1 地面站测试示例，无 Docker 与三维仿真依赖",
+      "cluster_config": "configs/profiles/generic-air-ground-4node/cluster_nodes.json",
+      "nodes_dir": "configs/profiles/generic-air-ground-4node/nodes",
+      "testcase_dir": "configs/profiles/generic-air-ground-4node/testcases",
+      "external_tools": []
+    }
+  ]
+}

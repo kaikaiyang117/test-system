@@ -16,6 +16,7 @@
 #include "center/center_tcp_server.hpp"
 #include "center/global_resource_tree.hpp"
 #include "center/http_api_server.hpp"
+#include "center/profile_manager.hpp"
 #include "center/sample_aggregator.hpp"
 #include "center/sqlite_store.hpp"
 #include "center/stage_scheduler.hpp"
@@ -35,10 +36,15 @@ int main(int argc, char** argv) {
     std::signal(SIGTERM, onSignal);
 
     std::string cfg_path = "/home/mars/thesis-project/configs/center.json";
+    std::string requested_profile_id;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if ((arg == "--config" || arg == "-c") && i + 1 < argc) {
             cfg_path = argv[++i];
+        } else if (arg == "--profile" && i + 1 < argc) {
+            requested_profile_id = argv[++i];
+        } else if (arg.rfind("--profile=", 0) == 0) {
+            requested_profile_id = arg.substr(10);
         }
     }
 
@@ -50,12 +56,14 @@ int main(int argc, char** argv) {
     nlohmann::json center_cfg = nlohmann::json::parse(ifs);
 
     const std::string cluster_cfg_path = center_cfg.value("cluster_config_path", "");
-    std::ifstream cifs(cluster_cfg_path);
-    if (!cifs.is_open()) {
-        std::cerr << "无法打开集群节点清单文件: " << cluster_cfg_path << "\n";
-        return 2;
+    const std::string testcase_dir = center_cfg.value("testcase_dir", "/home/mars/thesis-project/testcases");
+    std::string profiles_cfg_path = center_cfg.value("profiles_config_path", "");
+    if (profiles_cfg_path.empty() && !requested_profile_id.empty()) {
+        auto candidate = std::filesystem::path(cfg_path).parent_path() / "profiles.json";
+        if (std::filesystem::exists(candidate)) {
+            profiles_cfg_path = candidate.string();
+        }
     }
-    nlohmann::json cluster_cfg = nlohmann::json::parse(cifs);
 
     const std::string db_path = center_cfg.value("sqlite_db_path", "/home/mars/thesis-project/runtime/test_records.db");
     std::filesystem::create_directories(std::filesystem::path(db_path).parent_path());
@@ -76,7 +84,19 @@ int main(int argc, char** argv) {
     }
 
     thesis::GlobalResourceTree global_tree;
-    global_tree.loadClusterConfig(cluster_cfg);
+    thesis::ProfileManager profile_mgr;
+    std::string prof_err;
+    if (!profiles_cfg_path.empty() && std::filesystem::exists(profiles_cfg_path)) {
+        if (!profile_mgr.initializeFromProfilesFile(profiles_cfg_path, requested_profile_id, global_tree, &prof_err)) {
+            std::cerr << "加载被测集群配置档失败: " << prof_err << "\n";
+            return 2;
+        }
+    } else {
+        if (!profile_mgr.initializeStandalone(cluster_cfg_path, testcase_dir, global_tree, &prof_err)) {
+            std::cerr << "加载集群节点清单文件失败: " << prof_err << "\n";
+            return 2;
+        }
+    }
 
     thesis::WsPushServer ws_server;
     uint16_t ws_port = static_cast<uint16_t>(center_cfg.value("ws_port", 10089));
@@ -118,9 +138,8 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const std::string testcase_dir = center_cfg.value("testcase_dir", "/home/mars/thesis-project/testcases");
     thesis::HttpApiServer http_server(
-        testcase_dir, tcp_server, global_tree, dispatcher, step_ctrl, scheduler, store);
+        testcase_dir, profile_mgr, ws_server, tcp_server, global_tree, dispatcher, step_ctrl, scheduler, store);
     uint16_t http_port = static_cast<uint16_t>(center_cfg.value("http_port", 10088));
     std::string host = center_cfg.value("center_host", "0.0.0.0");
     http_server.start(host, http_port);

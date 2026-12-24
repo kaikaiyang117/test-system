@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
-import { join, resolve, dirname } from 'path'
-import { readFileSync, existsSync } from 'fs'
-import { execFile } from 'child_process'
+import { join, resolve, dirname, basename } from 'path'
+import { readFileSync, existsSync, readdirSync, readlinkSync } from 'fs'
+import { execFile, spawn } from 'child_process'
 import * as http from 'http'
 
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true'
@@ -48,13 +48,13 @@ function getAppIconPath() {
     : join(process.cwd(), 'build/icons/icon' + ext)
 }
 
-function execScript(scriptPath: string): Promise<{ ok: boolean; output: string }> {
+function execScript(scriptPath: string, args: string[] = []): Promise<{ ok: boolean; output: string }> {
   return new Promise((resolve) => {
     if (!existsSync(scriptPath)) {
       resolve({ ok: false, output: `未找到脚本: ${scriptPath}` })
       return
     }
-    execFile('bash', [scriptPath], { timeout: 15000 }, (err, stdout, stderr) => {
+    execFile('bash', [scriptPath, ...args], { timeout: 25000 }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         output: (stdout || stderr || (err ? err.message : '')).trim()
@@ -178,5 +178,121 @@ ipcMain.handle('dialog:openFile', async (_evt, { filters }: { filters?: { name: 
   return { filePath: fp, content: readFileSync(fp, 'utf-8') }
 })
 
-ipcMain.handle('cluster:start', () => execScript(join(PROJECT_ROOT, 'scripts/start_cluster.sh')))
+ipcMain.handle('cluster:start', (_evt, opts?: { profileId?: string }) => {
+  const args: string[] = []
+  const pid = opts?.profileId?.trim() || ''
+  if (pid && /^[A-Za-z0-9_-]+$/.test(pid)) {
+    args.push('--profile', pid)
+  }
+  return execScript(join(PROJECT_ROOT, 'scripts/start_cluster.sh'), args)
+})
 ipcMain.handle('cluster:stop', () => execScript(join(PROJECT_ROOT, 'scripts/stop_cluster.sh')))
+
+interface WhitelistedExternalTool {
+  id: string
+  label: string
+  cwd: string
+  command: string
+  args?: string[]
+  auto_open_keyword?: string
+}
+
+function isExternalToolProcessAlive(toolCwd: string, firstArg: string): boolean {
+  try {
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue
+      const pid = Number(entry)
+      if (pid <= 1 || pid === process.pid) continue
+      try {
+        const exeName = basename(readlinkSync(`/proc/${pid}/exe`))
+        const raw = readFileSync(`/proc/${pid}/cmdline`, 'utf-8').replace(/\0/g, ' ')
+        if (!raw || raw.includes('smoke-test')) continue
+        if (exeName === 'electron' && !raw.includes('--type=') && toolCwd && raw.includes(toolCwd)) {
+          return true
+        }
+        if (firstArg && raw.includes(firstArg)) {
+          return true
+        }
+      } catch {
+        // Process exited or unreadable
+      }
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+function launchWhitelistedExternalTool(profileId: string, toolId: string): { ok: boolean; output: string } {
+  try {
+    const profilesPath = join(PROJECT_ROOT, 'configs/profiles.json')
+    if (!existsSync(profilesPath)) {
+      return { ok: false, output: `未找到配置档注册表: ${profilesPath}` }
+    }
+    const registry = JSON.parse(readFileSync(profilesPath, 'utf-8'))
+    const profiles = Array.isArray(registry?.profiles) ? registry.profiles : []
+    const effProfileId = profileId?.trim() || registry?.default_profile_id || ''
+    const matchedProfile = profiles.find((p: any) => p?.id === effProfileId)
+    if (!matchedProfile) {
+      return { ok: false, output: `未找到配置档: ${effProfileId}` }
+    }
+    const tools: WhitelistedExternalTool[] = Array.isArray(matchedProfile.external_tools)
+      ? matchedProfile.external_tools
+      : []
+    const tool = tools.find((t) => t?.id === toolId)
+    if (!tool || !tool.command) {
+      return { ok: false, output: `当前配置档未注册外部联动工具: ${toolId}` }
+    }
+
+    const toolCwd = tool.cwd
+      ? (tool.cwd.startsWith('/') ? tool.cwd : resolve(PROJECT_ROOT, tool.cwd))
+      : PROJECT_ROOT
+    if (!existsSync(toolCwd)) {
+      return { ok: false, output: `外部工具工作目录不存在: ${toolCwd}` }
+    }
+
+    const toolArgs = Array.isArray(tool.args) ? tool.args.map(String) : []
+    const firstArg = toolArgs[0] || ''
+    if (firstArg && !firstArg.startsWith('-') && existsSync(join(toolCwd, firstArg)) === false && firstArg.includes('/')) {
+      return { ok: false, output: `未找到外部工具入口文件: ${join(toolCwd, firstArg)}` }
+    }
+
+    if (isExternalToolProcessAlive(toolCwd, firstArg)) {
+      return { ok: true, output: `${tool.label || tool.id}已处于打开联动状态` }
+    }
+
+    const childEnv = { ...process.env }
+    delete childEnv.ELECTRON_RUN_AS_NODE
+    delete childEnv.VITE_DEV_SERVER_URL
+    const resolvedArgs = toolArgs.map((arg, idx) => {
+      if (idx === 0 && !arg.startsWith('/') && !arg.startsWith('-') && existsSync(join(toolCwd, arg))) {
+        return join(toolCwd, arg)
+      }
+      return arg
+    })
+
+    const child = spawn(tool.command, resolvedArgs, {
+      cwd: toolCwd,
+      detached: true,
+      stdio: 'ignore',
+      env: childEnv
+    })
+    child.unref()
+    return { ok: true, output: `已拉起外部联动工具「${tool.label || tool.id}」(PID=${child.pid})` }
+  } catch (err: any) {
+    return { ok: false, output: err?.message || '启动外部联动工具失败' }
+  }
+}
+
+ipcMain.handle('externalTool:launch', async (_evt, payload?: { profileId?: string; toolId?: string }) => {
+  const profileId = payload?.profileId || ''
+  const toolId = payload?.toolId || ''
+  if (!toolId) {
+    return { ok: false, output: '缺少外部工具标识 toolId' }
+  }
+  return launchWhitelistedExternalTool(profileId, toolId)
+})
+
+ipcMain.handle('simgui:open', async () => {
+  return launchWhitelistedExternalTool('maritime-crms-8node', 'sim-3d-viewer')
+})

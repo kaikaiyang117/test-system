@@ -77,6 +77,33 @@ bool FaultRecoveryTimer::recoverFaultNow(const std::string& fault_id) {
     return true;
 }
 
+std::size_t FaultRecoveryTimer::recoverFaultsByType(const std::string& fault_type, const std::string& reason) {
+    std::vector<ActiveFaultEntry> to_clean;
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        for (auto it = active_.begin(); it != active_.end();) {
+            if (it->second.fault_type == fault_type) {
+                to_clean.push_back(std::move(it->second));
+                it = active_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto& e : to_clean) {
+        if (e.cleanup_fn) {
+            try {
+                e.cleanup_fn();
+                LOG_INFO("FaultRecoveryTimer",
+                         "已主动恢复指定类型故障 [" + e.fault_id + "] (" + reason + "): " + e.description);
+            } catch (const std::exception& ex) {
+                LOG_ERROR("FaultRecoveryTimer", std::string("故障恢复异常: ") + ex.what());
+            }
+        }
+    }
+    return to_clean.size();
+}
+
 std::size_t FaultRecoveryTimer::recoverAllActiveFaults(const std::string& reason) {
     std::vector<ActiveFaultEntry> to_clean;
     {

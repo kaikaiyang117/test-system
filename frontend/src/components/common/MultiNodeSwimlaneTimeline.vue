@@ -729,6 +729,7 @@ import type {
 import {
   sanitizeDisplayText,
   shortMetricDisplayName,
+  isFaultActionText,
   formatHumanAssertionExpression,
   formatHumanAssertionDetail,
   getNodeColor,
@@ -1165,22 +1166,12 @@ function truncateText(text: string, maxChars: number): string {
 
 function isFaultFlowNode(n: FlowGraphNode): boolean {
   if (n.kind === 'fault' || n.spec?.category === 'fault') return true
-  const p = `${n.spec?.path || ''} ${n.label || ''}`
-  if (p.includes('清除全部故障')) return false
-  return p.includes('故障注入控制/注入') || p.includes('注入故障') || p.includes('暂停业务容器')
+  return isFaultActionText(`${n.spec?.path || ''} ${n.label || ''}`)
 }
 
 function isFaultStepLog(s: StepLogRecord): boolean {
   if (s.action_type === 'fault') return true
-  const p = `${s.target_path || ''} ${s.step_name || ''}`
-  if (p.includes('清除全部故障')) return false
-  return (
-    p.includes('故障注入控制/注入') ||
-    p.includes('暂停业务容器') ||
-    p.includes('故障注入') ||
-    p.includes('注入故障') ||
-    p.includes('注入网卡')
-  )
+  return isFaultActionText(`${s.target_path || ''} ${s.step_name || ''}`)
 }
 
 function shortPlanNodeAction(n: FlowGraphNode): string {

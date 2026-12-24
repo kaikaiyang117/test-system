@@ -24,7 +24,8 @@ public:
                    const std::string& case_name,
                    const std::string& script_source,
                    int64_t start_epoch_ms,
-                   const std::string& dispatch_mode = "predispatch");
+                   const std::string& dispatch_mode = "predispatch",
+                   const std::string& profile_id = "maritime-crms-8node");
 
     void updateRunTemporalMetadata(const std::string& run_id,
                                    const std::string& dispatch_mode,
@@ -63,7 +64,7 @@ public:
     void insertTestItemOutcome(const nlohmann::json& outcome);
     nlohmann::json queryTestItemOutcomes(const std::string& run_id);
 
-    nlohmann::json listRuns(int limit = 50);
+    nlohmann::json listRuns(int limit = 50, const std::string& profile_id = "");
     nlohmann::json getRunDetail(const std::string& run_id);
     nlohmann::json queryRunSamples(const std::string& run_id,
                                    const std::string& node_name = "",

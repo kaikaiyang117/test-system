@@ -9,10 +9,14 @@
 #include <unistd.h>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -202,6 +206,10 @@ public:
         });
 
         setupCommands(tree);
+        sim_mirror_port_ = cfg_.value("sim_mirror_port", 0);
+        if (sim_mirror_port_ > 0) {
+            startMirrorServer(sim_mirror_port_);
+        }
         return true;
     }
 
@@ -219,6 +227,7 @@ public:
 
     void shutdown() override {
         stopSimDaemon();
+        stopMirrorServer();
     }
 
 private:
@@ -514,12 +523,18 @@ private:
             tree_ptr_->setDataTableRows(ctrl_path_ + "/仿真事件记录表", {});
         }
 
+        broadcastMirrorStatus("external_session_start",
+                              "外部测试编排系统已启动新一轮物理仿真 (PID=" + std::to_string(pid) + ")",
+                              true);
+        ensureSimDesktopGuiOpenIfConfigured();
+
         reader_thread_ = std::thread(&SimReplayExtension::stdoutReaderLoop, this, stdout_fd_);
         LOG_INFO("SimReplayExtension", "已启动联合仿真引擎 IPC 守护进程, PID=" + std::to_string(pid));
         return true;
     }
 
     void stopSimDaemon() {
+        const bool was_running = (sim_pid_ > 0);
         reader_running_.store(false);
         {
             std::lock_guard<std::mutex> lk(proc_mtx_);
@@ -534,6 +549,11 @@ private:
         }
         if (reader_thread_.joinable()) {
             reader_thread_.join();
+        }
+        if (was_running) {
+            broadcastMirrorStatus("external_session_idle",
+                                  "外部测试编排回合已收束（保留末帧三维战场态势）",
+                                  false);
         }
         if (tree_ptr_) {
             tree_ptr_->setAttributeValue(ctrl_path_ + "/仿真进程状态", "stopped");
@@ -601,6 +621,7 @@ private:
             }
 
             const std::string mtype = safeStr(env, "message_type", "");
+            broadcastMirrorRawLine(line, mtype == "sim.snapshot");
             const auto payload = (env.contains("payload") && env["payload"].is_object())
                                      ? env["payload"]
                                      : nlohmann::json::object();
@@ -979,6 +1000,284 @@ private:
     int64_t last_snap_sim_ms_ = -1;
     double max_step_compute_ms_ = 0.0;
     bool sim_step_sync_ok_ = true;
+
+    int sim_mirror_port_ = 0;
+    int mirror_listen_fd_ = -1;
+    std::atomic<bool> mirror_running_{false};
+    std::thread mirror_accept_thread_;
+    std::mutex mirror_mtx_;
+    std::vector<int> mirror_clients_;
+    std::string latest_snapshot_line_;
+
+    void startMirrorServer(int port) {
+        if (port <= 0 || mirror_running_.load()) return;
+        int lfd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (lfd < 0) return;
+        int opt = 1;
+        ::setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(static_cast<uint16_t>(port));
+        ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+        if (::bind(lfd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+            ::listen(lfd, 8) != 0) {
+            LOG_WARN("SimReplayExtension", "无法绑定本地三维仿真快照镜像端口: " + std::to_string(port));
+            ::close(lfd);
+            return;
+        }
+        mirror_listen_fd_ = lfd;
+        mirror_running_.store(true);
+        mirror_accept_thread_ = std::thread([this, port]() {
+            LOG_INFO("SimReplayExtension", "三维仿真界面实时快照镜像服务已启动: 127.0.0.1:" + std::to_string(port));
+            while (mirror_running_.load()) {
+                pollfd pfd{};
+                pfd.fd = mirror_listen_fd_;
+                pfd.events = POLLIN;
+                int pr = ::poll(&pfd, 1, 250);
+                if (pr <= 0) continue;
+                sockaddr_in caddr{};
+                socklen_t clen = sizeof(caddr);
+                int cfd = ::accept4(mirror_listen_fd_, reinterpret_cast<sockaddr*>(&caddr), &clen,
+                                    SOCK_NONBLOCK | SOCK_CLOEXEC);
+                if (cfd < 0) continue;
+
+                nlohmann::json hello = {
+                    {"schema_version", "0.1"},
+                    {"message_id", generateUniqueId("mirror")},
+                    {"correlation_id", "mirror_hello"},
+                    {"run_id", active_run_id_.empty() ? "thesis-mirror" : active_run_id_},
+                    {"source_id", "thesis_test_node"},
+                    {"message_type", "sim.process_status"},
+                    {"sim_time_ms", latest_sim_time_ms_.load()},
+                    {"timestamp_utc", "2026-12-24T00:00:00Z"},
+                    {"sequence", 0},
+                    {"payload", {
+                        {"status", "mirror_connected"},
+                        {"detail", "已连接测试编排系统实时仿真镜像流 (127.0.0.1:" + std::to_string(port) + ")"}
+                    }}
+                };
+                std::string welcome = hello.dump() + "\n";
+                {
+                    std::lock_guard<std::mutex> lk(mirror_mtx_);
+                    if (!latest_snapshot_line_.empty()) {
+                        welcome += latest_snapshot_line_ + "\n";
+                    }
+                    (void)::send(cfd, welcome.data(), welcome.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+                    mirror_clients_.push_back(cfd);
+                }
+            }
+        });
+    }
+
+    void stopMirrorServer() {
+        mirror_running_.store(false);
+        if (mirror_listen_fd_ >= 0) {
+            ::shutdown(mirror_listen_fd_, SHUT_RDWR);
+            ::close(mirror_listen_fd_);
+            mirror_listen_fd_ = -1;
+        }
+        if (mirror_accept_thread_.joinable()) {
+            mirror_accept_thread_.join();
+        }
+        std::lock_guard<std::mutex> lk(mirror_mtx_);
+        for (int fd : mirror_clients_) {
+            if (fd >= 0) ::close(fd);
+        }
+        mirror_clients_.clear();
+    }
+
+    void pruneClosedMirrorClientsLocked() {
+        std::vector<int> alive;
+        alive.reserve(mirror_clients_.size());
+        for (int fd : mirror_clients_) {
+            if (fd < 0) continue;
+            pollfd pfd{};
+            pfd.fd = fd;
+            pfd.events = POLLIN | POLLERR | POLLHUP;
+            int pr = ::poll(&pfd, 1, 0);
+            bool peer_closed = false;
+            if (pr > 0 && (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                peer_closed = true;
+            }
+            if (!peer_closed) {
+                char discard[256];
+                for (;;) {
+                    ssize_t r = ::recv(fd, discard, sizeof(discard), MSG_DONTWAIT);
+                    if (r > 0) continue;
+                    if (r == 0) {
+                        peer_closed = true;
+                    } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                        peer_closed = true;
+                    }
+                    break;
+                }
+            }
+            if (peer_closed) {
+                ::close(fd);
+            } else {
+                alive.push_back(fd);
+            }
+        }
+        mirror_clients_.swap(alive);
+    }
+
+    void broadcastMirrorRawLine(const std::string& raw_line, bool is_snapshot) {
+        if (sim_mirror_port_ <= 0) return;
+        std::string payload = raw_line + "\n";
+        std::lock_guard<std::mutex> lk(mirror_mtx_);
+        if (is_snapshot) {
+            latest_snapshot_line_ = raw_line;
+        }
+        pruneClosedMirrorClientsLocked();
+        std::vector<int> alive;
+        alive.reserve(mirror_clients_.size());
+        for (int fd : mirror_clients_) {
+            if (fd < 0) continue;
+            ssize_t sent = ::send(fd, payload.data(), payload.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
+            if (sent >= 0 || errno == EAGAIN || errno == EWOULDBLOCK) {
+                alive.push_back(fd);
+            } else {
+                ::close(fd);
+            }
+        }
+        mirror_clients_.swap(alive);
+    }
+
+    void broadcastMirrorStatus(const std::string& status_code, const std::string& detail, bool clear_cached_snap) {
+        if (sim_mirror_port_ <= 0) return;
+        if (clear_cached_snap) {
+            std::lock_guard<std::mutex> lk(mirror_mtx_);
+            latest_snapshot_line_.clear();
+        }
+        nlohmann::json st_env = {
+            {"schema_version", "0.1"},
+            {"message_id", generateUniqueId("mstat")},
+            {"correlation_id", status_code},
+            {"run_id", active_run_id_.empty() ? "thesis-mirror" : active_run_id_},
+            {"source_id", "thesis_test_node"},
+            {"message_type", "sim.process_status"},
+            {"sim_time_ms", latest_sim_time_ms_.load()},
+            {"timestamp_utc", "2026-12-24T00:00:00Z"},
+            {"sequence", 0},
+            {"payload", {{"status", status_code}, {"detail", detail}}}
+        };
+        broadcastMirrorRawLine(st_env.dump(), false);
+    }
+
+    static bool isExternalSimGuiProcessAlive(const std::string& desktop_dir) {
+        std::error_code ec;
+        const pid_t self_pid = ::getpid();
+        for (const auto& entry : std::filesystem::directory_iterator("/proc", ec)) {
+            const std::string fname = entry.path().filename().string();
+            if (fname.empty() || fname[0] < '0' || fname[0] > '9') continue;
+            pid_t pid = static_cast<pid_t>(std::atoi(fname.c_str()));
+            if (pid <= 1 || pid == self_pid) continue;
+            std::error_code sym_ec;
+            const auto exe_path = std::filesystem::read_symlink(entry.path() / "exe", sym_ec);
+            if (sym_ec) continue;
+            const std::string exe_name = exe_path.filename().string();
+            const bool is_electron = (exe_name == "electron");
+            const bool is_node = (exe_name == "node");
+            if (!is_electron && !is_node) continue;
+
+            std::ifstream ifs(entry.path() / "cmdline", std::ios::binary);
+            if (!ifs.is_open()) continue;
+            std::string raw((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            if (raw.empty()) continue;
+            for (char& ch : raw) {
+                if (ch == '\0') ch = ' ';
+            }
+            if (raw.find("smoke-test") != std::string::npos) continue;
+            if (is_electron && raw.find("--type=") == std::string::npos &&
+                raw.find(desktop_dir) != std::string::npos) {
+                return true;
+            }
+            if (is_node && raw.find("scripts/launch-electron.cjs") != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void ensureSimDesktopGuiOpenIfConfigured() {
+        if (sim_mirror_port_ <= 0 || !cfg_.value("auto_open_sim_gui", false) || sim_root_.empty()) {
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lk(mirror_mtx_);
+            pruneClosedMirrorClientsLocked();
+            if (!mirror_clients_.empty()) {
+                return;
+            }
+        }
+        const std::string desktop_dir = sim_root_ + "/desktop";
+        const std::string launcher_js = desktop_dir + "/scripts/launch-electron.cjs";
+        if (::access(launcher_js.c_str(), R_OK) != 0) {
+            return;
+        }
+        if (isExternalSimGuiProcessAlive(desktop_dir)) {
+            return;
+        }
+        const char* env_disp = std::getenv("DISPLAY");
+        const bool has_x0 = (::access("/tmp/.X11-unix/X0", F_OK) == 0);
+        if ((!env_disp || std::strlen(env_disp) == 0) && !has_x0) {
+            return;
+        }
+        const std::string disp_val = (env_disp && std::strlen(env_disp) > 0) ? std::string(env_disp) : std::string(":0");
+
+        std::error_code mk_ec;
+        std::filesystem::create_directories("/tmp/opencode", mk_ec);
+
+        std::ostringstream sh;
+        sh << "export NVM_DIR=\"$HOME/.nvm\"; [ -s \"$NVM_DIR/nvm.sh\" ] && . \"$NVM_DIR/nvm.sh\"; "
+           << "unset ELECTRON_RUN_AS_NODE VITE_DEV_SERVER_URL; "
+           << "export DISPLAY=" << shellQuoteArg(disp_val) << "; "
+           << "if [ -z \"${XAUTHORITY:-}\" ]; then "
+           << "  XA=$(ps e -u \"$(id -u)\" 2>/dev/null | grep -o 'XAUTHORITY=[^ ]*' | head -n 1 | cut -d= -f2- || true); "
+           << "  if [ -n \"$XA\" ] && [ -r \"$XA\" ]; then export XAUTHORITY=\"$XA\"; "
+           << "  elif [ -r \"/run/user/$(id -u)/gdm/Xauthority\" ]; then export XAUTHORITY=\"/run/user/$(id -u)/gdm/Xauthority\"; "
+           << "  elif [ -r \"$HOME/.Xauthority\" ]; then export XAUTHORITY=\"$HOME/.Xauthority\"; fi; "
+           << "fi; "
+           << "cd " << shellQuoteArg(desktop_dir) << " && "
+           << "exec node scripts/launch-electron.cjs";
+        const std::string launch_cmd = sh.str();
+
+        pid_t p1 = ::fork();
+        if (p1 == 0) {
+            (void)::setsid();
+            pid_t p2 = ::fork();
+            if (p2 == 0) {
+                int null_fd = ::open("/dev/null", O_RDONLY);
+                if (null_fd >= 0) {
+                    ::dup2(null_fd, STDIN_FILENO);
+                    if (null_fd > STDERR_FILENO) ::close(null_fd);
+                }
+                int log_fd = ::open("/tmp/opencode/thesis_sim_3d_auto.log",
+                                    O_WRONLY | O_CREAT | O_APPEND, 0644);
+                if (log_fd < 0) {
+                    log_fd = ::open("/dev/null", O_WRONLY);
+                }
+                if (log_fd >= 0) {
+                    ::dup2(log_fd, STDOUT_FILENO);
+                    ::dup2(log_fd, STDERR_FILENO);
+                    if (log_fd > STDERR_FILENO) ::close(log_fd);
+                }
+                long max_fd = ::sysconf(_SC_OPEN_MAX);
+                if (max_fd < 64 || max_fd > 4096) max_fd = 1024;
+                for (int fd = 3; fd < static_cast<int>(max_fd); ++fd) {
+                    ::close(fd);
+                }
+                ::execl("/bin/bash", "bash", "-c", launch_cmd.c_str(), static_cast<char*>(nullptr));
+                ::_exit(127);
+            }
+            ::_exit(0);
+        }
+        if (p1 > 0) {
+            int st = 0;
+            (void)::waitpid(p1, &st, 0);
+            LOG_INFO("SimReplayExtension", "检测到三维仿真桌面视窗未打开，已自动拉起联动窗口 (" + desktop_dir + ")");
+        }
+    }
 };
 
 }  // namespace thesis

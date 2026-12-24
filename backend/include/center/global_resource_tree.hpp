@@ -53,6 +53,10 @@ public:
     GlobalResourceTree() = default;
 
     void loadClusterConfig(const nlohmann::json& cluster_cfg);
+    void reloadClusterConfigPreservingSessions(const nlohmann::json& cluster_cfg);
+
+    void setActiveProfileId(const std::string& profile_id);
+    std::string activeProfileId() const;
 
     void onNodeRegistered(const std::string& node_name,
                           const std::string& remote_endpoint,
@@ -105,6 +109,7 @@ public:
 
 private:
     mutable std::shared_mutex mtx_;
+    std::string active_profile_id_ = "maritime-crms-8node";
     nlohmann::json raw_cluster_cfg_ = nlohmann::json::object();
     std::vector<std::string> ordered_names_;
     std::unordered_map<std::string, ManagedNodeEntry> nodes_;

@@ -102,6 +102,25 @@ void CenterTcpServer::stop() {
     client_threads_.clear();
 }
 
+void CenterTcpServer::disconnectAllNodeSessions() {
+    {
+        std::lock_guard<std::mutex> lk(sess_mtx_);
+        for (auto& [_, sess] : sessions_by_node_) {
+            if (sess && sess->fd >= 0) {
+                ::shutdown(sess->fd, SHUT_RDWR);
+            }
+        }
+        sessions_by_node_.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lk(pending_mtx_);
+        for (auto& [_, rpc] : pending_requests_) {
+            rpc.promise.set_value(std::nullopt);
+        }
+        pending_requests_.clear();
+    }
+}
+
 void CenterTcpServer::setHeartbeatTreeMode(const std::string& mode) {
     const std::string norm = (mode == "full") ? "full" : "summary_only";
     {
@@ -262,6 +281,17 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
         }
 
         if (type == proto::MSG_REGISTER_NODE && !node_name.empty()) {
+            if (!global_tree_.listConfiguredNodeNames().empty() &&
+                !global_tree_.hasNodeConfigured(node_name)) {
+                nlohmann::json rej = proto::makeEnvelope(
+                    proto::MSG_REGISTER_ACK,
+                    "center",
+                    {{"ok", false}, {"error", "节点不属于当前激活的被测集群配置档: " + node_name}},
+                    req_id);
+                sendEnvelopeToSession(sess, rej);
+                ::shutdown(sess->fd, SHUT_RDWR);
+                break;
+            }
             sess->node_name = node_name;
             {
                 std::lock_guard<std::mutex> lk(sess_mtx_);
@@ -292,6 +322,11 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
         }
 
         if (type == proto::MSG_HEARTBEAT && !node_name.empty()) {
+            if (!global_tree_.listConfiguredNodeNames().empty() &&
+                !global_tree_.hasNodeConfigured(node_name)) {
+                ::shutdown(sess->fd, SHUT_RDWR);
+                break;
+            }
             if (payload.contains("last_sync") && payload["last_sync"].is_object()) {
                 const auto& ls = payload["last_sync"];
                 global_tree_.updateNodeClockSync(

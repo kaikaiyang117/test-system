@@ -182,6 +182,86 @@ void GlobalResourceTree::loadClusterConfig(const nlohmann::json& cluster_cfg) {
     }
 }
 
+void GlobalResourceTree::reloadClusterConfigPreservingSessions(const nlohmann::json& cluster_cfg) {
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    std::unordered_map<std::string, ManagedNodeEntry> old_nodes = std::move(nodes_);
+    raw_cluster_cfg_ = cluster_cfg;
+    ordered_names_.clear();
+    nodes_.clear();
+
+    const bool has_cluster_tol =
+        cluster_cfg.contains("clock_skew_tolerance_ms") && cluster_cfg["clock_skew_tolerance_ms"].is_number();
+    const double cluster_tol = has_cluster_tol ? cluster_cfg["clock_skew_tolerance_ms"].get<double>() : 50.0;
+    const double cluster_obs_lag =
+        (cluster_cfg.contains("obs_lag_bound_ms") && cluster_cfg["obs_lag_bound_ms"].is_number())
+            ? std::max(0.0, cluster_cfg["obs_lag_bound_ms"].get<double>())
+            : 100.0;
+
+    if (cluster_cfg.contains("nodes") && cluster_cfg["nodes"].is_array()) {
+        for (const auto& item : cluster_cfg["nodes"]) {
+            ManagedNodeEntry entry;
+            entry.config = item;
+            entry.name = item.value("name", "");
+            entry.slug = item.value("slug", "");
+            entry.type = item.value("type", "RPI");
+            entry.role = item.value("role", "");
+            entry.ip = item.value("ip", "127.0.0.1");
+            if (item.contains("clock_skew_tolerance_ms") && item["clock_skew_tolerance_ms"].is_number()) {
+                entry.clock_skew_tolerance_ms = item["clock_skew_tolerance_ms"].get<double>();
+                entry.has_custom_skew_tolerance = true;
+            } else {
+                entry.clock_skew_tolerance_ms = cluster_tol;
+                entry.has_custom_skew_tolerance = has_cluster_tol;
+            }
+            if (item.contains("obs_lag_bound_ms") && item["obs_lag_bound_ms"].is_number()) {
+                entry.obs_lag_bound_ms = std::max(0.0, item["obs_lag_bound_ms"].get<double>());
+            } else {
+                entry.obs_lag_bound_ms = cluster_obs_lag;
+            }
+            if (item.contains("clock_residual_bound_ms") && item["clock_residual_bound_ms"].is_number()) {
+                const double val = item["clock_residual_bound_ms"].get<double>();
+                entry.clock_residual_override_ms = (val >= 0.0) ? val : -1.0;
+            } else if (item.contains("simulated_clock_offset_ms") && item["simulated_clock_offset_ms"].is_number()) {
+                entry.clock_residual_override_ms = std::fabs(item["simulated_clock_offset_ms"].get<double>());
+            }
+            entry.config_obs_lag_bound_ms = entry.obs_lag_bound_ms;
+            entry.config_clock_residual_override_ms = entry.clock_residual_override_ms;
+            entry.config_clock_skew_tolerance_ms = entry.clock_skew_tolerance_ms;
+            entry.config_has_custom_skew_tolerance = entry.has_custom_skew_tolerance;
+
+            auto old_it = old_nodes.find(entry.name);
+            if (old_it != old_nodes.end()) {
+                entry.online = old_it->second.online;
+                entry.last_heartbeat_ms = old_it->second.last_heartbeat_ms;
+                entry.remote_endpoint = old_it->second.remote_endpoint;
+                entry.subtree = std::move(old_it->second.subtree);
+                entry.host_metrics = std::move(old_it->second.host_metrics);
+                entry.clock_offset_ms = old_it->second.clock_offset_ms;
+                entry.rtt_ms = old_it->second.rtt_ms;
+                entry.clock_sync_count = old_it->second.clock_sync_count;
+                entry.recent_offsets_ms = std::move(old_it->second.recent_offsets_ms);
+                entry.recent_rtts_ms = std::move(old_it->second.recent_rtts_ms);
+                entry.max_abs_clock_offset_ms = old_it->second.max_abs_clock_offset_ms;
+            }
+
+            if (!entry.name.empty()) {
+                ordered_names_.push_back(entry.name);
+                nodes_[entry.name] = std::move(entry);
+            }
+        }
+    }
+}
+
+void GlobalResourceTree::setActiveProfileId(const std::string& profile_id) {
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    active_profile_id_ = profile_id.empty() ? "maritime-crms-8node" : profile_id;
+}
+
+std::string GlobalResourceTree::activeProfileId() const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    return active_profile_id_;
+}
+
 void GlobalResourceTree::onNodeRegistered(const std::string& node_name,
                                           const std::string& remote_endpoint,
                                           const nlohmann::json& payload) {
@@ -424,14 +504,26 @@ bool GlobalResourceTree::isSimStepSyncOk() const {
             (e.config.is_object() && e.config.value("plugin_so", "").find("sim_replay") != std::string::npos);
         if (!is_sim_node || e.subtree.empty()) continue;
 
-        const std::string ctrl_sub = e.config.is_object()
-            ? e.config.value("control_subtree", "仿真引擎控制")
-            : std::string("仿真引擎控制");
-        auto val = ResourceTree::queryFrontendTreeJson(
-            e.subtree, "/root/" + e.name + "/" + ctrl_sub + "/等速步进同步正常");
-        if (!val.has_value() && ctrl_sub != "仿真引擎控制") {
+        std::optional<nlohmann::json> val;
+        const std::string ctrl_sub = e.config.is_object() ? e.config.value("control_subtree", "") : "";
+        if (!ctrl_sub.empty()) {
             val = ResourceTree::queryFrontendTreeJson(
-                e.subtree, "/root/" + e.name + "/仿真引擎控制/等速步进同步正常");
+                e.subtree, "/root/" + e.name + "/" + ctrl_sub + "/等速步进同步正常");
+        }
+        if (!val.has_value()) {
+            std::function<void(const nlohmann::json&)> findAttr = [&](const nlohmann::json& j) {
+                if (val.has_value() || !j.is_object()) return;
+                if (j.value("resourceType", "") == "Attribute" &&
+                    j.value("resourceName", "") == "等速步进同步正常" &&
+                    j.contains("data") && j["data"].is_object() && j["data"].contains("value")) {
+                    val = j["data"]["value"];
+                    return;
+                }
+                if (j.contains("children") && j["children"].is_array()) {
+                    for (const auto& ch : j["children"]) findAttr(ch);
+                }
+            };
+            findAttr(e.subtree);
         }
         if (val.has_value()) {
             if (val->is_boolean() && !val->get<bool>()) return false;
@@ -485,6 +577,8 @@ nlohmann::json GlobalResourceTree::getNodesStatusJson() const {
             {"ip", e.ip},
             {"type", e.type},
             {"role", e.role},
+            {"category_label", e.config.is_object() ? e.config.value("category_label", "") : ""},
+            {"lane_color", e.config.is_object() ? e.config.value("lane_color", "") : ""},
             {"online", e.online},
             {"last_heartbeat_ms", e.last_heartbeat_ms},
             {"clock_offset_ms", e.clock_offset_ms},
@@ -651,7 +745,7 @@ std::string GlobalResourceTree::resolveNativeCommandPath(const std::string& node
             }
         }
     }
-    return "/root/" + node_name + "/CRMS业务状态/执行CRMS语句";
+    return "/root/" + node_name + "/业务状态/执行原生语句";
 }
 
 std::vector<std::string> GlobalResourceTree::listConfiguredNodeNames() const {

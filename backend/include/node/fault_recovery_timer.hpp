@@ -37,6 +37,7 @@ public:
                               std::function<void()> cleanup_fn);
 
     bool recoverFaultNow(const std::string& fault_id);
+    std::size_t recoverFaultsByType(const std::string& fault_type, const std::string& reason);
     std::size_t recoverAllActiveFaults(const std::string& reason);
 
     std::size_t activeCount() const;

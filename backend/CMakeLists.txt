@@ -76,6 +76,7 @@ add_executable(test_center
     src/main_center.cpp
     src/center/ws_push_server.cpp
     src/center/global_resource_tree.cpp
+    src/center/profile_manager.cpp
     src/center/center_tcp_server.cpp
     src/center/sqlite_store.cpp
     src/center/metric_analyzer.cpp
@@ -136,3 +137,9 @@ add_library(sim_replay_ext SHARED
 )
 target_include_directories(sim_replay_ext PRIVATE include third_party)
 target_link_libraries(sim_replay_ext PRIVATE thesis_common Threads::Threads)
+
+add_library(json_telemetry_ext SHARED
+    src/plugins/json_telemetry_ext.cpp
+)
+target_include_directories(json_telemetry_ext PRIVATE include third_party third_party/httplib)
+target_link_libraries(json_telemetry_ext PRIVATE thesis_common Threads::Threads)

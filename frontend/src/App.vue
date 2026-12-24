@@ -17,6 +17,7 @@
     <ConfirmDialogModal />
     <ToastOverlay />
     <ShortcutsHelpModal />
+    <ClusterConfigDrawer />
   </div>
 </template>
 
@@ -41,6 +42,7 @@ import TestReportCurveView from '@/components/views/TestReportCurveView.vue'
 import ConfirmDialogModal from '@/components/common/ConfirmDialogModal.vue'
 import ToastOverlay from '@/components/common/ToastOverlay.vue'
 import ShortcutsHelpModal from '@/components/common/ShortcutsHelpModal.vue'
+import ClusterConfigDrawer from '@/components/common/ClusterConfigDrawer.vue'
 
 const DEFAULT_DOC_TITLE = '无人群分布式软件业务测试编排系统'
 

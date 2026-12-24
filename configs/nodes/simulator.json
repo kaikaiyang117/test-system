@@ -67,6 +67,8 @@
   },
   "center_host": "127.0.0.1",
   "center_tcp_port": 10087,
+  "sim_mirror_port": 10090,
+  "auto_open_sim_gui": true,
   "heartbeat_interval_ms": 5000,
   "plugin_dir": "/home/mars/thesis-project/backend/build",
   "crms_bridge_bin": "/home/mars/CLionProjects/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",

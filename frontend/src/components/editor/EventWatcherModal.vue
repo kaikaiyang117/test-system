@@ -262,6 +262,7 @@ import type {
 } from '@/types/platform'
 import {
   sanitizeDisplayText,
+  isFaultActionText,
   pickDefaultNodeName,
   pickDefaultSuggestionPath
 } from '@/utils/displayFormatters'
@@ -379,8 +380,8 @@ const filteredActionSuggestions = computed(() => {
       const aMatch = a.nodeName === targetNode ? 1 : 0
       const bMatch = b.nodeName === targetNode ? 1 : 0
       if (kind === 'fault') {
-        const aFault = a.path.includes('故障注入控制/注入') || a.path.includes('暂停业务容器') ? 1 : 0
-        const bFault = b.path.includes('故障注入控制/注入') || b.path.includes('暂停业务容器') ? 1 : 0
+        const aFault = isFaultActionText(a.path) ? 1 : 0
+        const bFault = isFaultActionText(b.path) ? 1 : 0
         if (bFault !== aFault) return bFault - aFault
       }
       if (bMatch !== aMatch) return bMatch - aMatch

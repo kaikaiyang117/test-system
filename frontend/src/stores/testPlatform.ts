@@ -5,6 +5,8 @@ import type {
   WorkspaceTab,
   ManagedNodeStatus,
   AssemblyPresetConfig,
+  ClusterProfileMeta,
+  ExternalToolConfig,
   CompilerDiagnostic,
   FlowGraphSpec,
   ActiveRunState,
@@ -160,6 +162,30 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const activeTab = ref<WorkspaceTab>('topology')
   const showRightTree = ref(false)
   const statusBanner = ref('正在连接中心编排控制端...')
+
+  // Multi-Cluster Profile Workspace & Config Drawer State
+  const profiles = ref<ClusterProfileMeta[]>([])
+  const activeProfileId = ref<string>('maritime-crms-8node')
+  const defaultProfileId = ref<string>('maritime-crms-8node')
+  const activeProfile = computed<ClusterProfileMeta | null>(
+    () => profiles.value.find(p => p.id === activeProfileId.value) || null
+  )
+  const activeExternalTools = computed<ExternalToolConfig[]>(
+    () => (Array.isArray(activeProfile.value?.external_tools) ? activeProfile.value!.external_tools : [])
+  )
+  const clusterConfigDrawerOpen = ref(false)
+  const clusterConfigDrawerMode = ref<'edit' | 'create'>('edit')
+  const clusterConfigDrawerTargetId = ref<string>('')
+
+  function openClusterConfigDrawer(mode: 'edit' | 'create' = 'edit', targetProfileId?: string) {
+    clusterConfigDrawerMode.value = mode
+    clusterConfigDrawerTargetId.value = targetProfileId || activeProfileId.value
+    clusterConfigDrawerOpen.value = true
+  }
+
+  function closeClusterConfigDrawer() {
+    clusterConfigDrawerOpen.value = false
+  }
 
   // Managed Nodes, Cluster Config & Resource Tree
   const clusterConfig = ref<Record<string, any>>({})
@@ -339,9 +365,29 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  async function loadProfiles() {
+    try {
+      const res = await api.fetchProfiles(centerHost.value)
+      if (Array.isArray(res?.profiles)) {
+        profiles.value = res.profiles
+      }
+      if (res?.active_profile_id) {
+        activeProfileId.value = res.active_profile_id
+      }
+      if (res?.default_profile_id) {
+        defaultProfileId.value = res.default_profile_id
+      }
+    } catch (err) {
+      console.warn('Load profiles failed:', err)
+    }
+  }
+
   async function loadClusterConfig() {
     try {
       const res = await api.fetchClusterConfig(centerHost.value)
+      if (res?.active_profile_id) {
+        activeProfileId.value = res.active_profile_id
+      }
       if (res?.config && typeof res.config === 'object') {
         clusterConfig.value = res.config
       }
@@ -354,6 +400,51 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     } catch (err) {
       console.warn('Load cluster config failed:', err)
     }
+  }
+
+  async function reloadWorkspaceForActiveProfile() {
+    selectedNodeName.value = ''
+    selectedTreeNode.value = null
+    selectedTreePath.value = ''
+    currentTree.value = null
+    globalTree.value = null
+    currentTestcaseId.value = ''
+    selectedReportRunId.value = ''
+    reportRunSummary.value = null
+    reportComputedMetrics.value = []
+    reportStepLogs.value = []
+    reportAssertions.value = []
+    reportMetricSeries.value = []
+    reportSamples.value = []
+    reportTestItemOutcomes.value = []
+    reportTableWindowSummary.value = []
+    selectedRunDetail.value = null
+
+    await Promise.all([loadProfiles(), loadClusterConfig(), refreshClusterStatus()])
+    await Promise.all([
+      loadGlobalTree(),
+      loadResourceTree(false),
+      loadTestcaseList(),
+      loadRunHistory()
+    ])
+    if (currentTestcaseId.value) {
+      await loadTestcase(currentTestcaseId.value).catch(() => {})
+    } else {
+      dslText.value = ''
+      savedDslSnapshot.value = ''
+      diagnostics.value = []
+      flowGraph.value = normalizeFlowGraph(null, '未命名测试用例')
+    }
+  }
+
+  async function switchProfile(profileId: string) {
+    if (!profileId || profileId === activeProfileId.value) return
+    const res = await api.activateProfile(centerHost.value, profileId)
+    if (res?.active_profile_id) {
+      activeProfileId.value = res.active_profile_id
+    }
+    await reloadWorkspaceForActiveProfile()
+    return res
   }
 
   async function refreshClusterStatus() {
@@ -550,6 +641,16 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       Array.from(breakpoints.value)
     )
     if (res?.run_id) {
+      if (window.electronAPI?.launchExternalTool) {
+        for (const tool of activeExternalTools.value) {
+          const kw = (tool.auto_open_keyword || '').trim()
+          if (kw && dslText.value.includes(kw)) {
+            window.electronAPI
+              .launchExternalTool({ profileId: activeProfileId.value, toolId: tool.id })
+              .catch(() => {})
+          }
+        }
+      }
       ensureLiveRunContext(res.run_id, true)
       livePlanRevisions.value = []
       activeRun.value = {
@@ -588,7 +689,21 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   async function loadRunHistory() {
     try {
       runHistory.value = await api.fetchRunList(centerHost.value, 200)
-      if (runHistory.value.length > 0 && !selectedReportRunId.value && !activeRun.value.running) {
+      if (runHistory.value.length === 0) {
+        selectedReportRunId.value = ''
+        reportRunSummary.value = null
+        reportComputedMetrics.value = []
+        reportStepLogs.value = []
+        reportAssertions.value = []
+        reportMetricSeries.value = []
+        reportSamples.value = []
+        reportTestItemOutcomes.value = []
+        reportTableWindowSummary.value = []
+        selectedRunDetail.value = null
+      } else if (
+        (!selectedReportRunId.value || !runHistory.value.some(r => r.run_id === selectedReportRunId.value)) &&
+        !activeRun.value.running
+      ) {
         await selectReportRun(runHistory.value[0].run_id)
       }
     } catch (err) {
@@ -637,7 +752,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data)
-          handleWsMessage(msg.event, msg.data, msg.timestamp_ms)
+          handleWsMessage(msg.event || msg.type, msg.data ?? msg, msg.timestamp_ms)
         } catch {
           // ignore malformed frame
         }
@@ -974,11 +1089,20 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     } else if (event === 'manual_cmd_result') {
       loadResourceTree(false)
       loadGlobalTree()
+    } else if (event === 'profile_switched' && data?.profile_id) {
+      if (data.profile_id !== activeProfileId.value) {
+        activeProfileId.value = data.profile_id
+        reloadWorkspaceForActiveProfile().catch(() => {})
+      } else {
+        Promise.all([loadProfiles(), loadClusterConfig(), refreshClusterStatus(), loadTestcaseList(), loadRunHistory()]).catch(() => {})
+      }
+    } else if (event === 'profile_updated') {
+      Promise.all([loadProfiles(), loadClusterConfig(), refreshClusterStatus(), loadTestcaseList()]).catch(() => {})
     }
   }
 
   async function initializePlatform() {
-    await Promise.all([refreshClusterStatus(), loadClusterConfig()])
+    await Promise.all([loadProfiles(), refreshClusterStatus(), loadClusterConfig()])
     connectWebSocket()
     await Promise.all([
       loadGlobalTree(),
@@ -1027,6 +1151,19 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     activeTab,
     showRightTree,
     statusBanner,
+    profiles,
+    activeProfileId,
+    defaultProfileId,
+    activeProfile,
+    activeExternalTools,
+    clusterConfigDrawerOpen,
+    clusterConfigDrawerMode,
+    clusterConfigDrawerTargetId,
+    openClusterConfigDrawer,
+    closeClusterConfigDrawer,
+    loadProfiles,
+    reloadWorkspaceForActiveProfile,
+    switchProfile,
     clusterConfig,
     assemblyPresets,
     faultClearRelativePath,
@@ -1077,6 +1214,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     selectNode,
     selectResourceItem,
     markDslSaved,
+    loadTestcaseList,
     loadTestcase,
     syncDslToFlow,
     syncFlowToDsl,

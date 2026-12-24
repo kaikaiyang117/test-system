@@ -44,7 +44,7 @@
               <option value="condition">跨节点条件分支 (如果 / 否则)</option>
               <option value="wait">固定延时等待 (等待)</option>
               <option value="wait_until">条件等待直到 (等待直到)</option>
-              <option value="drms">原生资源控制语句</option>
+              <option v-if="showNativeStatementOption" value="drms">原生资源控制语句</option>
             </select>
           </div>
 
@@ -360,6 +360,7 @@ import type {
 } from '@/types/platform'
 import {
   sanitizeDisplayText,
+  isFaultActionText,
   pickDefaultNodeName,
   pickDefaultSuggestionPath
 } from '@/utils/displayFormatters'
@@ -445,6 +446,38 @@ const matchedCommandSpec = computed(() =>
   props.pathSuggestions.find(s => s.path === form.value.path && s.resourceType === 'Command') || null
 )
 
+const nativeStatementCommandForNode = computed(() => {
+  const target = form.value.nodeName
+  if (!target) return null
+  return (
+    props.pathSuggestions.find((item) => {
+      if (item.nodeName !== target || item.resourceType !== 'Command') return false
+      const hasSqlParamDef = Array.isArray(item.paramDefs) && item.paramDefs.some(p => p.name === 'sql_cmd')
+      const hasSqlParamKey = Boolean(item.params && typeof item.params === 'object' && 'sql_cmd' in item.params)
+      const leaf = item.label || item.path.split('/').pop() || ''
+      const nameMatches = /^执行.*语句$/.test(leaf)
+      return hasSqlParamDef || hasSqlParamKey || nameMatches
+    }) || null
+  )
+})
+
+const showNativeStatementOption = computed(() =>
+  Boolean(nativeStatementCommandForNode.value) || form.value.actionKind === 'drms'
+)
+
+watch(
+  () => form.value.nodeName,
+  () => {
+    if (
+      form.value.actionKind === 'drms' &&
+      !nativeStatementCommandForNode.value &&
+      !(props.mode === 'edit' && props.targetNode?.spec?.drms_statement && props.targetNode?.spec?.node_name === form.value.nodeName)
+    ) {
+      form.value.actionKind = 'call'
+    }
+  }
+)
+
 const filteredSuggestions = computed(() => {
   const q = (form.value.path || '').trim().toLowerCase()
   const kind = form.value.actionKind
@@ -470,8 +503,8 @@ const filteredSuggestions = computed(() => {
       const aMatchNode = a.nodeName === targetNode ? 1 : 0
       const bMatchNode = b.nodeName === targetNode ? 1 : 0
       if (kind === 'fault') {
-        const aFault = a.path.includes('故障注入控制/注入') || a.path.includes('暂停业务容器') ? 1 : 0
-        const bFault = b.path.includes('故障注入控制/注入') || b.path.includes('暂停业务容器') ? 1 : 0
+        const aFault = isFaultActionText(a.path) ? 1 : 0
+        const bFault = isFaultActionText(b.path) ? 1 : 0
         if (bFault !== aFault) return bFault - aFault
       }
       if (kind !== 'condition' && bMatchNode !== aMatchNode) return bMatchNode - aMatchNode
@@ -889,8 +922,17 @@ function handleConfirm() {
       validationError.value = '原生资源操作语句内容不能为空'
       return
     }
+    const resolvedCmdPath =
+      nativeStatementCommandForNode.value?.path ||
+      (props.mode === 'edit' && props.targetNode?.spec?.node_name === nodeName
+        ? String(props.targetNode?.spec?.path || '')
+        : '')
+    if (!resolvedCmdPath) {
+      validationError.value = `目标节点「${nodeName}」未注册原生资源控制语句执行命令`
+      return
+    }
     kind = 'step'
-    label = `DRMS语句: ${stmt.slice(0, 42)}`
+    label = `原生语句: ${stmt.slice(0, 42)}`
     spec = {
       step_id: id,
       name: label,
@@ -898,7 +940,7 @@ function handleConfirm() {
       type: 'step',
       action: 'command',
       category: 'command',
-      path: `/root/${nodeName}/CRMS业务状态/执行CRMS语句`,
+      path: resolvedCmdPath,
       args: { sql_cmd: stmt },
       drms_statement: stmt
     }

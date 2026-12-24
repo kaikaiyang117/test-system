@@ -82,15 +82,44 @@ export function pickDefaultSuggestionPath(
 }
 
 /**
- * 仅用于 UI 界面展示层的脱敏与友好化替换，绝不用于修改发往后端 API 或 .tdsl 脚本中的真实路径。
+ * 仅用于 UI 界面展示层的文本规范化辅助函数，绝不修改发往后端 API 或 .tdsl 脚本中的真实路径。
  */
 export function sanitizeDisplayText(raw: string | null | undefined): string {
   if (!raw) return ''
   return String(raw)
-    .replace(/CRMS业务状态/g, '协同业务状态')
-    .replace(/执行CRMS语句/g, '执行协同控制指令')
-    .replace(/已接入CRMS节点数/g, '已接入协同节点数')
-    .replace(/CRMS/g, '协同软件')
+}
+
+export function isFaultClearOrRecoveryText(text: string | null | undefined): boolean {
+  const p = text || ''
+  return (
+    p.includes('清除全部故障') ||
+    p.includes('恢复业务容器') ||
+    p.includes('恢复业务进程') ||
+    p.includes('恢复服务单元') ||
+    p.includes('启动业务容器') ||
+    p.includes('启动业务进程') ||
+    p.includes('启动服务单元')
+  )
+}
+
+export function isFaultActionText(text: string | null | undefined): boolean {
+  const p = text || ''
+  if (!p || isFaultClearOrRecoveryText(p)) return false
+  return (
+    p.includes('故障注入控制/注入') ||
+    p.includes('故障注入') ||
+    p.includes('注入故障') ||
+    p.includes('注入网卡') ||
+    p.includes('暂停业务容器') ||
+    p.includes('重启业务容器') ||
+    p.includes('停止业务容器') ||
+    p.includes('暂停业务进程') ||
+    p.includes('重启业务进程') ||
+    p.includes('停止业务进程') ||
+    p.includes('暂停服务单元') ||
+    p.includes('停止服务单元') ||
+    p.includes('重启服务单元')
+  )
 }
 
 export function shortMetricDisplayName(metricPath: string): string {
@@ -120,6 +149,8 @@ export function isResourceOverheadMetric(metricPath: string): boolean {
     p.includes('主机内存') ||
     p.includes('容器CPU') ||
     p.includes('容器内存') ||
+    p.includes('进程CPU') ||
+    p.includes('进程内存') ||
     p.includes('可用内存') ||
     p.includes('业务容器CPU') ||
     p.includes('业务容器内存') ||
@@ -132,26 +163,68 @@ export function seriesKeyOf(s: { node_name: string; metric_path: string }): stri
   return `${s.node_name}::${s.metric_path}`
 }
 
+export interface SmartDefaultSeriesOptions {
+  metricRules?: Record<string, any>[]
+  assertions?: Array<{ expression?: string }>
+}
+
+function collectReferencedPriorityPaths(opts?: SmartDefaultSeriesOptions): Set<string> {
+  const out = new Set<string>()
+  if (Array.isArray(opts?.metricRules)) {
+    for (const r of opts!.metricRules!) {
+      if (!r || typeof r !== 'object') continue
+      for (const k of ['derived_sample_path', 'truth_x_path', 'truth_y_path']) {
+        if (typeof r[k] === 'string' && r[k].startsWith('/root/')) out.add(r[k])
+      }
+      if (Array.isArray(r.candidate_sources)) {
+        for (const cs of r.candidate_sources) {
+          for (const k of ['x_path', 'y_path', 'valid_path']) {
+            if (typeof cs?.[k] === 'string' && cs[k].startsWith('/root/')) out.add(cs[k])
+          }
+        }
+      }
+    }
+  }
+  if (Array.isArray(opts?.assertions)) {
+    for (const a of opts!.assertions!) {
+      const expr = a?.expression || ''
+      const matches = expr.match(/\/root\/[^\s=!<>()&|[\]:;,"']+/g)
+      if (matches) {
+        for (const m of matches) {
+          if (!isResourceOverheadMetric(m) && !m.includes('当前激活故障数')) {
+            out.add(m)
+          }
+        }
+      }
+    }
+  }
+  return out
+}
+
 /**
  * 智能默认曲线勾选策略（严格控制最多 2~3 条，绝不画 8~11 条毛线团，且绝不默认将内存 MB 与 CPU % 混在同一左轴）：
- * 1. 优先派生核心误差指标（node_name === '中心评估指标' 或路径含 定位误差 / 融合置信度）最多 2 条 + 1 条 当前激活故障数；
- * 2. 其次业务状态指标（非主机/容器 CPU 与内存、非激活故障数）最多 2 条 + 1 条 当前激活故障数；
- * 3. 若仅有主机/容器监控序列与故障数（如 tc01），默认仅选最多 2 个节点的 业务容器CPU占用率（或 主机CPU占用率）+ 1 条 当前激活故障数。
+ * 1. 优先派生核心误差指标及当前集群 metric_rules / 断言引用的业务数值指标（最多 2 条 + 1 条 当前激活故障数）；
+ * 2. 其次普通业务状态遥测曲线（非主机/实例 CPU 与内存、非激活故障数）最多 2 条 + 1 条 当前激活故障数；
+ * 3. 若仅有主机/实例监控序列与故障数，默认仅选最多 2 个节点的业务实例 CPU 占用率（或主机 CPU 占用率）+ 1 条 当前激活故障数。
  */
-export function buildSmartDefaultSeriesMap(seriesList: MetricSeriesMeta[]): Record<string, boolean> {
+export function buildSmartDefaultSeriesMap(
+  seriesList: MetricSeriesMeta[],
+  options?: SmartDefaultSeriesOptions
+): Record<string, boolean> {
   const result: Record<string, boolean> = {}
   for (const s of seriesList) {
     result[seriesKeyOf(s)] = false
   }
   if (seriesList.length === 0) return result
 
+  const priorityPaths = collectReferencedPriorityPaths(options)
   const faultSeries = seriesList.filter(s => s.metric_path.includes('当前激活故障数'))
   const derivedSeries = seriesList.filter(
     s =>
       s.node_name === '中心评估指标' ||
       s.metric_path.includes('定位误差') ||
       s.metric_path.includes('跟踪误差') ||
-      s.metric_path.includes('融合置信度')
+      (priorityPaths.has(s.metric_path) && !isResourceOverheadMetric(s.metric_path))
   )
   const businessSeries = seriesList.filter(
     s =>
@@ -176,9 +249,10 @@ export function buildSmartDefaultSeriesMap(seriesList: MetricSeriesMeta[]): Reco
     // 仅有进程/容器/主机监控与故障数：只挑 CPU%，严禁混勾内存 MB！
     const instanceCpu = seriesList.filter(
       s =>
-        s.metric_path.includes('容器CPU占用率') ||
+        s.metric_path.includes('容器CPU') ||
         s.metric_path.includes('业务容器CPU') ||
-        s.metric_path.includes('业务进程CPU')
+        s.metric_path.includes('业务进程CPU') ||
+        s.metric_path.includes('进程CPU')
     )
     const hostCpu = seriesList.filter(s => s.metric_path.includes('主机CPU占用率'))
     const cpuCandidates = instanceCpu.length > 0 ? instanceCpu : hostCpu

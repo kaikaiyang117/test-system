@@ -27,7 +27,7 @@
 ├── frontend/                 # 测试控制客户端 (Electron + Vue 3 + Pinia + TypeScript)
 │   └── src/                  # 星型拓扑监控、单表按需拉取抽屉、菱形条件流程图与双击节点编辑、带路径自动补全的 DslCodeEditor、
 │                             # 在线计划修订高亮泳道、6态子项与 [Δt_min, Δt_max] 双端误差区间评定表、Markdown 报告与 UTF-8 BOM CSV 导出
-├── configs/                  # 中心控制节点配置 (center.json) 与 8 个受控节点配置 (cluster_nodes.json, nodes/*.json)
+├── configs/                  # 多被测集群配置档注册表 (profiles.json)、中心配置 (center.json)、默认海战8节点配置与通用空地4节点进程簇配置 (profiles/generic-air-ground-4node/)
 ├── testcases/                # 快速回归用例 (tc01 ~ tc06)、1:1 等速标准实验场景 (sc01 ~ sc04) 与离线标准航迹数据集 (datasets/)
 ├── scripts/                  # 集群一键启停、五阶段基线回归、三阶段时间编排验收与表8能力基准套件 (run_benchmark_suite.py)
 └── runtime/                  # 运行日志、PID、SQLite 测试记录库 (test_records.db) 与基准评测报告 (benchmarks/)
@@ -74,13 +74,19 @@ cmake -DCMAKE_BUILD_TYPE=Release ..
 cmake --build . -j"$(nproc)"
 ```
 
-构建产物包括：`test_center`、`test_node`、`libcrms_protocol_ext.so`、`libsim_replay_ext.so`。
+构建产物包括：`test_center`、`test_node`、`libcrms_protocol_ext.so`、`libsim_replay_ext.so`、`libjson_telemetry_ext.so`。
 
-### 4.2 一键启停 1+8 测试集群与五阶段回归验收
+### 4.2 一键启停多配置档测试集群与回归验收
 
 ```bash
-# 启动 1 个 test_center 与 8 个 test_node 后台实例
+# 启动默认配置档 (maritime-crms-8node: 1 个 test_center 与 8 个 test_node 后台实例)
 /home/mars/thesis-project/scripts/start_cluster.sh
+
+# 在线切换并启动内置第二套通用空地协同进程簇 (generic-air-ground-4node: 4 个原生 process 节点)
+/home/mars/thesis-project/scripts/start_cluster.sh --profile generic-air-ground-4node
+
+# 运行多被测集群工作区静态解耦扫描与在线切换端到端验收门禁
+python3 /home/mars/thesis-project/scripts/verify_multi_profile_workspace.py
 
 # 单项执行基线冒烟与阶段一～阶段五自动化验收脚本
 python3 /home/mars/thesis-project/scripts/run_smoke_test.py

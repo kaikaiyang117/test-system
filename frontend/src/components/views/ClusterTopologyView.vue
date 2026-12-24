@@ -52,6 +52,15 @@
 
         <button
           class="asm-btn"
+          :disabled="Boolean(store.activeRun.running)"
+          @click="store.openClusterConfigDrawer('edit', store.activeProfileId)"
+          title="可视化新增或编辑被测集群配置档、节点宿主运行模式与装配指标规则"
+        >
+          集群与节点配置
+        </button>
+
+        <button
+          class="asm-btn"
           @click="showRightTree = !showRightTree"
           title="显示或收起右侧节点资源树面板"
         >
@@ -117,7 +126,7 @@
             <div class="hdr-titles">
               <strong>星型测试控制拓扑视图</strong>
               <span class="sub-hint">
-                中心编排控制端统一汇聚 8 个受控节点状态并转发施测指令，管理通道与被测业务网 (172.28.10.0/24) 隔离
+                中心编排控制端统一汇聚 {{ store.nodes.length }} 个受控节点状态并转发施测指令，测试管理通道与被测业务链路隔离
               </span>
             </div>
             <div class="topo-hdr-actions">
@@ -262,7 +271,7 @@
                   width="48"
                   height="16"
                   rx="4"
-                  :fill="typeBgColor(pos.node.type)"
+                  :fill="typeBgColor(pos.node)"
                 />
                 <text
                   :x="pos.x + 56"
@@ -270,9 +279,9 @@
                   text-anchor="middle"
                   font-size="9.5"
                   font-weight="600"
-                  :fill="typeTextColor(pos.node.type)"
+                  :fill="typeTextColor(pos.node)"
                 >
-                  {{ typeBadge(pos.node.type) }}
+                  {{ typeBadge(pos.node) }}
                 </text>
 
                 <!-- Business Network IP -->
@@ -337,7 +346,7 @@
                   <th>角色类型</th>
                   <th>节点职责</th>
                   <th>业务网地址</th>
-                  <th>业务服务与容器状态</th>
+                  <th>业务服务与实例状态</th>
                   <th>CPU / 内存占用</th>
                   <th>在线状态</th>
                 </tr>
@@ -355,7 +364,14 @@
                       激活故障 {{ activeFaultMap[n.name] }}
                     </span>
                   </td>
-                  <td><span class="role-tag" :class="n.type">{{ typeBadge(n.type) }}</span></td>
+                  <td>
+                    <span
+                      class="role-tag"
+                      :style="{ background: typeBgColor(n), color: typeTextColor(n) }"
+                    >
+                      {{ typeBadge(n) }}
+                    </span>
+                  </td>
                   <td>{{ sanitizeDisplayText(n.role) }}</td>
                   <td class="mono">{{ n.ip }}</td>
                   <td class="svc-cell">{{ formatServiceStatus(n) }}</td>
@@ -638,7 +654,7 @@ onUnmounted(() => {
 
 const assemblyStageSubHint = computed(() => {
   if (assemblyElapsedSec.value < 1.5) return '阶段 1/3 · 下发重置指令与停止旧态'
-  if (assemblyElapsedSec.value < 4.5) return '阶段 2/3 · 重置容器协同角色与桥接表'
+  if (assemblyElapsedSec.value < 4.5) return '阶段 2/3：下发节点预设角色与装配参数'
   return '阶段 3/3 · 校验业务服务在线与资源树同步'
 })
 
@@ -726,15 +742,29 @@ function findNodeSubAttrByLeaf(nodeName: string, leafName: string): string | nul
   return null
 }
 
-const businessNodes = computed(() => store.nodes.filter((n) => n.type !== 'SIM'))
+function resolveNodeInstanceState(n: ManagedNodeStatus): string {
+  const hmProc = n.host_metrics?.process_state
+  if (hmProc && hmProc !== 'not_applicable') return hmProc
+  const hmCont = n.host_metrics?.crms_container_state
+  if (hmCont && hmCont !== 'not_applicable') return hmCont
+  for (const leaf of ['业务进程状态', '业务容器运行状态', '容器运行状态', '服务单元状态', '仿真进程状态']) {
+    const val = findNodeSubAttrByLeaf(n.name, leaf)
+    if (val && val !== 'not_applicable') return val
+  }
+  return ''
+}
+
+const simNode = computed(
+  () => store.nodes.find((n) => n.type === 'SIM') || null
+)
+const simNodeOnline = computed(() => Boolean(simNode.value?.online))
+
+const businessNodes = computed(() =>
+  simNode.value ? store.nodes.filter((n) => n.type !== 'SIM') : store.nodes
+)
 const totalBusinessNodeCount = computed(() => businessNodes.value.length)
 const runningBusinessContainerCount = computed(
-  () =>
-    businessNodes.value.filter(
-      (n) =>
-        n.host_metrics?.process_state === 'running' ||
-        n.host_metrics?.crms_container_state === 'running'
-    ).length
+  () => businessNodes.value.filter((n) => n.online && resolveNodeInstanceState(n) === 'running').length
 )
 const allBusinessContainersRunning = computed(
   () =>
@@ -742,17 +772,12 @@ const allBusinessContainersRunning = computed(
     runningBusinessContainerCount.value === businessNodes.value.length
 )
 
-const simNode = computed(
-  () => store.nodes.find((n) => n.type === 'SIM') || null
-)
-const simNodeOnline = computed(() => Boolean(simNode.value?.online))
-
 const simNodeStatusLabel = computed(() => {
   if (!simNode.value) return '未加载'
   if (!simNode.value.online) return '离线'
   const proc =
-    readGlobalOrCurrentAttr(`/root/${simNode.value.name}/仿真引擎控制/仿真进程状态`) ??
-    findNodeSubAttrByLeaf(simNode.value.name, '仿真进程状态')
+    findNodeSubAttrByLeaf(simNode.value.name, '仿真进程状态') ??
+    resolveNodeInstanceState(simNode.value)
   if (proc === 'running') return '在线 · 引擎运行中'
   return '在线 · 守护就绪'
 })
@@ -775,22 +800,43 @@ const positionedNodes = computed(() => {
   })
 })
 
-function typeBadge(t: string): string {
+function resolveCustomHexColor(n: ManagedNodeStatus): string {
+  const raw = (n.lane_color || n.config?.lane_color || '').trim()
+  return /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : '#1D6FE2'
+}
+
+function hexToSoftBg(hex: string): string {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  const mix = (c: number) => Math.round(c * 0.14 + 255 * 0.86)
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`
+}
+
+function typeBadge(n: ManagedNodeStatus): string {
+  const t = n.type || 'RPI'
   if (t === 'VIS') return '显控指控'
   if (t === 'SIM') return '仿真环境'
-  return '计算节点'
+  if (t === 'RPI') return '计算节点'
+  const cat = (n.category_label || n.config?.category_label || '').trim().replace(/节点$/, '')
+  if (cat) return cat.slice(0, 4)
+  return t.slice(0, 5)
 }
 
-function typeBgColor(t: string): string {
+function typeBgColor(n: ManagedNodeStatus): string {
+  const t = n.type || 'RPI'
   if (t === 'VIS') return '#DCFCE7'
   if (t === 'SIM') return '#FEF3C7'
-  return '#EFF6FF'
+  if (t === 'RPI') return '#EFF6FF'
+  return hexToSoftBg(resolveCustomHexColor(n))
 }
 
-function typeTextColor(t: string): string {
+function typeTextColor(n: ManagedNodeStatus): string {
+  const t = n.type || 'RPI'
   if (t === 'VIS') return '#15803D'
   if (t === 'SIM') return '#B45309'
-  return '#1D6FE2'
+  if (t === 'RPI') return '#1D6FE2'
+  return resolveCustomHexColor(n)
 }
 
 function linkStrokeColor(n: ManagedNodeStatus): string {
@@ -834,18 +880,23 @@ function fmtNodeMem(n: ManagedNodeStatus): string {
 }
 
 function formatServiceStatus(n: ManagedNodeStatus): string {
+  if (!n.online) return '节点离线'
   if (n.type === 'SIM') {
-    if (!n.online) return '节点离线'
     const proc =
-      readGlobalOrCurrentAttr(`/root/${n.name}/仿真引擎控制/仿真进程状态`) ??
-      findNodeSubAttrByLeaf(n.name, '仿真进程状态')
+      findNodeSubAttrByLeaf(n.name, '仿真进程状态') ??
+      resolveNodeInstanceState(n)
     return proc === 'running' ? '仿真引擎运行中' : '仿真守护就绪'
   }
-  const rawState = n.host_metrics?.process_state || n.host_metrics?.crms_container_state || ''
-  const svcOnline = findNodeSubAttrByLeaf(n.name, '业务服务在线')
+  const rawState = resolveNodeInstanceState(n)
+  const svcOnline =
+    findNodeSubAttrByLeaf(n.name, '业务服务在线') ??
+    findNodeSubAttrByLeaf(n.name, '服务在线')
   if (rawState === 'running') {
-    if (svcOnline === '1') return sanitizeDisplayText('业务实例运行中 · 协同服务在线')
+    if (svcOnline === '1' || svcOnline === 'true') return sanitizeDisplayText('业务实例运行中 · 协同服务在线')
     return sanitizeDisplayText('业务实例运行中 (running)')
+  }
+  if (rawState === 'paused') {
+    return '业务实例已暂停 (paused)'
   }
   if (!rawState || rawState === 'not_applicable') return '-'
   return sanitizeDisplayText(rawState)
