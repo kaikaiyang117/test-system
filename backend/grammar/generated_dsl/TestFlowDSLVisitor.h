@@ -34,11 +34,19 @@ public:
 
     virtual std::any visitSampleDecl(TestFlowDSLParser::SampleDeclContext *context) = 0;
 
+    virtual std::any visitTableSubscribeClause(TestFlowDSLParser::TableSubscribeClauseContext *context) = 0;
+
+    virtual std::any visitTableSubscribeDecl(TestFlowDSLParser::TableSubscribeDeclContext *context) = 0;
+
+    virtual std::any visitRebindDecl(TestFlowDSLParser::RebindDeclContext *context) = 0;
+
     virtual std::any visitEventWatcherDecl(TestFlowDSLParser::EventWatcherDeclContext *context) = 0;
 
     virtual std::any visitStageItem(TestFlowDSLParser::StageItemContext *context) = 0;
 
     virtual std::any visitTimeWindowClause(TestFlowDSLParser::TimeWindowClauseContext *context) = 0;
+
+    virtual std::any visitStepModifier(TestFlowDSLParser::StepModifierContext *context) = 0;
 
     virtual std::any visitStepStmt(TestFlowDSLParser::StepStmtContext *context) = 0;
 

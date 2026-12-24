@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <nlohmann/json.hpp>
 #include "center/center_tcp_server.hpp"
@@ -33,6 +34,36 @@ public:
                                                         const std::vector<nlohmann::json>& steps,
                                                         int timeout_ms = 30000);
 
+    nlohmann::json loadNodeShards(const std::string& node_name,
+                                  const nlohmann::json& payload,
+                                  int timeout_ms = 5000);
+
+    std::unordered_map<std::string, nlohmann::json> loadShardsConcurrent(
+        const std::unordered_map<std::string, nlohmann::json>& per_node_payloads,
+        int timeout_ms = 5000);
+
+    void broadcastStartRefTime(const std::vector<std::string>& nodes,
+                               const std::string& run_id,
+                               uint64_t plan_revision,
+                               int64_t ref_epoch_ms);
+
+    nlohmann::json cancelNodeShards(const std::string& node_name,
+                                    const nlohmann::json& payload,
+                                    int timeout_ms = 3000);
+
+    void forwardEventReadyNotify(const std::vector<std::string>& target_nodes,
+                                 const nlohmann::json& payload);
+
+    nlohmann::json controlNodeTableWindow(const std::string& node_name,
+                                          const nlohmann::json& payload,
+                                          int timeout_ms = 5000);
+
+    nlohmann::json queryNodeTableRows(const std::string& node_name,
+                                      const std::string& table_path,
+                                      int limit = 100,
+                                      int64_t after_cursor = 0,
+                                      int timeout_ms = 5000);
+
     bool configureNodeSampling(const std::string& node_name, const nlohmann::json& sampling_cfg);
     void stopAllNodesSampling(int timeout_ms = 3000);
     void cancelAllRunningTasks(bool recover_faults = true);
@@ -42,6 +73,10 @@ public:
 
     uint64_t bumpPlanRevision();
     uint64_t currentPlanRevision() const;
+
+    GlobalResourceTree& globalTree() { return global_tree_; }
+    const GlobalResourceTree& globalTree() const { return global_tree_; }
+    int simulatedJitterMaxMs() const { return tcp_server_.simulatedJitterMaxMs(); }
 
 private:
     CenterTcpServer& tcp_server_;

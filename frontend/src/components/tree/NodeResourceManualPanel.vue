@@ -124,7 +124,7 @@
 import { ref, computed, watch } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import type { TreeNode, CommandParamSpec, ResourceNodeType, VariantValue } from '@/types/tree'
-import { forwardManualCommand } from '@/services/centerApi'
+import { forwardManualCommand, fetchSingleTableRows } from '@/services/centerApi'
 import { unwrapVariant } from '@/services/variant'
 import { sanitizeDisplayText } from '@/utils/displayFormatters'
 import RecursiveTreeNode from './RecursiveTreeNode.vue'
@@ -232,12 +232,44 @@ function onSelectNode(node: TreeNode, path: string) {
   store.selectResourceItem(node, path)
 }
 
-function onOpenTable(node: TreeNode) {
-  sheetTitle.value = sanitizeDisplayText(node.path || node.resourceName)
+async function onOpenTable(node: TreeNode) {
+  const tablePath = node.path || store.selectedTreePath || ''
+  sheetTitle.value = sanitizeDisplayText(tablePath || node.resourceName)
   sheetType.value = node.resourceType
   sheetColumns.value = node.columns ? Object.keys(node.columns) : []
   sheetRows.value = node.rows || []
   sheetVisible.value = true
+
+  let ownerNode = node.platform || ''
+  if (!ownerNode && tablePath.startsWith('/root/')) {
+    const rest = tablePath.slice(6)
+    const slash = rest.indexOf('/')
+    ownerNode = slash >= 0 ? rest.slice(0, slash) : rest
+  }
+  if (!ownerNode && pickedNode.value !== 'ALL') {
+    ownerNode = pickedNode.value
+  }
+  if (ownerNode && tablePath) {
+    try {
+      const detail = await fetchSingleTableRows(store.centerHost, ownerNode, tablePath, 150)
+      if (detail?.ok) {
+        if (detail.columns && Object.keys(detail.columns).length > 0) {
+          sheetColumns.value = Object.keys(detail.columns)
+        }
+        if (Array.isArray(detail.rows)) {
+          sheetRows.value = detail.rows.map((r: Record<string, any>) => {
+            const wrapped: Record<string, VariantValue> = {}
+            for (const [k, v] of Object.entries(r || {})) {
+              wrapped[k] = v && typeof v === 'object' && 'value' in v ? (v as VariantValue) : { value: v }
+            }
+            return wrapped
+          })
+        }
+      }
+    } catch {
+      // Fallback to cached rows if node is temporarily unreachable
+    }
+  }
 }
 
 function copyPath() {

@@ -1,10 +1,12 @@
 #include "center/http_api_server.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <set>
 #include "common/logger.hpp"
 #include "common/time_utils.hpp"
 #include "compiler/script_compiler.hpp"
+#include "compiler/stn_planner.hpp"
 
 namespace fs = std::filesystem;
 
@@ -30,15 +32,35 @@ std::string sanitizeFilename(const std::string& name) {
     return out;
 }
 
+int parseIntParam(const httplib::Request& req, const std::string& key, int default_val) {
+    if (!req.has_param(key)) return default_val;
+    try {
+        return std::stoi(req.get_param_value(key));
+    } catch (...) {
+        return default_val;
+    }
+}
+
+int64_t parseInt64Param(const httplib::Request& req, const std::string& key, int64_t default_val) {
+    if (!req.has_param(key)) return default_val;
+    try {
+        return std::stoll(req.get_param_value(key));
+    } catch (...) {
+        return default_val;
+    }
+}
+
 }  // namespace
 
 HttpApiServer::HttpApiServer(const std::string& testcase_dir,
+                             CenterTcpServer& tcp_server,
                              GlobalResourceTree& global_tree,
                              TaskDispatcher& dispatcher,
                              StepController& step_ctrl,
                              StageScheduler& scheduler,
                              SqliteStore& store)
     : testcase_dir_(testcase_dir),
+      tcp_server_(tcp_server),
       global_tree_(global_tree),
       dispatcher_(dispatcher),
       step_ctrl_(step_ctrl),
@@ -119,6 +141,26 @@ void HttpApiServer::registerRoutes() {
             return;
         }
         sendJson(res, global_tree_.getGlobalTreeJson());
+    });
+
+    server_.Get("/api/tree/table", [this](const httplib::Request& req, httplib::Response& res) {
+        std::string node_name = req.has_param("node")
+            ? req.get_param_value("node")
+            : (req.has_param("node_name") ? req.get_param_value("node_name") : "");
+        std::string table_path = req.has_param("path")
+            ? req.get_param_value("path")
+            : (req.has_param("table_path") ? req.get_param_value("table_path") : "");
+        if (node_name.empty() && !table_path.empty()) {
+            node_name = AssertionEvaluator::extractOwnerNodeFromPath(table_path);
+        }
+        if (node_name.empty() || table_path.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少 node 或 path 参数"}}, 400);
+            return;
+        }
+        const int limit = std::max(1, parseIntParam(req, "limit", 100));
+        const int64_t after_cursor = std::max<int64_t>(0, parseInt64Param(req, "after_cursor", 0));
+        auto out = dispatcher_.queryNodeTableRows(node_name, table_path, limit, after_cursor);
+        sendJson(res, out);
     });
 
     server_.Get("/api/agents/callHistory", [this](const httplib::Request& req, httplib::Response& res) {
@@ -267,6 +309,58 @@ void HttpApiServer::registerRoutes() {
         sendJson(res, compiled.toJson());
     });
 
+    server_.Post("/api/compiler/plan-preview", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "JSON 解析失败"}}, 400);
+            return;
+        }
+
+        if (body.contains("subgraph") && body["subgraph"].is_object()) {
+            auto stn_res = StnPlanner::solveSubgraph(body["subgraph"]);
+            sendJson(res, {
+                {"ok", stn_res.feasible},
+                {"feasible", stn_res.feasible},
+                {"diagnostics", stn_res.diagnostics},
+                {"stn_plan", stn_res.plan_json},
+                {"solve_time_ms", stn_res.solve_time_ms}
+            });
+            return;
+        }
+
+        if (body.contains("dsl_text") && body["dsl_text"].is_string()) {
+            auto compiled = ScriptCompiler::compileDsl(body["dsl_text"].get<std::string>(), &global_tree_);
+            auto out = compiled.toJson();
+            out["feasible"] = compiled.ok;
+            sendJson(res, out);
+            return;
+        }
+
+        if (body.contains("spec") && body["spec"].is_object()) {
+            auto stn_res = StnPlanner::solveSpec(body["spec"], &global_tree_);
+            sendJson(res, {
+                {"ok", stn_res.feasible},
+                {"feasible", stn_res.feasible},
+                {"diagnostics", stn_res.diagnostics},
+                {"stn_plan", stn_res.plan_json},
+                {"solve_time_ms", stn_res.solve_time_ms}
+            });
+            return;
+        }
+
+        if (body.contains("flow_graph") && body["flow_graph"].is_object()) {
+            auto compiled = ScriptCompiler::flowGraphToDsl(body["flow_graph"], &global_tree_);
+            auto out = compiled.toJson();
+            out["feasible"] = compiled.ok;
+            sendJson(res, out);
+            return;
+        }
+
+        sendJson(res, {{"ok", false}, {"error", "需提供 dsl_text、spec 或 subgraph"}}, 400);
+    });
+
     // Test Run execution & single-step debug control
     server_.Post("/api/runs/start", [this](const httplib::Request& req, httplib::Response& res) {
         nlohmann::json body;
@@ -282,18 +376,49 @@ void HttpApiServer::registerRoutes() {
             compiled = ScriptCompiler::compileDsl(body["dsl_text"].get<std::string>(), &global_tree_);
         } else if (body.contains("flow_graph") && body["flow_graph"].is_object()) {
             compiled = ScriptCompiler::flowGraphToDsl(body["flow_graph"], &global_tree_);
+        } else if ((body.contains("spec") && body["spec"].is_object()) ||
+                   (body.contains("compiled_spec") && body["compiled_spec"].is_object())) {
+            compiled.spec = body.contains("spec") ? body["spec"] : body["compiled_spec"];
+            compiled.dsl_text = body.value("dsl_source", "");
+            auto stn_res = StnPlanner::solveSpec(compiled.spec, &global_tree_);
+            compiled.stn_plan = stn_res.plan_json;
+            compiled.diagnostics = stn_res.diagnostics;
+            compiled.ok = stn_res.feasible;
+            for (const auto& d : stn_res.diagnostics) {
+                if (d.is_object() && d.value("severity", "") == "error") {
+                    compiled.ok = false;
+                }
+            }
         } else {
-            sendJson(res, {{"ok", false}, {"error", "需提供 dsl_text 或 flow_graph"}}, 400);
+            sendJson(res, {{"ok", false}, {"error", "需提供 dsl_text、flow_graph 或 spec"}}, 400);
             return;
         }
 
         if (!compiled.ok) {
             sendJson(res, {
                 {"ok", false},
-                {"error", "测试脚本检查未通过，请先修正语法或节点配置错误"},
-                {"diagnostics", compiled.diagnostics}
+                {"error", "测试脚本检查未通过，请先修正语法、节点配置或时间约束冲突错误"},
+                {"diagnostics", compiled.diagnostics},
+                {"stn_plan", compiled.stn_plan}
             }, 400);
             return;
+        }
+
+        compiled.spec["stn_plan"] = compiled.stn_plan;
+
+        if (body.contains("dispatch_mode") && body["dispatch_mode"].is_string()) {
+            const std::string dm = body["dispatch_mode"].get<std::string>();
+            compiled.spec["dispatch_mode"] = (dm == "central_rpc") ? "central_rpc" : "predispatch";
+        }
+        if (body.contains("predispatch_lead_ms") && body["predispatch_lead_ms"].is_number()) {
+            compiled.spec["predispatch_lead_ms"] = body["predispatch_lead_ms"].get<int64_t>();
+        }
+        if (body.contains("mgmt_jitter_min_ms") || body.contains("mgmt_jitter_max_ms")) {
+            const int jmin = body.value("mgmt_jitter_min_ms", tcp_server_.simulatedJitterMinMs());
+            const int jmax = body.value("mgmt_jitter_max_ms", tcp_server_.simulatedJitterMaxMs());
+            tcp_server_.setSimulatedDownlinkJitterMs(jmin, jmax);
+            compiled.spec["mgmt_jitter_min_ms"] = tcp_server_.simulatedJitterMinMs();
+            compiled.spec["mgmt_jitter_max_ms"] = tcp_server_.simulatedJitterMaxMs();
         }
 
         bool single_step = body.value("single_step", false);
@@ -370,11 +495,135 @@ void HttpApiServer::registerRoutes() {
         }
         std::string node_name = req.has_param("node_name") ? req.get_param_value("node_name") : "";
         std::string metric_path = req.has_param("metric_path") ? req.get_param_value("metric_path") : "";
-        int limit = req.has_param("limit") ? std::stoi(req.get_param_value("limit")) : 6000;
+        int limit = parseIntParam(req, "limit", 6000);
         sendJson(res, {
             {"ok", true},
             {"run_id", run_id},
             {"samples", store_.queryRunSamples(run_id, node_name, metric_path, limit)}
+        });
+    });
+
+    auto handleTableWindowQuery = [this](const std::string& run_id,
+                                         const httplib::Request& req,
+                                         httplib::Response& res) {
+        if (run_id.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少 run_id 参数"}}, 400);
+            return;
+        }
+        const std::string sub_id = req.has_param("sub_id") ? req.get_param_value("sub_id") : "";
+        const int snapshot_seq = parseIntParam(req, "snapshot_seq", 0);
+        const std::string node_name = req.has_param("node_name")
+            ? req.get_param_value("node_name")
+            : (req.has_param("node") ? req.get_param_value("node") : "");
+        const std::string table_path = req.has_param("table_path")
+            ? req.get_param_value("table_path")
+            : (req.has_param("path") ? req.get_param_value("path") : "");
+        const int limit = std::max(1, parseIntParam(req, "limit", 5000));
+        sendJson(res, {
+            {"ok", true},
+            {"run_id", run_id},
+            {"rows", store_.queryTableWindowRows(run_id, sub_id, snapshot_seq, node_name, table_path, limit)}
+        });
+    };
+
+    server_.Get("/api/runs/table-window-rows", [handleTableWindowQuery](const httplib::Request& req, httplib::Response& res) {
+        handleTableWindowQuery(req.has_param("run_id") ? req.get_param_value("run_id") : "", req, res);
+    });
+
+    server_.Get(R"(/api/runs/([^/]+)/table-window-rows)", [handleTableWindowQuery](const httplib::Request& req, httplib::Response& res) {
+        std::string run_id = (req.matches.size() > 1) ? std::string(req.matches[1]) : "";
+        handleTableWindowQuery(run_id, req, res);
+    });
+
+    server_.Get("/api/runs/test-item-outcomes", [this](const httplib::Request& req, httplib::Response& res) {
+        std::string run_id = req.has_param("run_id") ? req.get_param_value("run_id") : "";
+        if (run_id.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少 run_id 参数"}}, 400);
+            return;
+        }
+        sendJson(res, {
+            {"ok", true},
+            {"run_id", run_id},
+            {"outcomes", store_.queryTestItemOutcomes(run_id)}
+        });
+    });
+
+    server_.Get(R"(/api/runs/([^/]+)/test-item-outcomes)", [this](const httplib::Request& req, httplib::Response& res) {
+        std::string run_id = (req.matches.size() > 1) ? std::string(req.matches[1]) : "";
+        if (run_id.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少 run_id 参数"}}, 400);
+            return;
+        }
+        sendJson(res, {
+            {"ok", true},
+            {"run_id", run_id},
+            {"outcomes", store_.queryTestItemOutcomes(run_id)}
+        });
+    });
+
+    server_.Get(R"(/api/runs/([^/]+))", [this](const httplib::Request& req, httplib::Response& res) {
+        std::string run_id = (req.matches.size() > 1) ? std::string(req.matches[1]) : "";
+        if (run_id.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少 run_id 参数"}}, 400);
+            return;
+        }
+        auto detail = store_.getRunDetail(run_id);
+        if (detail.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "未找到测试运行记录: " + run_id}}, 404);
+            return;
+        }
+        detail["ok"] = true;
+        sendJson(res, detail);
+    });
+
+    // Management-plane traffic statistics, heartbeat summary mode & simulated downlink jitter controls
+    server_.Post("/api/admin/heartbeat-mode", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "JSON 解析失败"}}, 400);
+            return;
+        }
+        const std::string mode = body.value("mode", "");
+        if (mode != "summary_only" && mode != "full") {
+            sendJson(res, {{"ok", false}, {"error", "mode 须为 summary_only 或 full"}}, 400);
+            return;
+        }
+        tcp_server_.setHeartbeatTreeMode(mode);
+        if (body.value("reset_stats", false)) {
+            tcp_server_.resetTrafficStats();
+        }
+        auto stats = tcp_server_.getTrafficStatsJson();
+        sendJson(res, {
+            {"ok", true},
+            {"heartbeat_tree_mode", tcp_server_.heartbeatTreeMode()},
+            {"traffic_stats", stats}
+        });
+    });
+
+    server_.Get("/api/admin/traffic-stats", [this](const httplib::Request&, httplib::Response& res) {
+        auto stats = tcp_server_.getTrafficStatsJson();
+        stats["ok"] = true;
+        stats["heartbeat_tree_mode"] = tcp_server_.heartbeatTreeMode();
+        sendJson(res, stats);
+    });
+
+    server_.Post("/api/admin/mgmt-jitter", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "JSON 解析失败"}}, 400);
+            return;
+        }
+        const int min_ms = body.value("min_ms", 0);
+        const int max_ms = body.value("max_ms", 0);
+        tcp_server_.setSimulatedDownlinkJitterMs(min_ms, max_ms);
+        sendJson(res, {
+            {"ok", true},
+            {"min_ms", tcp_server_.simulatedJitterMinMs()},
+            {"max_ms", tcp_server_.simulatedJitterMaxMs()}
         });
     });
 }

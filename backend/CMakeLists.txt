@@ -88,6 +88,7 @@ add_executable(test_center
     src/center/stage_scheduler.cpp
     src/center/http_api_server.cpp
     src/compiler/semantic_checker.cpp
+    src/compiler/stn_planner.cpp
     src/compiler/script_compiler.cpp
 )
 target_link_libraries(test_center PRIVATE
@@ -105,6 +106,8 @@ add_executable(test_node
     src/main_node.cpp
     src/node/fault_recovery_timer.cpp
     src/node/periodic_sampler.cpp
+    src/node/table_window_subscriber.cpp
+    src/node/scheduled_task_runner.cpp
     src/node/local_step_executor.cpp
     src/node/node_tcp_client.cpp
     src/node/drivers/process_host_driver.cpp

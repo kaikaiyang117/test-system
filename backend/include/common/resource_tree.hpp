@@ -62,6 +62,13 @@ struct CommandResult {
 using AttributeGetter = std::function<nlohmann::json()>;
 using CommandHandler = std::function<CommandResult(const nlohmann::json& args)>;
 
+struct DataTableRowEntry {
+    uint64_t cursor = 0;
+    int64_t source_timestamp_ms = 0;
+    int64_t collect_timestamp_ms = 0;
+    nlohmann::json row;
+};
+
 struct ResourceNode {
     using Ptr = std::shared_ptr<ResourceNode>;
 
@@ -79,6 +86,8 @@ struct ResourceNode {
     // DataTable fields
     std::vector<std::pair<std::string, std::string>> columns;
     std::vector<nlohmann::json> rows;
+    uint64_t next_row_cursor = 1;
+    std::vector<DataTableRowEntry> row_entries;
 
     // Command fields
     std::vector<CommandParamDef> params;
@@ -116,6 +125,14 @@ public:
     bool setDataTableRows(const std::string& path, const std::vector<nlohmann::json>& rows);
     bool appendDataTableRow(const std::string& path, const nlohmann::json& row, std::size_t max_rows = 200);
     std::vector<nlohmann::json> getDataTableRows(const std::string& path) const;
+    bool hasDataTable(const std::string& path) const;
+    uint64_t getDataTableLatestCursor(const std::string& path) const;
+    std::vector<nlohmann::json> getDataTableRowsSinceCursor(const std::string& path,
+                                                            uint64_t after_cursor,
+                                                            uint64_t* out_latest_cursor = nullptr) const;
+    nlohmann::json querySingleTableJson(const std::string& path,
+                                        std::size_t limit = 100,
+                                        uint64_t after_cursor = 0) const;
 
     void registerCommand(const std::string& path,
                          const std::vector<CommandParamDef>& params,
@@ -142,7 +159,8 @@ public:
     //   /root/节点/分组/数据表[键列=匹配值].目标列
     std::optional<nlohmann::json> readValueByQuery(const std::string& query) const;
 
-    nlohmann::json toFrontendJson(const std::string& subtree_path = "/root") const;
+    nlohmann::json toFrontendJson(const std::string& subtree_path = "/root",
+                                  bool include_table_rows = true) const;
     std::vector<std::string> listAllPaths() const;
 
     CommandHistoryBuffer& history() { return history_; }
@@ -156,7 +174,9 @@ public:
 
 private:
     static std::vector<std::string> splitPath(const std::string& path);
-    static nlohmann::json serializeNodeToFrontend(const ResourceNode::Ptr& node, const std::string& owner);
+    static nlohmann::json serializeNodeToFrontend(const ResourceNode::Ptr& node,
+                                                  const std::string& owner,
+                                                  bool include_table_rows = true);
 
     std::string owner_node_;
     mutable std::shared_mutex mtx_;

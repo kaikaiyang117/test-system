@@ -63,6 +63,27 @@ export async function fetchGlobalOrNodeTree(host: string, nodeName?: string, for
   return requestGet(`${base}?${q.toString()}`)
 }
 
+export async function fetchSingleTableRows(
+  host: string,
+  nodeName: string,
+  tablePath: string,
+  limit = 100
+): Promise<{
+  ok: boolean
+  columns?: Record<string, string>
+  rowCount?: number
+  lastUpdatedMs?: number
+  latestCursor?: number
+  rows?: Record<string, any>[]
+}> {
+  const q = new URLSearchParams({
+    node: nodeName,
+    path: tablePath,
+    limit: String(limit)
+  })
+  return requestGet(`${buildCenterHttpBase(host)}/api/tree/table?${q.toString()}`)
+}
+
 export async function forwardManualCommand(
   host: string,
   nodeName: string,

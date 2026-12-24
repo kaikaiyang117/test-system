@@ -87,8 +87,29 @@ int main(int argc, char** argv) {
     thesis::SampleAggregator sample_agg(store, ws_server, &global_tree);
 
     thesis::CenterTcpServer tcp_server(global_tree, ws_server);
+    tcp_server.setHeartbeatTreeMode(center_cfg.value("heartbeat_tree_mode", "summary_only"));
+    if (center_cfg.contains("mgmt_jitter_min_ms") || center_cfg.contains("mgmt_jitter_max_ms")) {
+        tcp_server.setSimulatedDownlinkJitterMs(
+            center_cfg.value("mgmt_jitter_min_ms", 0),
+            center_cfg.value("mgmt_jitter_max_ms", 0));
+    }
+
+    thesis::TaskDispatcher dispatcher(tcp_server, global_tree, ws_server);
+    thesis::StepController step_ctrl(ws_server);
+    thesis::AssertionEvaluator assertion_eval(global_tree, dispatcher);
+    thesis::StageScheduler scheduler(dispatcher, step_ctrl, assertion_eval, sample_agg, store, ws_server);
+
     tcp_server.setSampleBatchCallback([&](const std::string& node_name, const nlohmann::json& payload) {
         sample_agg.onNodeSampleBatch(node_name, payload);
+    });
+    tcp_server.setStepResultCallback([&](const std::string& node_name, const nlohmann::json& payload) {
+        scheduler.onPredispatchStepResult(node_name, payload);
+    });
+    tcp_server.setEventReadyCallback([&](const std::string& node_name, const nlohmann::json& payload) {
+        scheduler.onEventReadyNotify(node_name, payload);
+    });
+    tcp_server.setTableDeltaCallback([&](const std::string& node_name, const nlohmann::json& payload) {
+        scheduler.onTableDeltaBatch(node_name, payload);
     });
 
     uint16_t tcp_port = static_cast<uint16_t>(center_cfg.value("tcp_mgmt_port", 10087));
@@ -97,13 +118,9 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    thesis::TaskDispatcher dispatcher(tcp_server, global_tree, ws_server);
-    thesis::StepController step_ctrl(ws_server);
-    thesis::AssertionEvaluator assertion_eval(global_tree, dispatcher);
-    thesis::StageScheduler scheduler(dispatcher, step_ctrl, assertion_eval, sample_agg, store, ws_server);
-
     const std::string testcase_dir = center_cfg.value("testcase_dir", "/home/mars/thesis-project/testcases");
-    thesis::HttpApiServer http_server(testcase_dir, global_tree, dispatcher, step_ctrl, scheduler, store);
+    thesis::HttpApiServer http_server(
+        testcase_dir, tcp_server, global_tree, dispatcher, step_ctrl, scheduler, store);
     uint16_t http_port = static_cast<uint16_t>(center_cfg.value("http_port", 10088));
     std::string host = center_cfg.value("center_host", "0.0.0.0");
     http_server.start(host, http_port);

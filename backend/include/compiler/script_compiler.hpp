@@ -12,6 +12,7 @@ struct CompileResult {
     std::vector<nlohmann::json> diagnostics;  // {line, column, severity: "error"|"warning", message}
     nlohmann::json spec = nlohmann::json::object();       // Executable 3-stage TestCaseSpec
     nlohmann::json flow_graph = nlohmann::json::object(); // Visual flowchart {case_name, parameters, nodes, edges}
+    nlohmann::json stn_plan = nlohmann::json::object();   // Static STN timing schedule & feasibility summary
     std::string dsl_text;
 
     nlohmann::json toJson() const {
@@ -20,6 +21,7 @@ struct CompileResult {
             {"diagnostics", diagnostics},
             {"spec", spec},
             {"flow_graph", flow_graph},
+            {"stn_plan", stn_plan},
             {"dsl_text", dsl_text}
         };
     }

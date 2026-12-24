@@ -9,11 +9,91 @@
 
 namespace thesis {
 
+namespace {
+
+nlohmann::json mergeSubtreeSummarySafe(const nlohmann::json& prev_tree,
+                                       const nlohmann::json& next_tree) {
+    if (!prev_tree.is_object() || prev_tree.empty() || !next_tree.is_object()) {
+        return next_tree;
+    }
+
+    std::unordered_map<std::string, const nlohmann::json*> cached_tables;
+    std::unordered_map<std::string, const nlohmann::json*> cached_commands;
+    std::function<void(const nlohmann::json&)> collect = [&](const nlohmann::json& j) {
+        if (!j.is_object()) return;
+        const std::string rtype = j.value("resourceType", "");
+        if (rtype == "DataTable" &&
+            j.contains("rows") && j["rows"].is_array() &&
+            j.contains("path") && j["path"].is_string()) {
+            cached_tables[j["path"].get<std::string>()] = &j;
+        } else if (rtype == "Command" &&
+                   j.contains("paramDefs") &&
+                   j.contains("path") && j["path"].is_string()) {
+            cached_commands[j["path"].get<std::string>()] = &j;
+        }
+        if (j.contains("children") && j["children"].is_array()) {
+            for (const auto& ch : j["children"]) {
+                collect(ch);
+            }
+        }
+    };
+    collect(prev_tree);
+    if (cached_tables.empty() && cached_commands.empty()) {
+        return next_tree;
+    }
+
+    nlohmann::json merged = next_tree;
+    std::function<void(nlohmann::json&)> apply = [&](nlohmann::json& j) {
+        if (!j.is_object()) return;
+        const std::string rtype = j.value("resourceType", "");
+        if (rtype == "DataTable" &&
+            j.value("summaryOnly", false) && !j.contains("rows")) {
+            std::string p = j.value("path", "");
+            auto it = cached_tables.find(p);
+            if (it != cached_tables.end()) {
+                const nlohmann::json* prev_dt = it->second;
+                const uint64_t next_cur = j.value("latestCursor", uint64_t{0});
+                const uint64_t prev_cur = prev_dt->value("latestCursor", uint64_t{0});
+                if (next_cur > 0 && next_cur == prev_cur) {
+                    j["rows"] = (*prev_dt)["rows"];
+                    j["summaryOnly"] = false;
+                }
+            }
+        } else if (rtype == "Command" &&
+                   j.value("summaryOnly", false) && !j.contains("paramDefs")) {
+            std::string p = j.value("path", "");
+            auto it = cached_commands.find(p);
+            if (it != cached_commands.end()) {
+                const nlohmann::json* prev_cmd = it->second;
+                for (const char* k : {"params", "paramDefs", "description", "lockPrefixes", "timeout_ms"}) {
+                    if (prev_cmd->contains(k)) {
+                        j[k] = (*prev_cmd)[k];
+                    }
+                }
+                j.erase("summaryOnly");
+            }
+        }
+        if (j.contains("children") && j["children"].is_array()) {
+            for (auto& ch : j["children"]) {
+                apply(ch);
+            }
+        }
+    };
+    apply(merged);
+    return merged;
+}
+
+}  // namespace
+
 void GlobalResourceTree::loadClusterConfig(const nlohmann::json& cluster_cfg) {
     std::unique_lock<std::shared_mutex> lk(mtx_);
     raw_cluster_cfg_ = cluster_cfg;
     ordered_names_.clear();
     nodes_.clear();
+    const bool has_cluster_tol =
+        cluster_cfg.contains("clock_skew_tolerance_ms") && cluster_cfg["clock_skew_tolerance_ms"].is_number();
+    const double cluster_tol = has_cluster_tol ? cluster_cfg["clock_skew_tolerance_ms"].get<double>() : 50.0;
+
     if (cluster_cfg.contains("nodes") && cluster_cfg["nodes"].is_array()) {
         for (const auto& item : cluster_cfg["nodes"]) {
             ManagedNodeEntry entry;
@@ -23,6 +103,13 @@ void GlobalResourceTree::loadClusterConfig(const nlohmann::json& cluster_cfg) {
             entry.type = item.value("type", "RPI");
             entry.role = item.value("role", "");
             entry.ip = item.value("ip", "127.0.0.1");
+            if (item.contains("clock_skew_tolerance_ms") && item["clock_skew_tolerance_ms"].is_number()) {
+                entry.clock_skew_tolerance_ms = item["clock_skew_tolerance_ms"].get<double>();
+                entry.has_custom_skew_tolerance = true;
+            } else {
+                entry.clock_skew_tolerance_ms = cluster_tol;
+                entry.has_custom_skew_tolerance = has_cluster_tol;
+            }
             if (!entry.name.empty()) {
                 ordered_names_.push_back(entry.name);
                 nodes_[entry.name] = std::move(entry);
@@ -43,12 +130,17 @@ void GlobalResourceTree::onNodeRegistered(const std::string& node_name,
         entry.ip = payload.value("ip", "127.0.0.1");
         ordered_names_.push_back(node_name);
     }
+    if (payload.contains("clock_skew_tolerance_ms") && payload["clock_skew_tolerance_ms"].is_number()) {
+        entry.clock_skew_tolerance_ms = payload["clock_skew_tolerance_ms"].get<double>();
+        entry.has_custom_skew_tolerance = true;
+    }
     entry.online = true;
     entry.remote_endpoint = remote_endpoint;
     entry.last_heartbeat_ms = nowEpochMs();
     entry.clock_offset_ms = 0.0;
     entry.rtt_ms = 0.0;
     entry.clock_sync_count = 0;
+    entry.max_abs_clock_offset_ms = 0.0;
     entry.recent_offsets_ms.clear();
     entry.recent_rtts_ms.clear();
     if (payload.contains("tree") && payload["tree"].is_object()) {
@@ -67,7 +159,7 @@ void GlobalResourceTree::onNodeHeartbeat(const std::string& node_name,
     it->second.online = true;
     it->second.last_heartbeat_ms = nowEpochMs();
     if (payload.contains("tree") && payload["tree"].is_object()) {
-        it->second.subtree = payload["tree"];
+        it->second.subtree = mergeSubtreeSummarySafe(it->second.subtree, payload["tree"]);
     }
     if (payload.contains("host_metrics") && payload["host_metrics"].is_object()) {
         it->second.host_metrics = payload["host_metrics"];
@@ -116,6 +208,11 @@ void GlobalResourceTree::updateNodeClockSync(const std::string& node_name,
     if (std::fabs(entry.clock_offset_ms) < 1e-9) entry.clock_offset_ms = 0.0;
     entry.rtt_ms = std::round(mean_rtt * 100.0) / 100.0;
     ++entry.clock_sync_count;
+
+    const double abs_off = std::fabs(entry.clock_offset_ms);
+    if (abs_off > entry.max_abs_clock_offset_ms) {
+        entry.max_abs_clock_offset_ms = abs_off;
+    }
 }
 
 double GlobalResourceTree::getNodeClockOffsetMs(const std::string& node_name) const {
@@ -130,6 +227,42 @@ double GlobalResourceTree::getNodeRttMs(const std::string& node_name) const {
     auto it = nodes_.find(node_name);
     if (it == nodes_.end()) return 0.0;
     return it->second.rtt_ms;
+}
+
+double GlobalResourceTree::getNodeMaxAbsClockOffsetMs(const std::string& node_name) const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end()) return 0.0;
+    return it->second.max_abs_clock_offset_ms;
+}
+
+void GlobalResourceTree::resetRunClockStats() {
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    for (auto& [_, entry] : nodes_) {
+        entry.max_abs_clock_offset_ms = entry.online ? std::fabs(entry.clock_offset_ms) : 0.0;
+    }
+}
+
+double GlobalResourceTree::getMaxAbsClockSkewMs() const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    double peak = 0.0;
+    for (const auto& [_, entry] : nodes_) {
+        if (entry.max_abs_clock_offset_ms > peak) {
+            peak = entry.max_abs_clock_offset_ms;
+        }
+    }
+    return peak;
+}
+
+bool GlobalResourceTree::isClockDriftExceeded(double default_tol_ms) const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    for (const auto& [_, entry] : nodes_) {
+        const double tol = entry.has_custom_skew_tolerance ? entry.clock_skew_tolerance_ms : default_tol_ms;
+        if (tol > 0.0 && entry.max_abs_clock_offset_ms > tol) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void GlobalResourceTree::onNodeDisconnected(const std::string& node_name) {
@@ -175,6 +308,8 @@ nlohmann::json GlobalResourceTree::getNodesStatusJson() const {
             {"online", e.online},
             {"last_heartbeat_ms", e.last_heartbeat_ms},
             {"clock_offset_ms", e.clock_offset_ms},
+            {"max_abs_clock_offset_ms", e.max_abs_clock_offset_ms},
+            {"clock_skew_tolerance_ms", e.clock_skew_tolerance_ms},
             {"rtt_ms", e.rtt_ms},
             {"clock_sync_count", e.clock_sync_count},
             {"remote_endpoint", e.remote_endpoint},

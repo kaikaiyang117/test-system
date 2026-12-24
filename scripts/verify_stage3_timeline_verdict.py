@@ -631,24 +631,75 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
     assert gap_ms >= 350, f"TimelineController 未等待至 at_least_ms (380ms)，实测间隔={gap_ms}ms"
 
     print("\n=== [Check 2B] TimelineController 前置耗时超出 time_window 判定 TIMELINE_CONFLICT 并安全清理 ===")
-    tw_fail_dsl = """
-用例 "前置步骤超界触发TIMELINE_CONFLICT验证"
-阶段 环境准备 {
-  步骤 S_PREP [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-}
+    static_conflict_dsl = """
+用例 "静态等待超界由StnPlanner开测前拦截验证"
 阶段 测试执行 {
   步骤 E_REF [1号无人艇] 等待 50ms
-  步骤 E_DELAY [1号无人艇] 等待 850ms
+  步骤 E_STATIC_WAIT [1号无人艇] 等待 850ms
   步骤 E_VIOLATE [1号无人艇] 时间窗口 [100ms, 350ms] 相对 E_REF 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-  步骤 E_SHOULD_ABORT [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {}
-}
-阶段 环境清理 {
-  步骤 C_MUST_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
 }
 """.strip()
-    _, start_2b = cli.post("/api/runs/start", {"dsl_text": tw_fail_dsl})
-    assert start_2b["ok"] is True
-    snap_2b = wait_run_finish(cli, start_2b["run_id"])
+    sc_code, sc_res = cli.post("/api/runs/start", {"dsl_text": static_conflict_dsl}, allow_4xx=True)
+    assert sc_code == 400 and sc_res.get("ok") is False, f"静态 STN 负权环应在开测前被 400 阻断: {sc_code} {sc_res}"
+
+    slow_srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    slow_srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    slow_srv.bind(("127.0.0.1", 0))
+    slow_srv.listen(4)
+    slow_port = int(slow_srv.getsockname()[1])
+    slow_stop = threading.Event()
+
+    def _slow_http_once() -> None:
+        slow_srv.settimeout(0.2)
+        while not slow_stop.is_set():
+            try:
+                conn, _ = slow_srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                _ = conn.recv(1024)
+                time.sleep(0.85)
+                body = b'{"ok":true}'
+                resp = (
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                    + str(len(body)).encode("ascii")
+                    + b"\r\nConnection: close\r\n\r\n"
+                    + body
+                )
+                conn.sendall(resp)
+            except OSError:
+                pass
+            finally:
+                conn.close()
+
+    slow_th = threading.Thread(target=_slow_http_once, daemon=True)
+    slow_th.start()
+
+    tw_fail_dsl = f"""
+用例 "前置步骤运行期超界触发TIMELINE_CONFLICT验证"
+阶段 环境准备 {{
+  步骤 S_PREP [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
+}}
+阶段 测试执行 {{
+  步骤 E_REF [1号无人艇] 等待 50ms
+  步骤 E_DELAY [1号无人艇] 调用 /root/1号无人艇/端口与接口状态/请求HTTP状态接口 {{ host: "127.0.0.1", port: {slow_port}, path: "/slow", timeout_ms: 3000 }}
+  步骤 E_VIOLATE [1号无人艇] 时间窗口 [100ms, 350ms] 相对 E_REF 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
+  步骤 E_SHOULD_ABORT [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {{}}
+}}
+阶段 环境清理 {{
+  步骤 C_MUST_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
+}}
+""".strip()
+    try:
+        _, start_2b = cli.post("/api/runs/start", {"dsl_text": tw_fail_dsl})
+        assert start_2b["ok"] is True
+        snap_2b = wait_run_finish(cli, start_2b["run_id"])
+    finally:
+        slow_stop.set()
+        slow_srv.close()
+        slow_th.join(timeout=2.0)
     det_2b = cli.get(f"/api/runs/detail?run_id={start_2b['run_id']}")
     run_2b = det_2b["run"]
     print(

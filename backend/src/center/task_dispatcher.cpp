@@ -1,5 +1,7 @@
 #include "center/task_dispatcher.hpp"
+#include <algorithm>
 #include <future>
+#include <sstream>
 #include "common/time_utils.hpp"
 #include "protocol/mgmt_protocol.hpp"
 
@@ -175,6 +177,233 @@ std::vector<nlohmann::json> TaskDispatcher::dispatchConcurrentSteps(
         results.push_back(f.get());
     }
     return results;
+}
+
+nlohmann::json TaskDispatcher::loadNodeShards(const std::string& node_name,
+                                              const nlohmann::json& payload,
+                                              int timeout_ms) {
+    if (!global_tree_.isNodeOnline(node_name)) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"message", "受控节点离线，无法预加载分片: " + node_name}
+        };
+    }
+    auto resp = tcp_server_.sendRequestAndWait(node_name, proto::MSG_LOAD_SHARD, payload, timeout_ms);
+    if (!resp.has_value()) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"message", "等待受控节点预加载分片确认超时: " + node_name}
+        };
+    }
+    if (!resp->contains("node_name")) {
+        (*resp)["node_name"] = node_name;
+    }
+    return *resp;
+}
+
+std::unordered_map<std::string, nlohmann::json> TaskDispatcher::loadShardsConcurrent(
+    const std::unordered_map<std::string, nlohmann::json>& per_node_payloads,
+    int timeout_ms) {
+    std::vector<std::pair<std::string, std::future<nlohmann::json>>> futures;
+    futures.reserve(per_node_payloads.size());
+    for (const auto& [node_name, payload] : per_node_payloads) {
+        const std::string target_node = node_name;
+        const nlohmann::json pl = payload;
+        futures.emplace_back(
+            target_node,
+            std::async(std::launch::async, [this, target_node, pl, timeout_ms]() {
+                return loadNodeShards(target_node, pl, timeout_ms);
+            }));
+    }
+    std::unordered_map<std::string, nlohmann::json> out;
+    out.reserve(futures.size());
+    for (auto& [node_name, fut] : futures) {
+        out.emplace(node_name, fut.get());
+    }
+    return out;
+}
+
+void TaskDispatcher::broadcastStartRefTime(const std::vector<std::string>& nodes,
+                                           const std::string& run_id,
+                                           uint64_t plan_revision,
+                                           int64_t ref_epoch_ms) {
+    const nlohmann::json payload = {
+        {"run_id", run_id},
+        {"plan_revision", plan_revision},
+        {"ref_epoch_ms", ref_epoch_ms},
+        {"t_ref_epoch_ms", ref_epoch_ms}
+    };
+    std::vector<std::future<void>> futures;
+    futures.reserve(nodes.size());
+    for (const auto& node : nodes) {
+        futures.push_back(std::async(std::launch::async, [this, node, payload]() {
+            (void)tcp_server_.sendAsync(node, proto::MSG_START_REF_TIME, payload);
+        }));
+    }
+    for (auto& f : futures) {
+        f.get();
+    }
+}
+
+nlohmann::json TaskDispatcher::cancelNodeShards(const std::string& node_name,
+                                                const nlohmann::json& payload,
+                                                int timeout_ms) {
+    if (!global_tree_.isNodeOnline(node_name)) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"message", "受控节点离线，无法取消分片: " + node_name}
+        };
+    }
+    auto resp = tcp_server_.sendRequestAndWait(node_name, proto::MSG_CANCEL_SHARD, payload, timeout_ms);
+    if (!resp.has_value()) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"message", "等待受控节点取消分片确认超时: " + node_name}
+        };
+    }
+    if (!resp->contains("node_name")) {
+        (*resp)["node_name"] = node_name;
+    }
+    return *resp;
+}
+
+void TaskDispatcher::forwardEventReadyNotify(const std::vector<std::string>& target_nodes,
+                                             const nlohmann::json& payload) {
+    for (const auto& node : target_nodes) {
+        if (global_tree_.isNodeOnline(node)) {
+            (void)tcp_server_.sendAsync(node, proto::MSG_EVENT_READY_NOTIFY, payload);
+        }
+    }
+}
+
+nlohmann::json TaskDispatcher::controlNodeTableWindow(const std::string& node_name,
+                                                      const nlohmann::json& payload,
+                                                      int timeout_ms) {
+    if (!global_tree_.isNodeOnline(node_name)) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"message", "受控节点离线，无法控制数据表订阅窗口: " + node_name}
+        };
+    }
+    auto resp = tcp_server_.sendRequestAndWait(node_name, proto::MSG_TABLE_WINDOW_CTRL, payload, timeout_ms);
+    if (!resp.has_value()) {
+        return {
+            {"ok", false},
+            {"node_name", node_name},
+            {"message", "控制数据表订阅窗口响应超时: " + node_name}
+        };
+    }
+    if (!resp->contains("node_name")) {
+        (*resp)["node_name"] = node_name;
+    }
+    return *resp;
+}
+
+nlohmann::json TaskDispatcher::queryNodeTableRows(const std::string& node_name,
+                                                  const std::string& table_path,
+                                                  int limit,
+                                                  int64_t after_cursor,
+                                                  int timeout_ms) {
+    const int eff_limit = std::max(1, limit);
+    const int64_t eff_after = std::max<int64_t>(0, after_cursor);
+
+    if (global_tree_.isNodeOnline(node_name)) {
+        auto resp = tcp_server_.sendRequestAndWait(
+            node_name,
+            proto::MSG_QUERY_TABLE_ROWS,
+            {{"table_path", table_path}, {"limit", eff_limit}, {"after_cursor", eff_after}},
+            timeout_ms);
+        if (resp.has_value()) {
+            nlohmann::json out = *resp;
+            out["node_name"] = node_name;
+            if (!out.contains("table_path")) {
+                out["table_path"] = out.value("path", table_path);
+            }
+            if (!out.contains("path")) {
+                out["path"] = out["table_path"];
+            }
+            if (!out.contains("columns")) out["columns"] = nlohmann::json::object();
+            if (!out.contains("rows")) out["rows"] = nlohmann::json::array();
+            if (!out.contains("rowCount")) out["rowCount"] = out["rows"].size();
+            if (!out.contains("lastUpdatedMs")) out["lastUpdatedMs"] = int64_t{0};
+            if (!out.contains("latestCursor")) out["latestCursor"] = uint64_t{0};
+            return out;
+        }
+    }
+
+    // Fallback to cached subtree in GlobalResourceTree when node is offline or unreachable
+    const nlohmann::json subtree = global_tree_.getNodeTreeJson(node_name);
+    std::vector<std::string> parts;
+    std::stringstream ss(table_path);
+    std::string seg;
+    while (std::getline(ss, seg, '/')) {
+        if (!seg.empty()) parts.push_back(seg);
+    }
+
+    const nlohmann::json* cur = &subtree;
+    std::size_t start_idx = (!parts.empty() && parts[0] == "root") ? 1 : 0;
+    bool found = true;
+    for (std::size_t i = start_idx; i < parts.size(); ++i) {
+        if (!cur->contains("children") || !(*cur)["children"].is_array()) {
+            found = false;
+            break;
+        }
+        const nlohmann::json* next = nullptr;
+        for (const auto& ch : (*cur)["children"]) {
+            if (ch.value("resourceName", "") == parts[i]) {
+                next = &ch;
+                break;
+            }
+        }
+        if (!next) {
+            found = false;
+            break;
+        }
+        cur = next;
+    }
+
+    if (found && cur->value("resourceType", "") == "DataTable") {
+        nlohmann::json rows = nlohmann::json::array();
+        if (cur->contains("rows") && (*cur)["rows"].is_array()) {
+            const auto& src_rows = (*cur)["rows"];
+            const std::size_t total = src_rows.size();
+            const std::size_t start =
+                (total > static_cast<std::size_t>(eff_limit)) ? (total - static_cast<std::size_t>(eff_limit)) : 0;
+            for (std::size_t i = start; i < total; ++i) {
+                rows.push_back(src_rows[i]);
+            }
+        }
+        return {
+            {"ok", true},
+            {"offline_cached", true},
+            {"node_name", node_name},
+            {"table_path", table_path},
+            {"path", table_path},
+            {"columns", cur->value("columns", nlohmann::json::object())},
+            {"rowCount", cur->value("rowCount", rows.size())},
+            {"lastUpdatedMs", cur->value("lastUpdatedMs", int64_t{0})},
+            {"latestCursor", cur->value("latestCursor", uint64_t{0})},
+            {"rows", std::move(rows)}
+        };
+    }
+
+    return {
+        {"ok", false},
+        {"node_name", node_name},
+        {"table_path", table_path},
+        {"path", table_path},
+        {"columns", nlohmann::json::object()},
+        {"rowCount", 0},
+        {"lastUpdatedMs", int64_t{0}},
+        {"latestCursor", uint64_t{0}},
+        {"rows", nlohmann::json::array()},
+        {"error", "受控节点离线且本地未找到缓存数据表: " + table_path}
+    };
 }
 
 bool TaskDispatcher::configureNodeSampling(const std::string& node_name, const nlohmann::json& sampling_cfg) {

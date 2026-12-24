@@ -1,5 +1,6 @@
 #include "common/resource_tree.hpp"
 #include <algorithm>
+#include <cmath>
 #include <sstream>
 #include "common/time_utils.hpp"
 
@@ -26,6 +27,28 @@ std::string jsonScalarToString(const nlohmann::json& v) {
     }
     if (v.is_null()) return "";
     return v.dump();
+}
+
+int64_t extractJsonNumberMs(const nlohmann::json& v) {
+    if (v.is_number_integer()) return v.get<int64_t>();
+    if (v.is_number_unsigned()) return static_cast<int64_t>(v.get<uint64_t>());
+    if (v.is_number_float()) return static_cast<int64_t>(std::llround(v.get<double>()));
+    return 0;
+}
+
+int64_t extractSourceTimestampMs(const nlohmann::json& r, int64_t collect_ts) {
+    if (r.is_object()) {
+        if (r.contains("source_timestamp_ms") && r["source_timestamp_ms"].is_number()) {
+            return extractJsonNumberMs(r["source_timestamp_ms"]);
+        }
+        if (r.contains("sim_time_ms") && r["sim_time_ms"].is_number()) {
+            return extractJsonNumberMs(r["sim_time_ms"]);
+        }
+        if (r.contains("timestamp_ms") && r["timestamp_ms"].is_number()) {
+            return extractJsonNumberMs(r["timestamp_ms"]);
+        }
+    }
+    return collect_ts;
 }
 
 struct ParsedQuery {
@@ -233,13 +256,105 @@ void ResourceTree::registerDataTable(const std::string& path,
     node->updated_epoch_ms = nowEpochMs();
 }
 
-bool ResourceTree::setDataTableRows(const std::string& path, const std::vector<nlohmann::json>& rows) {
+bool ResourceTree::setDataTableRows(const std::string& path, const std::vector<nlohmann::json>& new_rows) {
     std::string norm = normalizePath(path);
     std::unique_lock<std::shared_mutex> lk(mtx_);
     auto it = index_.find(norm);
     if (it == index_.end() || it->second->kind != ResourceKind::DataTable) return false;
-    it->second->rows = rows;
-    it->second->updated_epoch_ms = nowEpochMs();
+    auto& node = it->second;
+
+    if (new_rows == node->rows) {
+        return true;
+    }
+
+    const int64_t collect_ts = nowEpochMs();
+    const std::size_t old_n = node->rows.size();
+    const std::size_t new_n = new_rows.size();
+
+    if (new_n == 0) {
+        node->rows.clear();
+        node->row_entries.clear();
+        node->updated_epoch_ms = collect_ts;
+        return true;
+    }
+
+    // Ensure row_entries matches old_n before computing prefix/suffix match
+    if (node->row_entries.size() != old_n) {
+        node->row_entries.clear();
+        node->row_entries.reserve(old_n);
+        for (const auto& r : node->rows) {
+            DataTableRowEntry e;
+            e.cursor = node->next_row_cursor++;
+            e.collect_timestamp_ms = collect_ts;
+            e.source_timestamp_ms = extractSourceTimestampMs(r, collect_ts);
+            e.row = r;
+            node->row_entries.push_back(std::move(e));
+        }
+    }
+
+    bool full_prefix_match = (new_n >= old_n);
+    if (full_prefix_match) {
+        for (std::size_t i = 0; i < old_n; ++i) {
+            if (new_rows[i] != node->rows[i]) {
+                full_prefix_match = false;
+                break;
+            }
+        }
+    }
+
+    if (full_prefix_match) {
+        node->row_entries.reserve(new_n);
+        for (std::size_t i = old_n; i < new_n; ++i) {
+            DataTableRowEntry e;
+            e.cursor = node->next_row_cursor++;
+            e.collect_timestamp_ms = collect_ts;
+            e.source_timestamp_ms = extractSourceTimestampMs(new_rows[i], collect_ts);
+            e.row = new_rows[i];
+            node->row_entries.push_back(std::move(e));
+        }
+        node->rows = new_rows;
+        node->updated_epoch_ms = collect_ts;
+        return true;
+    }
+
+    // Find longest suffix of existing row_entries that matches a prefix of new_rows
+    std::size_t matched_suffix_len = 0;
+    const std::size_t max_k = std::min(old_n, new_n);
+    for (std::size_t k = max_k; k >= 1; --k) {
+        bool match = true;
+        const std::size_t old_offset = old_n - k;
+        for (std::size_t j = 0; j < k; ++j) {
+            if (node->row_entries[old_offset + j].row != new_rows[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            matched_suffix_len = k;
+            break;
+        }
+    }
+
+    std::vector<DataTableRowEntry> updated_entries;
+    updated_entries.reserve(new_n);
+    if (matched_suffix_len > 0) {
+        const std::size_t old_offset = old_n - matched_suffix_len;
+        for (std::size_t j = 0; j < matched_suffix_len; ++j) {
+            updated_entries.push_back(std::move(node->row_entries[old_offset + j]));
+        }
+    }
+    for (std::size_t i = matched_suffix_len; i < new_n; ++i) {
+        DataTableRowEntry e;
+        e.cursor = node->next_row_cursor++;
+        e.collect_timestamp_ms = collect_ts;
+        e.source_timestamp_ms = extractSourceTimestampMs(new_rows[i], collect_ts);
+        e.row = new_rows[i];
+        updated_entries.push_back(std::move(e));
+    }
+
+    node->row_entries = std::move(updated_entries);
+    node->rows = new_rows;
+    node->updated_epoch_ms = collect_ts;
     return true;
 }
 
@@ -248,11 +363,39 @@ bool ResourceTree::appendDataTableRow(const std::string& path, const nlohmann::j
     std::unique_lock<std::shared_mutex> lk(mtx_);
     auto it = index_.find(norm);
     if (it == index_.end() || it->second->kind != ResourceKind::DataTable) return false;
-    if (it->second->rows.size() >= max_rows) {
-        it->second->rows.erase(it->second->rows.begin());
+    auto& node = it->second;
+    if (max_rows == 0) return true;
+
+    const int64_t collect_ts = nowEpochMs();
+    if (node->row_entries.size() != node->rows.size()) {
+        node->row_entries.clear();
+        node->row_entries.reserve(node->rows.size());
+        for (const auto& r : node->rows) {
+            DataTableRowEntry e;
+            e.cursor = node->next_row_cursor++;
+            e.collect_timestamp_ms = collect_ts;
+            e.source_timestamp_ms = extractSourceTimestampMs(r, collect_ts);
+            e.row = r;
+            node->row_entries.push_back(std::move(e));
+        }
     }
-    it->second->rows.push_back(row);
-    it->second->updated_epoch_ms = nowEpochMs();
+
+    while (node->rows.size() >= max_rows) {
+        node->rows.erase(node->rows.begin());
+        if (!node->row_entries.empty()) {
+            node->row_entries.erase(node->row_entries.begin());
+        }
+    }
+
+    DataTableRowEntry entry;
+    entry.cursor = node->next_row_cursor++;
+    entry.collect_timestamp_ms = collect_ts;
+    entry.source_timestamp_ms = extractSourceTimestampMs(row, collect_ts);
+    entry.row = row;
+
+    node->rows.push_back(row);
+    node->row_entries.push_back(std::move(entry));
+    node->updated_epoch_ms = collect_ts;
     return true;
 }
 
@@ -263,6 +406,118 @@ std::vector<nlohmann::json> ResourceTree::getDataTableRows(const std::string& pa
     auto it = index_.find(norm);
     if (it == index_.end() || it->second->kind != ResourceKind::DataTable) return {};
     return it->second->rows;
+}
+
+bool ResourceTree::hasDataTable(const std::string& path) const {
+    if (path.empty()) return false;
+    std::string norm = normalizePath(path);
+    auto rlock = lock_mgr_.acquireRead(norm);
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = index_.find(norm);
+    return it != index_.end() && it->second->kind == ResourceKind::DataTable;
+}
+
+uint64_t ResourceTree::getDataTableLatestCursor(const std::string& path) const {
+    if (path.empty()) return 0;
+    std::string norm = normalizePath(path);
+    auto rlock = lock_mgr_.acquireRead(norm);
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = index_.find(norm);
+    if (it == index_.end() || it->second->kind != ResourceKind::DataTable) return 0;
+    return it->second->next_row_cursor > 0 ? (it->second->next_row_cursor - 1) : 0;
+}
+
+std::vector<nlohmann::json> ResourceTree::getDataTableRowsSinceCursor(const std::string& path,
+                                                                      uint64_t after_cursor,
+                                                                      uint64_t* out_latest_cursor) const {
+    if (path.empty()) {
+        if (out_latest_cursor) *out_latest_cursor = 0;
+        return {};
+    }
+    std::string norm = normalizePath(path);
+    auto rlock = lock_mgr_.acquireRead(norm);
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = index_.find(norm);
+    if (it == index_.end() || it->second->kind != ResourceKind::DataTable) {
+        if (out_latest_cursor) *out_latest_cursor = 0;
+        return {};
+    }
+    const auto& node = it->second;
+    const uint64_t latest = node->next_row_cursor > 0 ? (node->next_row_cursor - 1) : 0;
+    if (out_latest_cursor) *out_latest_cursor = latest;
+
+    std::vector<nlohmann::json> out;
+    for (const auto& e : node->row_entries) {
+        if (e.cursor > after_cursor) {
+            out.push_back({
+                {"cursor", e.cursor},
+                {"source_timestamp_ms", e.source_timestamp_ms},
+                {"collect_timestamp_ms", e.collect_timestamp_ms},
+                {"row", e.row}
+            });
+        }
+    }
+    return out;
+}
+
+nlohmann::json ResourceTree::querySingleTableJson(const std::string& path,
+                                                  std::size_t limit,
+                                                  uint64_t after_cursor) const {
+    std::string norm = normalizePath(path);
+    auto rlock = lock_mgr_.acquireRead(norm);
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = index_.find(norm);
+    if (path.empty() || it == index_.end() || it->second->kind != ResourceKind::DataTable) {
+        const std::string err = "未找到数据表: " + (path.empty() ? std::string("<empty>") : norm);
+        return {
+            {"ok", false},
+            {"path", norm},
+            {"table_path", norm},
+            {"error", err},
+            {"message", err}
+        };
+    }
+
+    const auto& node = it->second;
+    nlohmann::json cols = nlohmann::json::object();
+    for (const auto& [cname, ctype] : node->columns) {
+        cols[cname] = ctype;
+    }
+
+    const uint64_t latest_cursor = node->next_row_cursor > 0 ? (node->next_row_cursor - 1) : 0;
+    std::vector<const DataTableRowEntry*> matching;
+    matching.reserve(node->row_entries.size());
+    for (const auto& e : node->row_entries) {
+        if (e.cursor > after_cursor) {
+            matching.push_back(&e);
+        }
+    }
+
+    std::size_t start_idx = 0;
+    std::size_t end_idx = matching.size();
+    if (limit > 0 && matching.size() > limit) {
+        if (after_cursor == 0) {
+            start_idx = matching.size() - limit;
+        } else {
+            end_idx = limit;
+        }
+    }
+
+    nlohmann::json rows_arr = nlohmann::json::array();
+    for (std::size_t i = start_idx; i < end_idx; ++i) {
+        rows_arr.push_back(matching[i]->row);
+    }
+
+    return {
+        {"ok", true},
+        {"path", norm},
+        {"table_path", norm},
+        {"columns", std::move(cols)},
+        {"rowCount", node->rows.size()},
+        {"lastUpdatedMs", node->updated_epoch_ms},
+        {"latestCursor", latest_cursor},
+        {"rows", std::move(rows_arr)}
+    };
 }
 
 void ResourceTree::registerCommand(const std::string& path,
@@ -554,7 +809,9 @@ std::optional<nlohmann::json> ResourceTree::readValueByQuery(const std::string& 
     return std::nullopt;
 }
 
-nlohmann::json ResourceTree::serializeNodeToFrontend(const ResourceNode::Ptr& node, const std::string& owner) {
+nlohmann::json ResourceTree::serializeNodeToFrontend(const ResourceNode::Ptr& node,
+                                                     const std::string& owner,
+                                                     bool include_table_rows) {
     nlohmann::json j;
     j["resourceName"] = node->name;
     j["name"] = node->name;
@@ -566,7 +823,7 @@ nlohmann::json ResourceTree::serializeNodeToFrontend(const ResourceNode::Ptr& no
     if (node->kind == ResourceKind::ResourceObject) {
         nlohmann::json arr = nlohmann::json::array();
         for (const auto& ch : node->children) {
-            arr.push_back(serializeNodeToFrontend(ch, owner));
+            arr.push_back(serializeNodeToFrontend(ch, owner, include_table_rows));
         }
         j["children"] = std::move(arr);
     } else if (node->kind == ResourceKind::Attribute) {
@@ -581,46 +838,57 @@ nlohmann::json ResourceTree::serializeNodeToFrontend(const ResourceNode::Ptr& no
         }
         j["columns"] = std::move(cols);
         j["rowCount"] = node->rows.size();
-        nlohmann::json wrapped_rows = nlohmann::json::array();
-        for (const auto& r : node->rows) {
-            nlohmann::json wr = nlohmann::json::object();
-            if (r.is_object()) {
-                for (auto it = r.begin(); it != r.end(); ++it) {
-                    wr[it.key()] = {{"value", it.value()}};
+        j["lastUpdatedMs"] = node->updated_epoch_ms;
+        j["latestCursor"] = node->next_row_cursor > 0 ? (node->next_row_cursor - 1) : uint64_t{0};
+        if (include_table_rows) {
+            j["summaryOnly"] = false;
+            nlohmann::json wrapped_rows = nlohmann::json::array();
+            for (const auto& r : node->rows) {
+                nlohmann::json wr = nlohmann::json::object();
+                if (r.is_object()) {
+                    for (auto it = r.begin(); it != r.end(); ++it) {
+                        wr[it.key()] = {{"value", it.value()}};
+                    }
                 }
+                wrapped_rows.push_back(std::move(wr));
             }
-            wrapped_rows.push_back(std::move(wr));
+            j["rows"] = std::move(wrapped_rows);
+        } else {
+            j["summaryOnly"] = true;
         }
-        j["rows"] = std::move(wrapped_rows);
     } else if (node->kind == ResourceKind::Command) {
-        nlohmann::json pmap = nlohmann::json::object();
-        nlohmann::json plist = nlohmann::json::array();
-        for (const auto& p : node->params) {
-            pmap[p.name] = p.type;
-            plist.push_back({
-                {"name", p.name},
-                {"type", p.type},
-                {"default", p.default_value},
-                {"description", p.description}
-            });
-        }
-        j["params"] = std::move(pmap);
-        j["paramDefs"] = std::move(plist);
-        j["description"] = node->description;
         j["execStatus"] = node->exec_status;
-        j["lockPrefixes"] = node->lock_prefixes;
-        j["timeout_ms"] = node->timeout_ms > 0 ? node->timeout_ms : 30000;
+        if (include_table_rows) {
+            nlohmann::json pmap = nlohmann::json::object();
+            nlohmann::json plist = nlohmann::json::array();
+            for (const auto& p : node->params) {
+                pmap[p.name] = p.type;
+                plist.push_back({
+                    {"name", p.name},
+                    {"type", p.type},
+                    {"default", p.default_value},
+                    {"description", p.description}
+                });
+            }
+            j["params"] = std::move(pmap);
+            j["paramDefs"] = std::move(plist);
+            j["description"] = node->description;
+            j["lockPrefixes"] = node->lock_prefixes;
+            j["timeout_ms"] = node->timeout_ms > 0 ? node->timeout_ms : 30000;
+        } else {
+            j["summaryOnly"] = true;
+        }
     }
     return j;
 }
 
-nlohmann::json ResourceTree::toFrontendJson(const std::string& subtree_path) const {
+nlohmann::json ResourceTree::toFrontendJson(const std::string& subtree_path, bool include_table_rows) const {
     std::string norm = normalizePath(subtree_path);
     auto rlock = lock_mgr_.acquireRead(norm);
     std::shared_lock<std::shared_mutex> lk(mtx_);
     auto it = index_.find(norm);
     if (it == index_.end()) return nlohmann::json::object();
-    return serializeNodeToFrontend(it->second, owner_node_);
+    return serializeNodeToFrontend(it->second, owner_node_, include_table_rows);
 }
 
 std::vector<std::string> ResourceTree::listAllPaths() const {

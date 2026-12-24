@@ -3,6 +3,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 #include <csignal>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <fstream>
@@ -23,6 +24,8 @@
 #include "node/local_step_executor.hpp"
 #include "node/node_tcp_client.hpp"
 #include "node/periodic_sampler.hpp"
+#include "node/scheduled_task_runner.hpp"
+#include "node/table_window_subscriber.hpp"
 #include "plugin/extension_plugin.hpp"
 #include "protocol/mgmt_protocol.hpp"
 
@@ -162,6 +165,14 @@ int main(int argc, char** argv) {
     thesis::LocalStepExecutor executor(node_name, tree, fault_timer);
     executor.setRefreshHook([&]() { refreshDriversFast(false); });
 
+    thesis::TableWindowSubscriber table_sub(node_name, tree, tcp_client);
+    table_sub.setPrePollRefresh([&]() { refreshDriversFast(false); });
+    table_sub.start();
+
+    thesis::ScheduledTaskRunner task_runner(node_name, cfg, tree, tcp_client, executor);
+    task_runner.setRefreshHook([&]() { refreshDriversFast(false); });
+    task_runner.start();
+
     tcp_client.setPreHeartbeatHook([&]() -> nlohmann::json {
         refreshDriversFast(false);
         return proc_driver.collectHostMetrics();
@@ -179,7 +190,7 @@ int main(int argc, char** argv) {
             nlohmann::json out = res.toJson();
             out["node_name"] = node_name;
             out["path"] = path;
-            out["updated_subtree"] = tree.toFrontendJson("/root");
+            out["updated_subtree"] = tree.toFrontendJson("/root", true);
             tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT, out, req_id);
             return;
         }
@@ -198,9 +209,50 @@ int main(int argc, char** argv) {
             if (!res.value("expired", false)) {
                 fault_driver.refreshFaultStatus();
                 tree.refreshDynamicAttributes();
-                res["updated_subtree"] = tree.toFrontendJson("/root");
+                const bool include_rows = (stg == "sync") || (tcp_client.heartbeatTreeMode() == "full");
+                res["updated_subtree"] = tree.toFrontendJson("/root", include_rows);
             }
             tcp_client.sendUplink(thesis::proto::MSG_STEP_RESULT, res, req_id);
+            return;
+        }
+        if (type == thesis::proto::MSG_LOAD_SHARD) {
+            auto ack = task_runner.handleLoadShard(payload);
+            tcp_client.sendUplink(thesis::proto::MSG_LOAD_SHARD_ACK, ack, req_id);
+            return;
+        }
+        if (type == thesis::proto::MSG_START_REF_TIME) {
+            task_runner.handleStartRefTime(payload);
+            if (!req_id.empty()) {
+                tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT, {{"ok", true}}, req_id);
+            }
+            return;
+        }
+        if (type == thesis::proto::MSG_CANCEL_SHARD) {
+            auto ack = task_runner.handleCancelShard(payload);
+            tcp_client.sendUplink(thesis::proto::MSG_CANCEL_SHARD_ACK, ack, req_id);
+            return;
+        }
+        if (type == thesis::proto::MSG_EVENT_READY_NOTIFY) {
+            task_runner.handleEventReadyNotify(payload);
+            return;
+        }
+        if (type == thesis::proto::MSG_TABLE_WINDOW_CTRL) {
+            if (payload.value("enable", true)) {
+                refreshDriversFast(false);
+            }
+            auto ack = table_sub.handleControl(payload);
+            tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT, ack, req_id);
+            return;
+        }
+        if (type == thesis::proto::MSG_QUERY_TABLE_ROWS) {
+            refreshDriversFast(true);
+            const std::string tpath = payload.value("table_path", "");
+            const std::size_t lim = static_cast<std::size_t>(std::max(1, payload.value("limit", 100)));
+            const uint64_t after_c = static_cast<uint64_t>(
+                std::max<int64_t>(0, payload.value("after_cursor", int64_t{0})));
+            auto out = tree.querySingleTableJson(tpath, lim, after_c);
+            out["node_name"] = node_name;
+            tcp_client.sendUplink(thesis::proto::MSG_QUERY_TABLE_ROWS_ACK, out, req_id);
             return;
         }
         if (type == thesis::proto::MSG_CONFIG_SAMPLING) {
@@ -217,6 +269,8 @@ int main(int argc, char** argv) {
                 rev = r > 0 ? static_cast<uint64_t>(r) : 0;
             }
             executor.cancelActiveExecution(recover, rev);
+            task_runner.cancelAllForRun(rev);
+            table_sub.stopAllForRun();
             sampler.stopSampling();
             fault_driver.refreshFaultStatus();
             tcp_client.sendUplink(thesis::proto::MSG_CMD_RESULT,
@@ -238,6 +292,8 @@ int main(int argc, char** argv) {
     }
 
     LOG_INFO("test_node:" + node_name, "正在停止服务并自动恢复全部未到期故障...");
+    task_runner.stop();
+    table_sub.stop();
     sampler.stop();
     tcp_client.stop();
     fault_timer.stop();

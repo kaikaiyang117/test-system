@@ -29,6 +29,9 @@ export interface TreeNode {
   readOnly?: boolean
   columns?: Record<string, string>
   rowCount?: number
+  lastUpdatedMs?: number
+  latestCursor?: number
+  summaryOnly?: boolean
   rows?: Record<string, VariantValue>[]
   params?: Record<string, string>
   paramDefs?: CommandParamSpec[]

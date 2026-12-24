@@ -4,6 +4,7 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include "common/logger.hpp"
@@ -12,8 +13,19 @@
 
 namespace thesis {
 
+namespace {
+
+uint64_t measureFrameWireBytes(const nlohmann::json& env) {
+    return static_cast<uint64_t>(
+        env.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).size() + 4U);
+}
+
+}  // namespace
+
 CenterTcpServer::CenterTcpServer(GlobalResourceTree& global_tree, WsPushServer& ws_server)
-    : global_tree_(global_tree), ws_server_(ws_server) {}
+    : global_tree_(global_tree),
+      ws_server_(ws_server),
+      jitter_rng_(std::random_device{}()) {}
 
 CenterTcpServer::~CenterTcpServer() {
     stop();
@@ -90,6 +102,116 @@ void CenterTcpServer::stop() {
     client_threads_.clear();
 }
 
+void CenterTcpServer::setHeartbeatTreeMode(const std::string& mode) {
+    const std::string norm = (mode == "full") ? "full" : "summary_only";
+    {
+        std::lock_guard<std::mutex> lk(mode_mtx_);
+        heartbeat_tree_mode_ = norm;
+    }
+    if (!running_.load()) return;
+
+    std::vector<std::shared_ptr<Session>> active_sessions;
+    {
+        std::lock_guard<std::mutex> lk(sess_mtx_);
+        active_sessions.reserve(sessions_by_node_.size());
+        for (const auto& [_, sess] : sessions_by_node_) {
+            if (sess && sess->fd >= 0 && !sess->node_name.empty()) {
+                active_sessions.push_back(sess);
+            }
+        }
+    }
+    for (const auto& sess : active_sessions) {
+        nlohmann::json ack_payload = {
+            {"clock_offset_ms", global_tree_.getNodeClockOffsetMs(sess->node_name)},
+            {"heartbeat_tree_mode", norm}
+        };
+        nlohmann::json env = proto::makeEnvelope(proto::MSG_HEARTBEAT_ACK, "center", ack_payload);
+        sendEnvelopeToSession(sess, env);
+    }
+}
+
+std::string CenterTcpServer::heartbeatTreeMode() const {
+    std::lock_guard<std::mutex> lk(mode_mtx_);
+    return heartbeat_tree_mode_;
+}
+
+nlohmann::json CenterTcpServer::getTrafficStatsJson() const {
+    return {
+        {"heartbeat_tree_mode", heartbeatTreeMode()},
+        {"heartbeat_frames", heartbeat_frames_.load(std::memory_order_relaxed)},
+        {"heartbeat_bytes", heartbeat_bytes_.load(std::memory_order_relaxed)},
+        {"table_delta_frames", table_delta_frames_.load(std::memory_order_relaxed)},
+        {"table_delta_bytes", table_delta_bytes_.load(std::memory_order_relaxed)},
+        {"sample_batch_frames", sample_batch_frames_.load(std::memory_order_relaxed)},
+        {"sample_batch_bytes", sample_batch_bytes_.load(std::memory_order_relaxed)},
+        {"step_result_frames", step_result_frames_.load(std::memory_order_relaxed)},
+        {"step_result_bytes", step_result_bytes_.load(std::memory_order_relaxed)},
+        {"total_uplink_frames", total_uplink_frames_.load(std::memory_order_relaxed)},
+        {"total_uplink_bytes", total_uplink_bytes_.load(std::memory_order_relaxed)},
+        {"total_downlink_frames", total_downlink_frames_.load(std::memory_order_relaxed)},
+        {"total_downlink_bytes", total_downlink_bytes_.load(std::memory_order_relaxed)},
+        {"simulated_jitter_min_ms", jitter_min_ms_.load(std::memory_order_acquire)},
+        {"simulated_jitter_max_ms", jitter_max_ms_.load(std::memory_order_acquire)}
+    };
+}
+
+void CenterTcpServer::resetTrafficStats() {
+    heartbeat_frames_.store(0, std::memory_order_relaxed);
+    heartbeat_bytes_.store(0, std::memory_order_relaxed);
+    table_delta_frames_.store(0, std::memory_order_relaxed);
+    table_delta_bytes_.store(0, std::memory_order_relaxed);
+    sample_batch_frames_.store(0, std::memory_order_relaxed);
+    sample_batch_bytes_.store(0, std::memory_order_relaxed);
+    step_result_frames_.store(0, std::memory_order_relaxed);
+    step_result_bytes_.store(0, std::memory_order_relaxed);
+    total_uplink_frames_.store(0, std::memory_order_relaxed);
+    total_uplink_bytes_.store(0, std::memory_order_relaxed);
+    total_downlink_frames_.store(0, std::memory_order_relaxed);
+    total_downlink_bytes_.store(0, std::memory_order_relaxed);
+}
+
+void CenterTcpServer::setSimulatedDownlinkJitterMs(int min_ms, int max_ms) {
+    int lo = std::max(0, min_ms);
+    int hi = std::max(0, max_ms);
+    if (hi > 0 && lo > hi) {
+        std::swap(lo, hi);
+    }
+    jitter_min_ms_.store(lo, std::memory_order_release);
+    jitter_max_ms_.store(hi, std::memory_order_release);
+}
+
+bool CenterTcpServer::sendEnvelopeToSession(const std::shared_ptr<Session>& sess, const nlohmann::json& env) {
+    if (!sess || sess->fd < 0) return false;
+    const uint64_t wire_bytes = measureFrameWireBytes(env);
+    if (!proto::sendFrame(sess->fd, env, sess->write_mtx)) {
+        return false;
+    }
+    total_downlink_frames_.fetch_add(1, std::memory_order_relaxed);
+    total_downlink_bytes_.fetch_add(wire_bytes, std::memory_order_relaxed);
+    return true;
+}
+
+void CenterTcpServer::maybeInjectDownlinkJitter(const std::string& msg_type, const nlohmann::json& payload) {
+    const int max_j = jitter_max_ms_.load(std::memory_order_acquire);
+    if (max_j <= 0) return;
+    const bool is_sched_frame =
+        (msg_type == proto::MSG_EXEC_STEPS && payload.value("stage", "") != "sync") ||
+        msg_type == proto::MSG_START_REF_TIME ||
+        msg_type == proto::MSG_LOAD_SHARD;
+    if (!is_sched_frame) return;
+
+    const int min_j = std::min(max_j, std::max(0, jitter_min_ms_.load(std::memory_order_acquire)));
+    int sleep_ms = min_j;
+    if (max_j > min_j) {
+        std::lock_guard<std::mutex> lk(jitter_rng_mtx_);
+        std::uniform_int_distribution<int> dist(min_j, max_j);
+        sleep_ms = dist(jitter_rng_);
+    }
+    if (sleep_ms > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
+    }
+}
+
 void CenterTcpServer::acceptLoop() {
     while (running_.load()) {
         sockaddr_in cli_addr{};
@@ -122,6 +244,23 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
         const std::string req_id = msg.value("req_id", "");
         const nlohmann::json payload = msg.value("payload", nlohmann::json::object());
 
+        const uint64_t wire_bytes = measureFrameWireBytes(msg);
+        total_uplink_frames_.fetch_add(1, std::memory_order_relaxed);
+        total_uplink_bytes_.fetch_add(wire_bytes, std::memory_order_relaxed);
+        if (type == proto::MSG_HEARTBEAT) {
+            heartbeat_frames_.fetch_add(1, std::memory_order_relaxed);
+            heartbeat_bytes_.fetch_add(wire_bytes, std::memory_order_relaxed);
+        } else if (type == proto::MSG_TABLE_DELTA_BATCH) {
+            table_delta_frames_.fetch_add(1, std::memory_order_relaxed);
+            table_delta_bytes_.fetch_add(wire_bytes, std::memory_order_relaxed);
+        } else if (type == proto::MSG_SAMPLE_BATCH) {
+            sample_batch_frames_.fetch_add(1, std::memory_order_relaxed);
+            sample_batch_bytes_.fetch_add(wire_bytes, std::memory_order_relaxed);
+        } else if (type == proto::MSG_STEP_RESULT) {
+            step_result_frames_.fetch_add(1, std::memory_order_relaxed);
+            step_result_bytes_.fetch_add(wire_bytes, std::memory_order_relaxed);
+        }
+
         if (type == proto::MSG_REGISTER_NODE && !node_name.empty()) {
             sess->node_name = node_name;
             {
@@ -135,14 +274,18 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
             global_tree_.onNodeRegistered(node_name, sess->remote_addr, payload);
             LOG_INFO("CenterTcpServer", "受控节点已上线注册: " + node_name + " (" + sess->remote_addr + ")");
 
-            nlohmann::json ack_payload = {{"ok", true}};
+            nlohmann::json ack_payload = {
+                {"ok", true},
+                {"clock_offset_ms", global_tree_.getNodeClockOffsetMs(node_name)},
+                {"heartbeat_tree_mode", heartbeatTreeMode()}
+            };
             if (payload.contains("t1_ms") && payload["t1_ms"].is_number_integer()) {
                 ack_payload["t1_ms"] = payload["t1_ms"].get<int64_t>();
                 ack_payload["t2_ms"] = t2_ms;
                 ack_payload["t3_ms"] = nowEpochMs();
             }
             nlohmann::json ack = proto::makeEnvelope(proto::MSG_REGISTER_ACK, "center", ack_payload, req_id);
-            proto::sendFrame(sess->fd, ack, sess->write_mtx);
+            sendEnvelopeToSession(sess, ack);
 
             ws_server_.broadcastEvent("node_status", global_tree_.getNodesStatusJson());
             continue;
@@ -160,16 +303,18 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
             }
             global_tree_.onNodeHeartbeat(node_name, payload);
 
+            nlohmann::json hb_ack_payload = {
+                {"clock_offset_ms", global_tree_.getNodeClockOffsetMs(node_name)},
+                {"heartbeat_tree_mode", heartbeatTreeMode()}
+            };
             if (payload.contains("t1_ms") && payload["t1_ms"].is_number_integer()) {
-                nlohmann::json hb_ack_payload = {
-                    {"t1_ms", payload["t1_ms"].get<int64_t>()},
-                    {"t2_ms", t2_ms},
-                    {"t3_ms", nowEpochMs()}
-                };
-                nlohmann::json hb_ack = proto::makeEnvelope(
-                    proto::MSG_HEARTBEAT_ACK, "center", hb_ack_payload, req_id);
-                proto::sendFrame(sess->fd, hb_ack, sess->write_mtx);
+                hb_ack_payload["t1_ms"] = payload["t1_ms"].get<int64_t>();
+                hb_ack_payload["t2_ms"] = t2_ms;
+                hb_ack_payload["t3_ms"] = nowEpochMs();
             }
+            nlohmann::json hb_ack = proto::makeEnvelope(
+                proto::MSG_HEARTBEAT_ACK, "center", hb_ack_payload, req_id);
+            sendEnvelopeToSession(sess, hb_ack);
 
             ws_server_.broadcastEvent("node_heartbeat", {
                 {"node_name", node_name},
@@ -188,22 +333,46 @@ void CenterTcpServer::clientLoop(std::shared_ptr<Session> sess) {
             continue;
         }
 
-        // Check if this message resolves a synchronous request (CMD_RESULT or STEP_RESULT)
+        if (type == proto::MSG_EVENT_READY_NOTIFY) {
+            if (on_event_ready_) {
+                on_event_ready_(node_name, payload);
+            }
+            continue;
+        }
+
+        if (type == proto::MSG_TABLE_DELTA_BATCH) {
+            if (on_table_delta_) {
+                on_table_delta_(node_name, payload);
+            }
+            continue;
+        }
+
+        // Check if this message resolves a synchronous RPC request
         if (!req_id.empty()) {
-            std::lock_guard<std::mutex> lk(pending_mtx_);
-            auto pit = pending_requests_.find(req_id);
-            if (pit != pending_requests_.end()) {
-                pit->second.promise.set_value(payload);
-                pending_requests_.erase(pit);
-                if (type == proto::MSG_STEP_RESULT && on_step_result_) {
-                    on_step_result_(node_name, payload);
+            std::optional<std::promise<std::optional<nlohmann::json>>> matched_promise;
+            {
+                std::lock_guard<std::mutex> lk(pending_mtx_);
+                auto pit = pending_requests_.find(req_id);
+                if (pit != pending_requests_.end()) {
+                    matched_promise.emplace(std::move(pit->second.promise));
+                    pending_requests_.erase(pit);
                 }
+            }
+            if (matched_promise.has_value()) {
+                matched_promise->set_value(payload);
                 continue;
             }
         }
 
-        if (type == proto::MSG_STEP_RESULT && on_step_result_) {
-            on_step_result_(node_name, payload);
+        if (type == proto::MSG_STEP_RESULT) {
+            nlohmann::json clean_payload = payload;
+            if (clean_payload.contains("updated_subtree") && clean_payload["updated_subtree"].is_object()) {
+                global_tree_.onNodeHeartbeat(node_name, {{"tree", clean_payload["updated_subtree"]}});
+                clean_payload.erase("updated_subtree");
+            }
+            if (on_step_result_) {
+                on_step_result_(node_name, clean_payload);
+            }
         }
     }
 
@@ -260,8 +429,10 @@ bool CenterTcpServer::sendAsync(const std::string& node_name,
         sess = it->second;
     }
     if (!sess || sess->fd < 0) return false;
+    maybeInjectDownlinkJitter(msg_type, payload);
+    if (!running_.load()) return false;
     nlohmann::json env = proto::makeEnvelope(msg_type, "center", payload, req_id);
-    return proto::sendFrame(sess->fd, env, sess->write_mtx);
+    return sendEnvelopeToSession(sess, env);
 }
 
 std::optional<nlohmann::json> CenterTcpServer::sendRequestAndWait(const std::string& node_name,
@@ -283,7 +454,8 @@ std::optional<nlohmann::json> CenterTcpServer::sendRequestAndWait(const std::str
         return std::nullopt;
     }
 
-    if (fut.wait_for(std::chrono::milliseconds(timeout_ms)) == std::future_status::ready) {
+    const int eff_timeout_ms = std::max(1, timeout_ms) + std::max(0, jitter_max_ms_.load(std::memory_order_acquire));
+    if (fut.wait_for(std::chrono::milliseconds(eff_timeout_ms)) == std::future_status::ready) {
         return fut.get();
     }
 

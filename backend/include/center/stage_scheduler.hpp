@@ -1,10 +1,15 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
+#include <cstdint>
 #include <mutex>
 #include <set>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 #include <nlohmann/json.hpp>
 #include "center/assertion_evaluator.hpp"
 #include "center/event_watcher.hpp"
@@ -37,6 +42,11 @@ public:
     bool isRunning() const { return running_.load(); }
     nlohmann::json activeRunSnapshot() const;
 
+    // Uplink async callbacks wired from CenterTcpServer
+    void onTableDeltaBatch(const std::string& node_name, const nlohmann::json& payload);
+    void onEventReadyNotify(const std::string& node_name, const nlohmann::json& payload);
+    void onPredispatchStepResult(const std::string& node_name, const nlohmann::json& payload);
+
 private:
     struct RunExecutionContext {
         int total_steps = 0;
@@ -54,17 +64,84 @@ private:
         std::string failure_msg;
     };
 
+    struct ExpectedShardInfo {
+        std::string run_id;
+        std::string stage;
+        std::string shard_id;
+        std::string node_name;
+        nlohmann::json step_spec = nlohmann::json::object();
+        bool logged = false;
+    };
+
+    struct EventReadyRecord {
+        bool ok = true;
+        int64_t source_epoch_ms = 0;
+        std::string detail;
+        nlohmann::json payload = nlohmann::json::object();
+    };
+
+    struct ActiveTableSubState {
+        std::string run_id;
+        std::string stage;
+        std::string sub_id;
+        int snapshot_seq = 1;
+        std::vector<std::pair<std::string, std::string>> targets;
+        std::string anchor_step_id;
+        int64_t lead_ms = 0;
+        int64_t cover_ms = 0;
+        int poll_interval_ms = 100;
+        nlohmann::json stop_condition_tree = nlohmann::json::object();
+        int64_t ready_steady_ms = 0;
+        int64_t anchor_steady_ms = 0;
+        bool anchor_started = false;
+        bool stopped = false;
+    };
+
     void executeRunThread(std::string run_id, nlohmann::json spec, std::string dsl_source);
     bool runStageItems(const std::string& run_id,
                        const std::string& stage_name,
                        const nlohmann::json& items,
                        const nlohmann::json& sampling_rules,
-                       const nlohmann::json& event_watchers);
+                       const nlohmann::json& event_watchers,
+                       const nlohmann::json& stage_table_subs);
 
     bool executeItemsRecursive(const std::string& run_id,
                                const std::string& stage_name,
                                const nlohmann::json& items,
                                bool is_teardown);
+
+    bool canUsePredispatchNow(bool is_teardown) const;
+    bool canPredispatchEntireStage(const std::string& stage_name,
+                                   const nlohmann::json& items,
+                                   const nlohmann::json& stage_table_subs,
+                                   const nlohmann::json& event_watchers,
+                                   bool is_teardown) const;
+
+    bool executeParallelBlockPredispatch(const std::string& run_id,
+                                         const std::string& stage_name,
+                                         const nlohmann::json& parallel_item);
+
+    bool executeFullStagePredispatch(const std::string& run_id,
+                                     const std::string& stage_name,
+                                     const nlohmann::json& items,
+                                     const nlohmann::json& stage_table_subs);
+
+    bool dispatchAndAwaitShardBatch(const std::string& run_id,
+                                    const std::string& stage_name,
+                                    uint64_t plan_rev,
+                                    const std::vector<nlohmann::json>& shard_descriptors,
+                                    int64_t* out_lead_ms = nullptr);
+
+    bool startStageTableSubscriptions(const std::string& run_id,
+                                      const std::string& stage_name,
+                                      const nlohmann::json& stage_table_subs,
+                                      bool defer_unanchored_lead);
+    void beforeAnchorStepInWalker(const std::string& step_id,
+                                  const std::vector<std::string>& branch_ids = {});
+    void bindPredispatchSubscriptionAnchors(
+        int64_t ref_steady_ms,
+        const std::unordered_map<std::string, int64_t>& planned_start_ms);
+    void awaitAndStopStageTableSubscriptions(bool wait_for_coverage);
 
     bool checkAndRecordTimelineWindow(const std::string& run_id,
                                       const std::string& stage_name,
@@ -98,14 +175,35 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> cancel_flag_{false};
     std::atomic<bool> timeline_conflict_{false};
+    std::atomic<int> current_snapshot_seq_{1};
     std::thread worker_;
 
     mutable std::mutex run_ctx_mtx_;
     RunExecutionContext run_ctx_;
+    std::string active_run_id_;
+    std::string run_dispatch_mode_ = "predispatch";
+    nlohmann::json active_spec_ = nlohmann::json::object();
     std::string active_stage_for_watcher_;
 
     mutable std::mutex state_mtx_;
     nlohmann::json active_state_ = nlohmann::json::object();
+
+    mutable std::mutex predispatch_mtx_;
+    std::condition_variable predispatch_cv_;
+    std::unordered_map<std::string, ExpectedShardInfo> expected_shards_;
+    std::unordered_map<std::string, nlohmann::json> predispatch_results_;
+
+    mutable std::mutex event_mtx_;
+    std::condition_variable event_cv_;
+    std::unordered_map<std::string, EventReadyRecord> ready_events_;
+    std::unordered_map<std::string, std::unordered_map<std::string, EventReadyRecord>> ready_events_by_node_;
+    std::unordered_map<std::string, std::set<std::string>> expected_event_nodes_;
+    std::unordered_map<std::string, std::set<std::string>> event_subscribers_;
+
+    mutable std::mutex table_sub_mtx_;
+    std::vector<ActiveTableSubState> active_table_subs_;
+    std::atomic<bool> table_sub_monitor_stop_{false};
+    std::thread table_sub_monitor_thread_;
 };
 
 }  // namespace thesis

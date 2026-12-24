@@ -68,6 +68,41 @@ void PathLockManager::WriteLockGuard::release() noexcept {
     }
 }
 
+// ---- ControlledReadLockGuard ----
+
+PathLockManager::ControlledReadLockGuard::ControlledReadLockGuard(PathLockManager* mgr, uint64_t token) noexcept
+    : mgr_(mgr), token_(token) {}
+
+PathLockManager::ControlledReadLockGuard::~ControlledReadLockGuard() noexcept {
+    release();
+}
+
+PathLockManager::ControlledReadLockGuard::ControlledReadLockGuard(ControlledReadLockGuard&& other) noexcept
+    : mgr_(other.mgr_), token_(other.token_) {
+    other.mgr_ = nullptr;
+    other.token_ = 0;
+}
+
+PathLockManager::ControlledReadLockGuard& PathLockManager::ControlledReadLockGuard::operator=(
+    ControlledReadLockGuard&& other) noexcept {
+    if (this != &other) {
+        release();
+        mgr_ = other.mgr_;
+        token_ = other.token_;
+        other.mgr_ = nullptr;
+        other.token_ = 0;
+    }
+    return *this;
+}
+
+void PathLockManager::ControlledReadLockGuard::release() noexcept {
+    if (mgr_ && token_ != 0) {
+        mgr_->releaseControlledRead(token_);
+        mgr_ = nullptr;
+        token_ = 0;
+    }
+}
+
 // ---- PathLockManager ----
 
 std::string PathLockManager::normalizePath(const std::string& raw) {
@@ -135,6 +170,20 @@ PathLockManager::WriteLockAttempt PathLockManager::tryAcquireWrite(
             }
         }
     }
+    for (const auto& active_read : active_controlled_read_locks_) {
+        for (const auto& act_p : active_read.prefixes) {
+            for (const auto& req_p : norm_prefixes) {
+                if (pathsOverlap(req_p, act_p)) {
+                    write_conflicts_.fetch_add(1, std::memory_order_relaxed);
+                    WriteLockAttempt fail;
+                    fail.acquired = false;
+                    fail.conflict_path = act_p;
+                    fail.active_holder = active_read.holder;
+                    return fail;
+                }
+            }
+        }
+    }
 
     const uint64_t token = ++next_token_;
     ActiveWriteLock entry;
@@ -152,12 +201,69 @@ PathLockManager::WriteLockAttempt PathLockManager::tryAcquireWrite(
     return ok;
 }
 
+PathLockManager::ControlledReadLockAttempt PathLockManager::tryAcquireControlledRead(
+    const std::vector<std::string>& prefixes,
+    const std::string& holder_desc) {
+    std::vector<std::string> norm_prefixes;
+    norm_prefixes.reserve(prefixes.empty() ? 1 : prefixes.size());
+    for (const auto& p : prefixes) {
+        if (!p.empty()) {
+            std::string np = normalizePath(p);
+            if (std::find(norm_prefixes.begin(), norm_prefixes.end(), np) == norm_prefixes.end()) {
+                norm_prefixes.push_back(std::move(np));
+            }
+        }
+    }
+    if (norm_prefixes.empty()) {
+        norm_prefixes.push_back("/root");
+    }
+
+    std::lock_guard<std::mutex> lk(write_mtx_);
+    for (const auto& active : active_write_locks_) {
+        for (const auto& act_p : active.prefixes) {
+            for (const auto& req_p : norm_prefixes) {
+                if (pathsOverlap(req_p, act_p)) {
+                    controlled_read_conflicts_.fetch_add(1, std::memory_order_relaxed);
+                    ControlledReadLockAttempt fail;
+                    fail.acquired = false;
+                    fail.conflict_path = act_p;
+                    fail.active_holder = active.holder;
+                    return fail;
+                }
+            }
+        }
+    }
+
+    const uint64_t token = ++next_token_;
+    ActiveControlledReadLock entry;
+    entry.token = token;
+    entry.prefixes = std::move(norm_prefixes);
+    entry.holder = holder_desc;
+    entry.acquired_epoch_ms = nowEpochMs();
+    entry.acquired_steady_ms = nowSteadyMs();
+    active_controlled_read_locks_.push_back(std::move(entry));
+    total_controlled_reads_.fetch_add(1, std::memory_order_relaxed);
+
+    ControlledReadLockAttempt ok;
+    ok.acquired = true;
+    ok.guard = ControlledReadLockGuard(this, token);
+    return ok;
+}
+
 void PathLockManager::releaseWrite(uint64_t token) noexcept {
     if (token == 0) return;
     std::lock_guard<std::mutex> lk(write_mtx_);
     auto it = std::remove_if(active_write_locks_.begin(), active_write_locks_.end(),
                              [token](const ActiveWriteLock& e) { return e.token == token; });
     active_write_locks_.erase(it, active_write_locks_.end());
+}
+
+void PathLockManager::releaseControlledRead(uint64_t token) noexcept {
+    if (token == 0) return;
+    std::lock_guard<std::mutex> lk(write_mtx_);
+    auto it = std::remove_if(active_controlled_read_locks_.begin(), active_controlled_read_locks_.end(),
+                             [token](const ActiveControlledReadLock& e) { return e.token == token; });
+    active_controlled_read_locks_.erase(it, active_controlled_read_locks_.end());
 }
 
 PathLockManager::ReadLockGuard PathLockManager::acquireRead(const std::string& /*path*/) const noexcept {
@@ -190,13 +296,36 @@ bool PathLockManager::isPathWriteLocked(const std::string& path,
     return false;
 }
 
+bool PathLockManager::isPathControlledReadLocked(const std::string& path,
+                                                 std::string* out_conflict_path,
+                                                 std::string* out_holder) const {
+    const std::string norm = normalizePath(path);
+    std::lock_guard<std::mutex> lk(write_mtx_);
+    for (const auto& active : active_controlled_read_locks_) {
+        for (const auto& act_p : active.prefixes) {
+            if (pathsOverlap(norm, act_p)) {
+                if (out_conflict_path) *out_conflict_path = act_p;
+                if (out_holder) *out_holder = active.holder;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 std::size_t PathLockManager::activeWriteCount() const {
     std::lock_guard<std::mutex> lk(write_mtx_);
     return active_write_locks_.size();
 }
 
+std::size_t PathLockManager::activeControlledReadCount() const {
+    std::lock_guard<std::mutex> lk(write_mtx_);
+    return active_controlled_read_locks_.size();
+}
+
 nlohmann::json PathLockManager::getLockStatusJson() const {
     nlohmann::json active_arr = nlohmann::json::array();
+    nlohmann::json active_ctrl_reads_arr = nlohmann::json::array();
     const int64_t now_st = nowSteadyMs();
     {
         std::lock_guard<std::mutex> lk(write_mtx_);
@@ -209,6 +338,15 @@ nlohmann::json PathLockManager::getLockStatusJson() const {
                 {"held_ms", std::max<int64_t>(0, now_st - e.acquired_steady_ms)}
             });
         }
+        for (const auto& r : active_controlled_read_locks_) {
+            active_ctrl_reads_arr.push_back({
+                {"token", r.token},
+                {"prefixes", r.prefixes},
+                {"holder", r.holder},
+                {"acquired_epoch_ms", r.acquired_epoch_ms},
+                {"held_ms", std::max<int64_t>(0, now_st - r.acquired_steady_ms)}
+            });
+        }
     }
     return {
         {"active_reads", activeReadCount()},
@@ -216,7 +354,11 @@ nlohmann::json PathLockManager::getLockStatusJson() const {
         {"active_writes", active_arr.size()},
         {"total_writes", totalWriteCount()},
         {"write_conflicts", writeConflictCount()},
-        {"active_write_locks", std::move(active_arr)}
+        {"active_write_locks", std::move(active_arr)},
+        {"active_controlled_reads", active_ctrl_reads_arr.size()},
+        {"total_controlled_reads", totalControlledReadCount()},
+        {"controlled_read_conflicts", controlledReadConflictCount()},
+        {"active_controlled_read_locks", std::move(active_ctrl_reads_arr)}
     };
 }
 

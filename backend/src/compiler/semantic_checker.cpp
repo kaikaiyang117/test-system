@@ -163,12 +163,20 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         return tree;
     };
 
-    auto checkObservablePath = [&](int line, int col, const std::string& raw_path, const std::string& ctx_label) {
+    auto checkObservablePathExt = [&](int line,
+                                      int col,
+                                      const std::string& raw_path,
+                                      const std::string& ctx_label,
+                                      bool allow_dynamic_owner,
+                                      bool allow_bare_datatable) {
         if (raw_path.empty() || raw_path.rfind("/root/", 0) != 0) {
             addDiag(line, col, "error", ctx_label + " 引用了非法观测路径 [" + raw_path + "]（须以 /root/<节点>/ 开头）");
             return;
         }
         std::string owner = AssertionEvaluator::extractOwnerNodeFromPath(raw_path);
+        if (allow_dynamic_owner && owner.find("${") != std::string::npos) {
+            return;
+        }
         if (!checkNodeRef(line, col, owner, ctx_label + "路径")) {
             return;
         }
@@ -192,6 +200,9 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         }
         if (rtype == "DataTable") {
             if (!qp.want_row_count && !qp.has_bracket) {
+                if (allow_bare_datatable) {
+                    return;
+                }
                 addDiag(line, col, "error",
                         "数据表路径 [" + raw_path + "] 须指定 .#rowCount 或 [行条件].列名 查询表达式");
                 return;
@@ -212,6 +223,10 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         }
         addDiag(line, col, "error",
                 "路径 [" + qp.base_path + "] 类型为 " + rtype + "，不可作为观测属性或数据表读取");
+    };
+
+    auto checkObservablePath = [&](int line, int col, const std::string& raw_path, const std::string& ctx_label) {
+        checkObservablePathExt(line, col, raw_path, ctx_label, false, false);
     };
 
     auto checkCallablePath = [&](int line,
@@ -267,20 +282,47 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                 "路径 [" + norm + "] 类型为 " + rtype + "，不是可执行命令(Command)");
     };
 
-    std::function<void(const nlohmann::json&, int, int, const std::string&)> checkConditionTree;
-    checkConditionTree = [&](const nlohmann::json& ctree, int line, int col, const std::string& ctx_label) {
+    std::function<void(const nlohmann::json&, int, int, const std::string&, bool)> checkConditionTreeExt;
+    checkConditionTreeExt = [&](const nlohmann::json& ctree,
+                                int line,
+                                int col,
+                                const std::string& ctx_label,
+                                bool allow_dynamic_owner) {
         if (!ctree.is_object() || ctree.empty()) return;
         std::string kind = ctree.value("kind", "compare");
         if (kind == "logic") {
-            if (ctree.contains("left")) checkConditionTree(ctree["left"], line, col, ctx_label);
-            if (ctree.contains("right")) checkConditionTree(ctree["right"], line, col, ctx_label);
+            if (ctree.contains("left")) checkConditionTreeExt(ctree["left"], line, col, ctx_label, allow_dynamic_owner);
+            if (ctree.contains("right")) checkConditionTreeExt(ctree["right"], line, col, ctx_label, allow_dynamic_owner);
             return;
         }
         std::string p = ctree.value("path", "");
-        checkObservablePath(line, col, p, ctx_label);
+        checkObservablePathExt(line, col, p, ctx_label, allow_dynamic_owner, false);
         if (ctree.value("op", "") == "abs_diff_le" && ctree.contains("expected") && ctree["expected"].is_object()) {
             std::string ref_p = ctree["expected"].value("ref_path", "");
-            checkObservablePath(line, col, ref_p, ctx_label + "参考对比");
+            checkObservablePathExt(line, col, ref_p, ctx_label + "参考对比", allow_dynamic_owner, false);
+        }
+    };
+
+    auto checkConditionTree = [&](const nlohmann::json& ctree, int line, int col, const std::string& ctx_label) {
+        checkConditionTreeExt(ctree, line, col, ctx_label, false);
+    };
+
+    auto checkItemModifiers = [&](const nlohmann::json& item, int line, int col, const std::string& sid) {
+        if (item.contains("side_effect") && item["side_effect"].is_string()) {
+            const std::string se = item["side_effect"].get<std::string>();
+            if (!se.empty() &&
+                se != "readonly" &&
+                se != "idempotent" &&
+                se != "non_idempotent" &&
+                se != "reversible_pair") {
+                addDiag(line, col, "error",
+                        "步骤 [" + sid + "] 副作用类别 [" + se +
+                        "] 非法，仅支持 readonly / idempotent / non_idempotent / reversible_pair");
+            }
+        }
+        if (item.contains("gate_condition_tree") && item["gate_condition_tree"].is_object() &&
+            !item["gate_condition_tree"].empty()) {
+            checkConditionTree(item["gate_condition_tree"], line, col, "步骤门控条件 [" + sid + "] ");
         }
     };
 
@@ -295,6 +337,16 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                     "步骤 ID [" + sid + "] 重复定义（首次定义于第 " + std::to_string(it->second) + " 行）");
         }
     };
+
+    // 0. Validate optional stage duration budgets
+    if (spec.contains("stage_budgets") && spec["stage_budgets"].is_object()) {
+        for (auto it = spec["stage_budgets"].begin(); it != spec["stage_budgets"].end(); ++it) {
+            if (!it.value().is_number() || it.value().get<int64_t>() <= 0) {
+                addDiag(1, 1, "error",
+                        "阶段 [" + it.key() + "] 上限时长必须为大于 0 的整数毫秒");
+            }
+        }
+    }
 
     // 1. Validate periodic sampling declarations
     if (spec.contains("sampling_rules") && spec["sampling_rules"].is_array()) {
@@ -337,8 +389,14 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         const std::string itype = item.value("type", "step");
 
         registerStepId(sid, line, col);
+        checkItemModifiers(item, line, col, sid);
 
         if (itype == "parallel") {
+            if (item.contains("sync_tolerance_ms") && item["sync_tolerance_ms"].is_number() &&
+                item["sync_tolerance_ms"].get<int64_t>() < 0) {
+                addDiag(line, col, "error",
+                        "并发块 [" + sid + "] 同步偏差容忍度不能为负数");
+            }
             if (!item.contains("branches") || !item["branches"].is_array() || item["branches"].empty()) {
                 addDiag(line, col, "warning", "并发块 [" + sid + "] 内未包含任何分支步骤");
                 return;
@@ -445,10 +503,104 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
     };
 
     if (spec.contains("stages") && spec["stages"].is_object()) {
-        for (const std::string& stg : {"环境准备", "测试执行", "环境清理"}) {
+        for (const char* stg_c : {"环境准备", "测试执行", "环境清理"}) {
+            const std::string stg(stg_c);
             if (!spec["stages"].contains(stg) || !spec["stages"][stg].is_array()) continue;
             for (const auto& item : spec["stages"][stg]) {
                 checkItem(item);
+            }
+        }
+    }
+
+    if (spec.contains("table_subscriptions") && spec["table_subscriptions"].is_object()) {
+        for (const char* stg_c : {"环境准备", "测试执行", "环境清理"}) {
+            const std::string stg(stg_c);
+            if (!spec["table_subscriptions"].contains(stg) ||
+                !spec["table_subscriptions"][stg].is_array()) {
+                continue;
+            }
+            for (const auto& sub : spec["table_subscriptions"][stg]) {
+                if (!sub.is_object()) continue;
+                int line = sub.value("_line", sub.value("line", 1));
+                int col = sub.value("_col", sub.value("column", 1));
+                std::string sub_id = sub.value("sub_id", "");
+                registerStepId(sub_id, line, col);
+
+                int64_t poll_iv = sub.value("poll_interval_ms", int64_t{100});
+                if (poll_iv < 10 || poll_iv > 60000) {
+                    addDiag(line, col, "error",
+                            "数据表订阅 [" + sub_id + "] 轮询周期 " + std::to_string(poll_iv) +
+                            "ms 超出安全范围 [10, 60000]ms");
+                }
+                if (sub.value("lead_ms", int64_t{0}) < 0 ||
+                    sub.value("cover_ms", int64_t{0}) < 0 ||
+                    sub.value("setup_budget_ms", int64_t{200}) < 0) {
+                    addDiag(line, col, "error",
+                            "数据表订阅 [" + sub_id + "] 的提前量/覆盖时长/建链上限不可为负数");
+                }
+                if (sub.contains("time_window") && sub["time_window"].is_object()) {
+                    int64_t lo = sub["time_window"].value("at_least_ms", int64_t{0});
+                    int64_t hi = sub["time_window"].value("at_most_ms", int64_t{0});
+                    if (lo < 0 || hi < lo) {
+                        addDiag(line, col, "error",
+                                "数据表订阅 [" + sub_id + "] 时间窗口 [" + std::to_string(lo) + "ms, " +
+                                std::to_string(hi) + "ms] 上下界不合法");
+                    }
+                }
+
+                for (const auto& n : sub.value("nodes", nlohmann::json::array())) {
+                    if (n.is_string()) {
+                        checkNodeRef(line, col, n.get<std::string>(), "数据表订阅 [" + sub_id + "]");
+                    }
+                }
+
+                if (sub.contains("per_node_paths") && sub["per_node_paths"].is_object() &&
+                    !sub["per_node_paths"].empty()) {
+                    for (auto it = sub["per_node_paths"].begin(); it != sub["per_node_paths"].end(); ++it) {
+                        if (it.value().is_string()) {
+                            checkObservablePathExt(line, col, it.value().get<std::string>(),
+                                                   "数据表订阅 [" + sub_id + "] ", false, true);
+                        }
+                    }
+                } else {
+                    std::string tpath = sub.value("table_path", "");
+                    checkObservablePathExt(line, col, tpath, "数据表订阅 [" + sub_id + "] ", false, true);
+                }
+
+                if (sub.contains("stop_condition_tree") && sub["stop_condition_tree"].is_object() &&
+                    !sub["stop_condition_tree"].empty()) {
+                    checkConditionTree(sub["stop_condition_tree"], line, col,
+                                       "数据表订阅收束条件 [" + sub_id + "] ");
+                }
+            }
+        }
+    }
+
+    if (spec.contains("rebind_rules") && spec["rebind_rules"].is_array()) {
+        for (const auto& rb : spec["rebind_rules"]) {
+            if (!rb.is_object()) continue;
+            int line = rb.value("_line", rb.value("line", 1));
+            int col = rb.value("_col", rb.value("column", 1));
+            std::string rid = rb.value("rule_id", "");
+            registerStepId(rid, line, col);
+
+            std::string target_param = rb.value("target_param", "");
+            if (target_param.empty()) {
+                addDiag(line, col, "error", "重绑定规则 [" + rid + "] 缺少目标参数名");
+            }
+            if (rb.contains("trigger_condition_tree") && rb["trigger_condition_tree"].is_object()) {
+                checkConditionTree(rb["trigger_condition_tree"], line, col, "重绑定触发条件 [" + rid + "] ");
+            }
+            std::string sq = rb.value("source_query", "");
+            checkObservablePath(line, col, sq, "重绑定源路径 [" + rid + "] ");
+
+            if (rb.contains("readiness_checks") && rb["readiness_checks"].is_array()) {
+                for (const auto& rc : rb["readiness_checks"]) {
+                    if (rc.is_object() && rc.contains("condition_tree") && rc["condition_tree"].is_object()) {
+                        checkConditionTreeExt(rc["condition_tree"], line, col,
+                                              "重绑定就绪核验 [" + rid + "] ", true);
+                    }
+                }
             }
         }
     }

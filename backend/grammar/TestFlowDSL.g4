@@ -14,12 +14,12 @@ caseHeader
     ;
 
 paramDecl
-    : PARAM_KW IDENT EQ literalValue SEMI?
+    : PARAM_KW IDENT EQ (literalValue | jsonArray) SEMI?
     ;
 
 stageBlock
-    : STAGE_KW stageName LBRACE stageElement* RBRACE
-    | STAGE_KW stageName COLON? stageElement*
+    : STAGE_KW stageName (BUDGET_KW durationVal)? LBRACE stageElement* RBRACE
+    | STAGE_KW stageName (BUDGET_KW durationVal)? COLON? stageElement*
     ;
 
 stageName
@@ -30,6 +30,8 @@ stageName
 
 stageElement
     : sampleDecl
+    | tableSubscribeDecl
+    | rebindDecl
     | eventWatcherDecl
     | stageItem
     ;
@@ -37,6 +39,28 @@ stageElement
 sampleDecl
     : SAMPLE_KW nodeList PERIOD_KW durationVal LBRACE RESOURCE_PATH (COMMA? RESOURCE_PATH)* RBRACE
     | SAMPLE_KW nodeList PERIOD_KW durationVal COLON? RESOURCE_PATH+
+    ;
+
+// 连续数据表窗口订阅声明（起订、就绪、收束三控制点）
+tableSubscribeClause
+    : timeWindowClause
+    | LEAD_KW durationVal (AFTER_KW stepId)?
+    | COVER_KW durationVal
+    | PERIOD_KW durationVal
+    | BUDGET_KW durationVal
+    | UNTIL_COND_KW conditionExpr
+    ;
+
+tableSubscribeDecl
+    : SUBSCRIBE_KW stepId nodeList pathExpr tableSubscribeClause* SEMI?
+    ;
+
+// 运行期动态角色监听与参数重绑定规则
+rebindDecl
+    : REBIND_KW stepId WHEN_KW LPAREN conditionExpr RPAREN
+      PARAM_KW IDENT EQ pathExpr
+      (READINESS_KW LBRACE (conditionExpr (COMMA? conditionExpr)*)? RBRACE)?
+      SEMI?
     ;
 
 // 后台异步事件触发器语法（阶段三 EventWatcher 联动支持）
@@ -59,17 +83,25 @@ timeWindowClause
     : WINDOW_KW LBRACKET durationVal COMMA durationVal RBRACKET (AFTER_KW stepId)?
     ;
 
+stepModifier
+    : TEST_ITEM_KW textValue
+    | OPTIONAL_KW
+    | SIDE_EFFECT_KW textValue
+    | PAIR_KW textValue
+    | GATE_KW LPAREN conditionExpr RPAREN
+    ;
+
 stepStmt
-    : STEP_KW stepId bracketTarget timeWindowClause? actionBody SEMI?
+    : STEP_KW stepId bracketTarget (timeWindowClause | stepModifier)* actionBody stepModifier* SEMI?
     ;
 
 legacyBranchStmt
-    : bracketTarget timeWindowClause? actionBody SEMI?
+    : bracketTarget (timeWindowClause | stepModifier)* actionBody stepModifier* SEMI?
     ;
 
 parallelBlock
-    : PARALLEL_KW stepId STRING? LBRACE parallelItem* RBRACE
-    | PARALLEL_KW stepId STRING? COLON? legacyBranchStmt+
+    : PARALLEL_KW stepId STRING? (SYNC_TOL_KW durationVal | stepModifier)* LBRACE parallelItem* RBRACE
+    | PARALLEL_KW stepId STRING? (SYNC_TOL_KW durationVal | stepModifier)* COLON? legacyBranchStmt+
     ;
 
 parallelItem
@@ -158,7 +190,7 @@ nodeList
     ;
 
 bracketTarget
-    : LBRACKET nodeRef RBRACKET
+    : LBRACKET nodeRef (COMMA nodeRef)* RBRACKET
     ;
 
 nodeRef
@@ -220,6 +252,19 @@ jsonKey
     | OBSERVE_KW
     | WINDOW_KW
     | AFTER_KW
+    | BUDGET_KW
+    | SYNC_TOL_KW
+    | SUBSCRIBE_KW
+    | LEAD_KW
+    | COVER_KW
+    | UNTIL_COND_KW
+    | TEST_ITEM_KW
+    | OPTIONAL_KW
+    | SIDE_EFFECT_KW
+    | PAIR_KW
+    | GATE_KW
+    | REBIND_KW
+    | READINESS_KW
     ;
 
 jsonValue
@@ -288,9 +333,23 @@ AFTER_KW      : '相对' | '依赖' ;
 WHEN_KW       : '当' ;
 DELAY_KW      : '延迟' ;
 
-PARALLEL_KW   : '并发步骤' | '并发' ;
-IF_KW         : '如果' ;
-ELSE_KW       : '否则' ;
+PARALLEL_KW    : '并发步骤' | '并发' ;
+IF_KW          : '如果' ;
+ELSE_KW        : '否则' ;
+
+BUDGET_KW      : '上限' ;
+SYNC_TOL_KW    : '同步偏差' ;
+SUBSCRIBE_KW   : '订阅' ;
+LEAD_KW        : '提前量' ;
+COVER_KW       : '覆盖' ;
+UNTIL_COND_KW  : '收束直到' ;
+TEST_ITEM_KW   : '测试项' ;
+OPTIONAL_KW    : '可选' ;
+SIDE_EFFECT_KW : '副作用' ;
+PAIR_KW        : '配对' ;
+GATE_KW        : '门控' ;
+REBIND_KW      : '重绑定' ;
+READINESS_KW   : '就绪核验' ;
 
 CONTAINS_KW   : 'contains' | '包含' ;
 ERR_LE_KW     : '误差<=' ;

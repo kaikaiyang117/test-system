@@ -739,6 +739,14 @@ private:
                             cmd << " 2>&1";
                             LOG_INFO("SimReplayExtension", "开始重置实验环境 (variant=" + variant + ")...");
                             auto [rc, script_out] = runShellCapture(cmd.str());
+                            if (rc != 0 && script_out.find("address already in use") != std::string::npos) {
+                                LOG_WARN("SimReplayExtension",
+                                         "重置容器时遇到宿主机临时端口占用 (address already in use)，1.2s 后自动重试一次...");
+                                std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+                                auto retry_res = runShellCapture(cmd.str());
+                                rc = retry_res.first;
+                                script_out = retry_res.second;
+                            }
                             if (rc != 0) {
                                 return {
                                     false,

@@ -23,7 +23,15 @@ public:
     void createRun(const std::string& run_id,
                    const std::string& case_name,
                    const std::string& script_source,
-                   int64_t start_epoch_ms);
+                   int64_t start_epoch_ms,
+                   const std::string& dispatch_mode = "predispatch");
+
+    void updateRunTemporalMetadata(const std::string& run_id,
+                                   const std::string& dispatch_mode,
+                                   double max_clock_skew_ms,
+                                   bool clock_drift_exceeded,
+                                   bool sim_step_sync_ok,
+                                   int final_snapshot_seq);
 
     void finishRun(const std::string& run_id,
                    const std::string& verdict,
@@ -42,6 +50,18 @@ public:
     void insertSampleBatch(const std::vector<nlohmann::json>& samples);
     void replaceRunMetrics(const std::string& run_id, const std::vector<nlohmann::json>& metrics);
     nlohmann::json queryRunMetrics(const std::string& run_id);
+
+    void insertTableWindowRows(const std::vector<nlohmann::json>& rows);
+    nlohmann::json queryTableWindowRows(const std::string& run_id,
+                                        const std::string& sub_id = "",
+                                        int snapshot_seq = 0,
+                                        const std::string& node_name = "",
+                                        const std::string& table_path = "",
+                                        int limit = 5000);
+
+    void replaceTestItemOutcomes(const std::string& run_id, const std::vector<nlohmann::json>& outcomes);
+    void insertTestItemOutcome(const nlohmann::json& outcome);
+    nlohmann::json queryTestItemOutcomes(const std::string& run_id);
 
     nlohmann::json listRuns(int limit = 50);
     nlohmann::json getRunDetail(const std::string& run_id);

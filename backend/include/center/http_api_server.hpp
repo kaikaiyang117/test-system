@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 #include <httplib.h>
+#include "center/center_tcp_server.hpp"
 #include "center/global_resource_tree.hpp"
 #include "center/sqlite_store.hpp"
 #include "center/stage_scheduler.hpp"
@@ -17,6 +18,7 @@ namespace thesis {
 class HttpApiServer {
 public:
     HttpApiServer(const std::string& testcase_dir,
+                  CenterTcpServer& tcp_server,
                   GlobalResourceTree& global_tree,
                   TaskDispatcher& dispatcher,
                   StepController& step_ctrl,
@@ -31,6 +33,7 @@ private:
     void registerRoutes();
 
     std::string testcase_dir_;
+    CenterTcpServer& tcp_server_;
     GlobalResourceTree& global_tree_;
     TaskDispatcher& dispatcher_;
     StepController& step_ctrl_;

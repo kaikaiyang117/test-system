@@ -31,6 +31,11 @@ struct ManagedNodeEntry {
     int clock_sync_count = 0;
     std::deque<double> recent_offsets_ms;
     std::deque<double> recent_rtts_ms;
+
+    // Run-scoped clock skew upper-bound tracking
+    double max_abs_clock_offset_ms = 0.0;
+    double clock_skew_tolerance_ms = 50.0;
+    bool has_custom_skew_tolerance = false;
 };
 
 class GlobalResourceTree {
@@ -54,6 +59,11 @@ public:
 
     double getNodeClockOffsetMs(const std::string& node_name) const;
     double getNodeRttMs(const std::string& node_name) const;
+    double getNodeMaxAbsClockOffsetMs(const std::string& node_name) const;
+
+    void resetRunClockStats();
+    double getMaxAbsClockSkewMs() const;
+    bool isClockDriftExceeded(double default_tol_ms = 50.0) const;
 
     void onNodeDisconnected(const std::string& node_name);
 

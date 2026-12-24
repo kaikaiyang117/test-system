@@ -45,6 +45,18 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitTableSubscribeClause(TestFlowDSLParser::TableSubscribeClauseContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitTableSubscribeDecl(TestFlowDSLParser::TableSubscribeDeclContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitRebindDecl(TestFlowDSLParser::RebindDeclContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitEventWatcherDecl(TestFlowDSLParser::EventWatcherDeclContext *ctx) override {
     return visitChildren(ctx);
   }
@@ -54,6 +66,10 @@ public:
   }
 
   virtual std::any visitTimeWindowClause(TestFlowDSLParser::TimeWindowClauseContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitStepModifier(TestFlowDSLParser::StepModifierContext *ctx) override {
     return visitChildren(ctx);
   }
 
