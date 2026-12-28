@@ -95,7 +95,14 @@ import { sanitizeDisplayText } from '@/utils/displayFormatters'
 import { requestConfirm, pushToast } from '@/utils/uxFeedback'
 
 const store = useTestPlatformStore()
-const stages = ['环境准备', '测试执行', '环境清理']
+const stages = computed<string[]>(() => {
+  if (Array.isArray(store.activeRun?.phase_order) && store.activeRun.phase_order.length > 0) {
+    return store.activeRun.phase_order
+  }
+  const stKeys = Object.keys(store.activeRun?.stage_statuses || {})
+  if (stKeys.length > 0) return stKeys
+  return store.flowPhaseOrder
+})
 
 const hasRunContext = computed(() => Boolean(store.activeRun?.run_id))
 const debugState = computed(() => store.activeRun?.debug)

@@ -84,7 +84,18 @@ FaultInjectionDriver::FaultInjectionDriver(nlohmann::json node_config,
                                            FaultRecoveryTimer& recovery_timer)
     : cfg_(std::move(node_config)), tree_(tree), recovery_timer_(recovery_timer) {
     node_name_ = cfg_.value("name", "node");
-    base_path_ = "/root/" + node_name_ + "/故障注入控制";
+    base_path_ = "/root/" + node_name_ + "/测试站组件/网络链路控制";
+    const bool is_sim = (cfg_.value("type", "") == "SIM");
+    host_obs_path_ = is_sim
+        ? ("/root/" + node_name_ + "/测试站组件/宿主运行状态")
+        : ("/root/" + node_name_ + "/被测软件/宿主与进程状态");
+    if (cfg_.contains("peer_node_ips") && cfg_["peer_node_ips"].is_object()) {
+        for (auto it = cfg_["peer_node_ips"].begin(); it != cfg_["peer_node_ips"].end(); ++it) {
+            if (it.value().is_string()) {
+                peer_node_ips_[it.key()] = it.value().get<std::string>();
+            }
+        }
+    }
     center_host_ = cfg_.value("center_host", "127.0.0.1");
     center_tcp_port_ = cfg_.value("center_tcp_port", 10087);
     fault_target_nic_ = cfg_.value("fault_target_nic", "");
@@ -274,6 +285,27 @@ void FaultInjectionDriver::ensureProcessResumed() const {
     }
 }
 
+std::string FaultInjectionDriver::resolvePeerIp(const nlohmann::json& args, std::string* err_out) const {
+    std::string peer_ip = args.value("peer_ip", "");
+    if (!peer_ip.empty()) return peer_ip;
+    std::string peer_node = args.value("peer_node", "");
+    if (peer_node.empty()) return "";
+    auto it = peer_node_ips_.find(peer_node);
+    if (it != peer_node_ips_.end()) return it->second;
+    if (err_out) *err_out = "未找到对端节点 [" + peer_node + "] 的业务网 IP 配置";
+    return "";
+}
+
+int64_t FaultInjectionDriver::extractFaultDurationMs(const nlohmann::json& args, int64_t def_ms) {
+    if (args.contains("duration_ms") && args["duration_ms"].is_number()) {
+        return args["duration_ms"].get<int64_t>();
+    }
+    if (args.contains("max_duration_ms") && args["max_duration_ms"].is_number()) {
+        return args["max_duration_ms"].get<int64_t>();
+    }
+    return def_ms;
+}
+
 void FaultInjectionDriver::initialize() {
     if (carrier_mode_ == CarrierMode::Container) {
         ensureContainerUnpaused();
@@ -301,6 +333,7 @@ void FaultInjectionDriver::initialize() {
                 {"delay_ms", "Int", 150, "网卡发送延迟 (ms)"},
                 {"jitter_ms", "Int", 20, "延迟抖动 (ms)"},
                 {"loss_pct", "Double", 10.0, "丢包率百分比 (0~100)"},
+                {"peer_node", "String", "", "可选对端节点名称（自动解析业务网 IP）"},
                 {"peer_ip", "String", "", "可选对端节点 IP (为空则作用于整个业务网卡)"},
                 {"duration_ms", "Int", 15000, "故障持续时间 (到期自动清除, ms)"}
             },
@@ -308,8 +341,10 @@ void FaultInjectionDriver::initialize() {
                 int delay_ms = args.value("delay_ms", 150);
                 int jitter_ms = args.value("jitter_ms", 0);
                 double loss_pct = args.value("loss_pct", 0.0);
-                std::string peer_ip = args.value("peer_ip", "");
-                int64_t duration_ms = args.value("duration_ms", 15000);
+                std::string peer_err;
+                std::string peer_ip = resolvePeerIp(args, &peer_err);
+                if (!peer_err.empty()) return {false, peer_err, {}};
+                int64_t duration_ms = extractFaultDurationMs(args, 15000);
 
                 std::ostringstream netem;
                 if (delay_ms > 0) {
@@ -378,8 +413,10 @@ void FaultInjectionDriver::initialize() {
                 {"duration_ms", "Int", 10000, "断连持续时间 (到期自动恢复, ms)"}
             },
             [this](const nlohmann::json& args) -> CommandResult {
-                std::string peer_ip = args.value("peer_ip", "");
-                int64_t duration_ms = args.value("duration_ms", 10000);
+                std::string peer_err;
+                std::string peer_ip = resolvePeerIp(args, &peer_err);
+                if (!peer_err.empty()) return {false, peer_err, {}};
+                int64_t duration_ms = extractFaultDurationMs(args, 10000);
 
                 std::string nic;
                 std::string tc_cmd;
@@ -426,7 +463,7 @@ void FaultInjectionDriver::initialize() {
                 return {true, "已注入业务网卡断连故障 (" + std::to_string(duration_ms) + " ms 后自动恢复)",
                         {{"fault_id", fid}, {"duration_ms", duration_ms}}};
             },
-            "阻断受控业务网卡流量，管理通道与SSH受保护，到期由本地单调定时器自动恢复");
+            "阻断受控业务网卡流量，管理通道与SSH受保护，到期由本地单调定时器自动恢复", {base_path_}, 30000, "reversible_pair");
     }
 
     if (carrier_mode_ == CarrierMode::Container && !container_name_.empty()) {
@@ -436,12 +473,12 @@ void FaultInjectionDriver::initialize() {
                 {"duration_ms", "Int", 8000, "暂停持续时间 (到期自动恢复运行, ms)"}
             },
             [this](const nlohmann::json& args) -> CommandResult {
-                int64_t duration_ms = args.value("duration_ms", 8000);
+                int64_t duration_ms = extractFaultDurationMs(args, 8000);
                 auto [rc, out] = execShell("docker pause " + container_name_);
                 if (rc != 0) {
                     return {false, "暂停业务容器失败: " + out, {}};
                 }
-                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                const std::string host_base = host_obs_path_;
                 tree_.setAttributeValue(host_base + "/业务容器运行状态", "paused");
                 tree_.setAttributeValue(host_base + "/业务进程状态", "paused");
                 std::string desc = "暂停容器进程 " + container_name_;
@@ -449,7 +486,7 @@ void FaultInjectionDriver::initialize() {
                     "进程暂停", desc, duration_ms,
                     [this]() {
                         ensureContainerUnpaused();
-                        const std::string hb = "/root/" + node_name_ + "/主机与进程监控";
+                        const std::string hb = host_obs_path_;
                         tree_.setAttributeValue(hb + "/业务容器运行状态", "running");
                         tree_.setAttributeValue(hb + "/业务进程状态", "running");
                     });
@@ -457,14 +494,14 @@ void FaultInjectionDriver::initialize() {
                 return {true, "已暂停容器 " + container_name_ + " (" + std::to_string(duration_ms) + " ms 后自动恢复)",
                         {{"fault_id", fid}, {"duration_ms", duration_ms}}};
             },
-            "冻结业务容器内全部进程以模拟节点挂起故障，到期自动解冻");
+            "冻结业务容器内全部进程以模拟节点挂起故障，到期自动解冻", {host_obs_path_}, 30000, "reversible_pair");
 
         tree_.registerCommand(
             base_path_ + "/恢复业务容器进程", {},
             [this](const nlohmann::json&) -> CommandResult {
                 std::size_t n = recovery_timer_.recoverFaultsByType("进程暂停", "命令主动恢复容器");
                 ensureContainerUnpaused();
-                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                const std::string host_base = host_obs_path_;
                 tree_.setAttributeValue(host_base + "/业务容器运行状态", "running");
                 tree_.setAttributeValue(host_base + "/业务进程状态", "running");
                 refreshFaultStatus();
@@ -479,7 +516,7 @@ void FaultInjectionDriver::initialize() {
                 {"duration_ms", "Int", 8000, "暂停持续时间 (到期自动恢复运行, ms)"}
             },
             [this](const nlohmann::json& args) -> CommandResult {
-                int64_t duration_ms = args.value("duration_ms", 8000);
+                int64_t duration_ms = extractFaultDurationMs(args, 8000);
                 int64_t pid = resolveTargetProcessPid();
                 if (pid <= 0) {
                     return {false, "未找到运行中的托管业务进程", {}};
@@ -487,7 +524,7 @@ void FaultInjectionDriver::initialize() {
                 if (::kill(static_cast<pid_t>(pid), SIGSTOP) != 0) {
                     return {false, "发送 SIGSTOP 暂停进程失败", {}};
                 }
-                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                const std::string host_base = host_obs_path_;
                 tree_.setAttributeValue(host_base + "/业务进程状态", "paused");
                 tree_.setAttributeValue(host_base + "/业务容器运行状态", "paused");
                 std::string desc = "暂停业务进程 PID=" + std::to_string(pid);
@@ -495,7 +532,7 @@ void FaultInjectionDriver::initialize() {
                     "进程暂停", desc, duration_ms,
                     [this, pid]() {
                         ::kill(static_cast<pid_t>(pid), SIGCONT);
-                        const std::string hb = "/root/" + node_name_ + "/主机与进程监控";
+                        const std::string hb = host_obs_path_;
                         tree_.setAttributeValue(hb + "/业务进程状态", "running");
                         tree_.setAttributeValue(hb + "/业务容器运行状态", "running");
                     });
@@ -503,7 +540,7 @@ void FaultInjectionDriver::initialize() {
                 return {true, "已暂停进程 PID=" + std::to_string(pid) + " (" + std::to_string(duration_ms) + " ms 后自动恢复)",
                         {{"fault_id", fid}, {"duration_ms", duration_ms}, {"pid", pid}}};
             },
-            "通过 SIGSTOP 冻结托管业务进程模拟节点挂起故障，到期自动发送 SIGCONT 恢复");
+            "通过 SIGSTOP 冻结托管业务进程模拟节点挂起故障，到期自动发送 SIGCONT 恢复", {host_obs_path_}, 30000, "reversible_pair");
 
         tree_.registerCommand(
             base_path_ + "/恢复业务进程", {},
@@ -513,7 +550,7 @@ void FaultInjectionDriver::initialize() {
                 if (pid > 0) {
                     ::kill(static_cast<pid_t>(pid), SIGCONT);
                 }
-                const std::string host_base = "/root/" + node_name_ + "/主机与进程监控";
+                const std::string host_base = host_obs_path_;
                 const std::string st = (pid > 0) ? "running" : "stopped";
                 tree_.setAttributeValue(host_base + "/业务进程状态", st);
                 tree_.setAttributeValue(host_base + "/业务容器运行状态", st);
@@ -544,7 +581,7 @@ void FaultInjectionDriver::initialize() {
             refreshFaultStatus();
             return {true, "已清除当前节点全部注入故障", {{"cleared_count", n}}};
         },
-        "立即清除当前节点上的全部网卡与进程故障规则");
+        "立即清除当前节点上的全部网卡与进程故障规则", {base_path_}, 30000, "idempotent");
 }
 
 void FaultInjectionDriver::refreshFaultStatus() {

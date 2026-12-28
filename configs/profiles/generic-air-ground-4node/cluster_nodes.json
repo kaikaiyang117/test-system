@@ -18,7 +18,7 @@
       "confirm_text": "确认标准装配",
       "progress_hint": "正在下发四节点空地协同标准基线参数",
       "target_node": "地面指挥站",
-      "command_path": "/root/地面指挥站/协同业务状态/执行空地集群预设装配",
+      "command_path": "/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配",
       "args": {
         "preset_mode": "STANDARD"
       },
@@ -34,7 +34,7 @@
       "confirm_text": "确认高机动装配",
       "progress_hint": "正在下发高机动侦察装配参数",
       "target_node": "地面指挥站",
-      "command_path": "/root/地面指挥站/协同业务状态/执行空地集群预设装配",
+      "command_path": "/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配",
       "args": {
         "preset_mode": "HIGH_MOBILITY"
       },
@@ -42,28 +42,28 @@
     }
   ],
   "fault_clear_action": {
-    "relative_command_path": "故障注入控制/清除全部故障"
+    "relative_command_path": "测试站组件/网络链路控制/清除全部故障"
   },
   "metric_rules": [
     {
       "type": "spatial_error_2d",
       "name_prefix": "空地协同跟踪",
       "derived_sample_path": "/root/中心评估指标/空地协同跟踪定位误差m",
-      "truth_x_path": "/root/地面指挥站/协同业务状态/目标东向基准m",
-      "truth_y_path": "/root/地面指挥站/协同业务状态/目标北向基准m",
+      "truth_x_path": "/root/地面指挥站/被测软件/业务功能服务/目标东向基准m",
+      "truth_y_path": "/root/地面指挥站/被测软件/业务功能服务/目标北向基准m",
       "candidate_sources": [
         {
           "node": "侦察无人车",
-          "x_path": "/root/侦察无人车/协同业务状态/当前东向坐标m",
-          "y_path": "/root/侦察无人车/协同业务状态/当前北向坐标m",
-          "valid_path": "/root/侦察无人车/协同业务状态/任务激活",
+          "x_path": "/root/侦察无人车/被测软件/业务功能服务/当前东向坐标m",
+          "y_path": "/root/侦察无人车/被测软件/业务功能服务/当前北向坐标m",
+          "valid_path": "/root/侦察无人车/被测软件/业务功能服务/任务激活",
           "valid_value": 1
         },
         {
           "node": "僚机无人机",
-          "x_path": "/root/僚机无人机/协同业务状态/当前东向坐标m",
-          "y_path": "/root/僚机无人机/协同业务状态/当前北向坐标m",
-          "valid_path": "/root/僚机无人机/协同业务状态/任务激活",
+          "x_path": "/root/僚机无人机/被测软件/业务功能服务/当前东向坐标m",
+          "y_path": "/root/僚机无人机/被测软件/业务功能服务/当前北向坐标m",
+          "valid_path": "/root/僚机无人机/被测软件/业务功能服务/任务激活",
           "valid_value": 1
         }
       ],
@@ -80,8 +80,8 @@
     {
       "type": "fault_recovery_latency",
       "fault_action_patterns": [
-        "/故障注入控制/暂停业务进程",
-        "/故障注入控制/注入"
+        "/测试站组件/网络链路控制/暂停业务进程",
+        "/测试站组件/网络链路控制/注入"
       ],
       "detect_attr_suffix": "协同接管激活",
       "detect_metric_name": "进程故障检出耗时",

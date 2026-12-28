@@ -44,6 +44,38 @@ export function pickDefaultNodeName(nodeOptions: string[], preferred?: string): 
   return nodeOptions[0] || ''
 }
 
+export function canonicalizeResourcePath(raw: string | null | undefined): string {
+  const s = (raw || '').trim()
+  if (!s) return ''
+  if (s.startsWith('/root/')) return s
+  if (s.startsWith('/') && !s.startsWith('/测试站组件/') && !s.startsWith('/被测软件/')) {
+    return `/root${s}`
+  }
+  return s
+}
+
+export function toShortDslGlobalPath(raw: string | null | undefined): string {
+  const s = (raw || '').trim()
+  if (s.startsWith('/root/')) return s.slice(5)
+  return s
+}
+
+export function toNodeLocalDslPath(raw: string | null | undefined): string {
+  const s = (raw || '').trim()
+  if (s.startsWith('/root/')) {
+    const rest = s.slice(6)
+    const slash = rest.indexOf('/')
+    return slash >= 0 ? rest.slice(slash) : `/${rest}`
+  }
+  if (s.startsWith('/测试站组件/') || s.startsWith('/被测软件/')) return s
+  if (s.startsWith('/')) {
+    const rest = s.slice(1)
+    const slash = rest.indexOf('/')
+    return slash >= 0 ? rest.slice(slash) : s
+  }
+  return s
+}
+
 export function pickDefaultSuggestionPath(
   suggestions: ResourcePathSuggestion[],
   nodeName: string,
@@ -54,14 +86,14 @@ export function pickDefaultSuggestionPath(
     const hit =
       suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && isFaultActionText(s.path)) ||
       suggestions.find(s => s.resourceType === 'Command' && isFaultActionText(s.path))
-    return hit?.path || `${nodePrefix}故障注入控制/暂停业务进程`
+    return hit?.path || `${nodePrefix}测试站组件/网络链路控制/暂停业务进程`
   }
   if (kind === 'command') {
     const hit =
       suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && !isFaultActionText(s.path)) ||
       suggestions.find(s => s.resourceType === 'Command' && !isFaultActionText(s.path)) ||
       suggestions.find(s => s.resourceType === 'Command')
-    return hit?.path || `${nodePrefix}故障注入控制/清除全部故障`
+    return hit?.path || `${nodePrefix}测试站组件/网络链路控制/清除全部故障`
   }
   if (kind === 'reference') {
     const hit =
@@ -75,10 +107,12 @@ export function pickDefaultSuggestionPath(
       s.nodeName === nodeName &&
       s.resourceType === 'Attribute' &&
       !isResourceOverheadMetric(s.path) &&
-      !s.path.includes('故障注入控制')
+      !s.path.includes('网络链路控制') &&
+      !s.path.includes('故障注入控制') &&
+      !s.path.includes('指令执行记录')
   )
   const anyAttr = suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Attribute')
-  return businessHit?.path || anyAttr?.path || `${nodePrefix}主机与进程监控/主机CPU占用率`
+  return businessHit?.path || anyAttr?.path || `${nodePrefix}被测软件/宿主与进程状态/主机CPU占用率`
 }
 
 /**
@@ -106,6 +140,7 @@ export function isFaultActionText(text: string | null | undefined): boolean {
   const p = text || ''
   if (!p || isFaultClearOrRecoveryText(p)) return false
   return (
+    p.includes('网络链路控制/注入') ||
     p.includes('故障注入控制/注入') ||
     p.includes('故障注入') ||
     p.includes('注入故障') ||
@@ -188,11 +223,12 @@ function collectReferencedPriorityPaths(opts?: SmartDefaultSeriesOptions): Set<s
   if (Array.isArray(opts?.assertions)) {
     for (const a of opts!.assertions!) {
       const expr = a?.expression || ''
-      const matches = expr.match(/\/root\/[^\s=!<>()&|[\]:;,"']+/g)
+      const matches = expr.match(/(?:\/root\/[^\s=!<>()&|[\]:;,"']+|\/[^/\s=!<>()&|[\]:;,"']+\/(?:被测软件|测试站组件)\/[^\s=!<>()&|[\]:;,"']+)/g)
       if (matches) {
         for (const m of matches) {
-          if (!isResourceOverheadMetric(m) && !m.includes('当前激活故障数')) {
-            out.add(m)
+          const canon = canonicalizeResourcePath(m)
+          if (!isResourceOverheadMetric(canon) && !canon.includes('当前激活故障数')) {
+            out.add(canon)
           }
         }
       }
@@ -296,14 +332,31 @@ export function formatHumanAssertionExpression(expr: string): string {
   const parsed: ParsedClause[] = []
   for (const part of parts) {
     const cleanPart = part.replace(/^\(+|\)+$/g, '').trim()
-    const m = cleanPart.match(/^\/root\/([^/\s]+)\/(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/)
+    const absMatch = cleanPart.match(/^abs_diff\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\s*(<=|<|>=|>|==)\s*(.+)$/)
+    if (absMatch) {
+      const lhsCanon = canonicalizeResourcePath(absMatch[1].trim())
+      const rhsCanon = canonicalizeResourcePath(absMatch[2].trim())
+      const lhsM = lhsCanon.match(/^\/root\/([^/\s]+)\/(.+)$/)
+      const rhsM = rhsCanon.match(/^\/root\/([^/\s]+)\/(.+)$/)
+      const lhsNode = lhsM ? lhsM[1] : ''
+      const lhsField = lhsM ? (lhsM[2].split('/').filter(Boolean).pop() || lhsM[2]) : absMatch[1].trim()
+      const rhsField = rhsM ? (rhsM[2].split('/').filter(Boolean).pop() || rhsM[2]) : absMatch[2].trim()
+      parsed.push({
+        node: sanitizeDisplayText(lhsNode),
+        field: sanitizeDisplayText(`${lhsField} 与 ${rhsField} 误差`),
+        op: absMatch[3],
+        val: sanitizeDisplayText(absMatch[4].trim())
+      })
+      continue
+    }
+    const m = cleanPart.match(/^(?:\/root)?\/([^/\s]+)\/(.+?)\s*(==|!=|>=|<=|>|<|\bcontains\b)\s*(.+)$/)
     if (m) {
       const node = m[1]
       const subPath = m[2]
       const segs = subPath.split('/').filter(Boolean)
       let field = segs[segs.length - 1] || subPath
       field = field.replace('.#rowCount', ' 行数')
-      const op = m[3] === '==' ? '=' : m[3]
+      const op = m[3] === '==' ? '=' : m[3] === 'contains' ? '包含' : m[3]
       const val = sanitizeDisplayText(m[4].trim())
       parsed.push({
         node: sanitizeDisplayText(node),
@@ -407,6 +460,9 @@ export function summarizePerturbations(stepLogs: StepLogRecord[]): string {
       p.includes('断连') ||
       p.includes('丢包') ||
       p.includes('卸载') ||
+      p.includes('暂停业务') ||
+      p.includes('停止基础服务') ||
+      p.includes('网络链路控制/注入') ||
       p.includes('故障注入控制/注入')
     )
   })

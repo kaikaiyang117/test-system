@@ -384,9 +384,12 @@ public:
         sim_port_ = cfg_.value("sim_port", 0);
         table_sync_interval_ms_ = std::max<int64_t>(80, cfg_.value("table_sync_interval_ms", 160));
         bridge_bin_ = cfg_.value("crms_bridge_bin", "");
-        business_subtree_ = cfg_.value("business_subtree", "CRMS业务状态");
+        business_subtree_ = cfg_.value("business_subtree", "被测软件/业务功能服务");
         native_stmt_cmd_ = cfg_.value("native_stmt_command", "执行CRMS语句");
-        base_path_ = "/root/" + node_name_ + "/" + business_subtree_;
+        support_path_ = "/root/" + node_name_ + "/被测软件/基础支撑软件";
+        base_path_ = "/root/" + node_name_ + "/被测软件/业务功能服务";
+        sw_ctrl_path_ = "/root/" + node_name_ + "/测试站组件/软件运行控制";
+        input_ctrl_path_ = "/root/" + node_name_ + "/测试站组件/测试输入控制";
 
         // Load truth-isolation keywords from node config (always retain core generic truth keys)
         forbidden_truth_keys_ = {"truth_target", "truth_position_m", "truth_velocity_mps", "truth_identity"};
@@ -405,11 +408,11 @@ public:
 
         rest_session_.configure(bridge_bin_, host_ip_, cli_port_, rest_port_, "thesis_obs_" + slug_);
 
-        tree.registerAttribute(base_path_ + "/协议桥接状态", "String", "待连接", true);
-        tree.registerAttribute(base_path_ + "/最近回放总帧数", "Int", int64_t{0}, true);
-        tree.registerAttribute(base_path_ + "/最近回放首帧源端时刻ms", "Int", int64_t{0}, true);
-        tree.registerAttribute(base_path_ + "/最近回放末帧源端时刻ms", "Int", int64_t{0}, true);
-        tree.registerDataTable(base_path_ + "/回放帧写入记录表", {
+        tree.registerAttribute(support_path_ + "/协议桥接状态", "String", "待连接", true);
+        tree.registerAttribute(input_ctrl_path_ + "/最近回放总帧数", "Int", int64_t{0}, true);
+        tree.registerAttribute(input_ctrl_path_ + "/最近回放首帧源端时刻ms", "Int", int64_t{0}, true);
+        tree.registerAttribute(input_ctrl_path_ + "/最近回放末帧源端时刻ms", "Int", int64_t{0}, true);
+        tree.registerDataTable(input_ctrl_path_ + "/回放帧写入记录表", {
             {"frame_idx", "Int"},
             {"sim_time_ms", "Int"},
             {"source_write_epoch_ms", "Int"},
@@ -446,13 +449,13 @@ public:
                 }
             }
             if (!resp.has_value() || containsForbiddenTruth(*resp) || (!resp->value("ok", false) && !session_alive)) {
-                tree.setAttributeValue(base_path_ + "/协议桥接状态", "未连接");
+                tree.setAttributeValue(support_path_ + "/协议桥接状态", "未连接");
                 if (resp.has_value()) {
                     rest_session_.closeSession();
                 }
                 return;
             }
-            tree.setAttributeValue(base_path_ + "/协议桥接状态", "在线已连接");
+            tree.setAttributeValue(support_path_ + "/协议桥接状态", "在线已连接");
 
             if (resp->contains("results") && (*resp)["results"].is_array()) {
                 const auto& results = (*resp)["results"];
@@ -571,7 +574,11 @@ private:
                 if (src.empty() || local.empty()) continue;
 
                 std::string full_src = resolveSourcePath(src);
-                std::string full_local = base_path_ + "/" + local;
+                const std::string sub_hint = wa.value("subtree", "");
+                const bool is_support = (sub_hint == "基础支撑软件") ||
+                    (src.rfind("业务服务/", 0) == 0) ||
+                    (src.find("/业务服务/") != std::string::npos);
+                std::string full_local = (is_support ? support_path_ : base_path_) + "/" + local;
                 tree.registerAttribute(full_local, dtype, def_val, true);
                 attr_idx_by_source_[full_src] = watched_attrs_.size();
                 watched_attrs_.push_back({full_src, full_local, dtype, def_val});
@@ -701,7 +708,7 @@ private:
 
     void setupCommands(ResourceTree& tree) {
         tree.registerCommand(
-            base_path_ + "/" + native_stmt_cmd_,
+            sw_ctrl_path_ + "/" + native_stmt_cmd_,
             {{"sql_cmd", "String", "RETRIEVE FROM /root/" + node_name_ + "/业务服务/已加载服务列表;", "原生资源操作语句"}},
             [this](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
@@ -726,10 +733,10 @@ private:
                     return {rc == 0, out.empty() ? "执行失败" : out, {{"raw", out}}};
                 }
             },
-            "通过协议桥接器向当前节点发送原生资源操作语句");
+            "通过协议桥接器向当前节点发送原生资源操作语句", {support_path_, base_path_}, 30000, "idempotent");
 
         tree.registerCommand(
-            base_path_ + "/读取CRMS资源路径",
+            sw_ctrl_path_ + "/读取CRMS资源路径",
             {{"resource_path", "String", "/root/" + node_name_ + "/业务服务/已加载服务列表", "目标资源路径"}},
             [this](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
@@ -749,10 +756,10 @@ private:
                 }
                 return {resp->value("ok", true), "读取完成: " + rpath, *resp};
             },
-            "读取当前节点指定资源路径的实时值");
+            "读取当前节点指定资源路径的实时值", {sw_ctrl_path_ + "/读取CRMS资源路径"}, 10000, "readonly");
 
         tree.registerCommand(
-            base_path_ + "/启动基础服务",
+            sw_ctrl_path_ + "/启动基础服务",
             {{"service_spec", "String", "", "基础服务名称或 Name=/opt/crms-dut/lib/libName.so"}},
             [this, &tree](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
@@ -778,10 +785,10 @@ private:
                     return {rc == 0, out, {{"raw", out}}};
                 }
             },
-            "通过 START SERVICE BasicService 动态加载或恢复业务服务");
+            "通过 START SERVICE BasicService 动态加载或恢复业务服务", {support_path_, base_path_}, 30000, "idempotent");
 
         tree.registerCommand(
-            base_path_ + "/停止基础服务",
+            sw_ctrl_path_ + "/停止基础服务",
             {{"service_name", "String", "", "基础服务名称"}},
             [this, &tree](const nlohmann::json& args) -> CommandResult {
                 if (containsForbiddenTruth(args)) {
@@ -807,7 +814,7 @@ private:
             "通过 STOP SERVICE 卸载指定业务服务以开展服务级故障测试");
 
         tree.registerCommand(
-            base_path_ + "/调用互操作脚本",
+            sw_ctrl_path_ + "/调用互操作脚本",
             {
                 {"script_name", "String", "", "互操作模板名称"},
                 {"param_key", "String", "", "可选参数键"},
@@ -840,10 +847,10 @@ private:
                     return {rc == 0, out, {{"raw", out}}};
                 }
             },
-            "通过互操作端口触发节点预置互操作脚本");
+            "通过互操作端口触发节点预置互操作脚本", {base_path_}, 30000, "non_idempotent");
 
         tree.registerCommand(
-            base_path_ + "/加载并同步回放本地数据包",
+            input_ctrl_path_ + "/加载并同步回放本地数据包",
             {
                 {"dataset_path", "String", "", "本地预录 JSONL 数据包文件路径"},
                 {"interval_ms", "Int", 1000, "相邻回放帧周期 (ms)"},
@@ -854,8 +861,9 @@ private:
                 return executeLocalPacketReplay(tree, args);
             },
             "读取本地预录 JSONL 数据包并按单调时钟周期同步注入节点本地观测输入通道",
-            {base_path_ + "/加载并同步回放本地数据包"},
-            180000);
+            {input_ctrl_path_ + "/加载并同步回放本地数据包"},
+            180000,
+            "non_idempotent");
 
         // Config-driven custom commands (e.g. mission dispatch command defined in configs/nodes/*.json)
         if (cfg_.contains("custom_commands") && cfg_["custom_commands"].is_array()) {
@@ -881,8 +889,11 @@ private:
                     }
                 }
 
+                const std::string cc_sub = cc.value("control_subtree", "测试输入控制");
+                const std::string cc_se = cc.value("side_effect", "non_idempotent");
+                const std::string cc_dir = "/root/" + node_name_ + "/测试站组件/" + cc_sub;
                 tree.registerCommand(
-                    base_path_ + "/" + cname,
+                    cc_dir + "/" + cname,
                     param_defs,
                     [this, &tree, param_defs, sql_tpl, ok_tpl](const nlohmann::json& args) -> CommandResult {
                         if (containsForbiddenTruth(args)) {
@@ -1102,7 +1113,7 @@ private:
             channel_desc = resolved_table;
         }
 
-        const std::string record_table_path = base_path_ + "/回放帧写入记录表";
+        const std::string record_table_path = input_ctrl_path_ + "/回放帧写入记录表";
         tree.setDataTableRows(record_table_path, {});
 
         std::size_t total_packets = 0;
@@ -1193,9 +1204,9 @@ private:
             sim_fd = -1;
         }
 
-        tree.setAttributeValue(base_path_ + "/最近回放总帧数", static_cast<int64_t>(frames.size()));
-        tree.setAttributeValue(base_path_ + "/最近回放首帧源端时刻ms", first_ep);
-        tree.setAttributeValue(base_path_ + "/最近回放末帧源端时刻ms", last_ep);
+        tree.setAttributeValue(input_ctrl_path_ + "/最近回放总帧数", static_cast<int64_t>(frames.size()));
+        tree.setAttributeValue(input_ctrl_path_ + "/最近回放首帧源端时刻ms", first_ep);
+        tree.setAttributeValue(input_ctrl_path_ + "/最近回放末帧源端时刻ms", last_ep);
         forceImmediateRefresh(tree);
 
         return CommandResult{
@@ -1218,7 +1229,10 @@ private:
     std::string host_ip_ = "127.0.0.1";
     std::string business_subtree_;
     std::string native_stmt_cmd_;
+    std::string support_path_;
     std::string base_path_;
+    std::string sw_ctrl_path_;
+    std::string input_ctrl_path_;
     std::string bridge_bin_;
     int cli_port_ = 0;
     int interop_port_ = 0;

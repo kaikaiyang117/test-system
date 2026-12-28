@@ -1,0 +1,687 @@
+{
+  "case_name": "空地进程簇长机进程暂停故障、僚机自主接管与恢复评定验证",
+  "edges": [
+    {
+      "from": "STAGE_环境准备",
+      "to": "S1"
+    },
+    {
+      "from": "S1",
+      "to": "S2"
+    },
+    {
+      "from": "S2",
+      "to": "S4"
+    },
+    {
+      "from": "S4",
+      "to": "STAGE_长机进程挂起与僚机自主接管恢复"
+    },
+    {
+      "from": "STAGE_长机进程挂起与僚机自主接管恢复",
+      "to": "E1"
+    },
+    {
+      "from": "E1",
+      "to": "E_PAUSE"
+    },
+    {
+      "from": "E_PAUSE",
+      "to": "E2"
+    },
+    {
+      "from": "E2",
+      "to": "E3"
+    },
+    {
+      "from": "E3",
+      "to": "E_RESUME"
+    },
+    {
+      "from": "E_RESUME",
+      "to": "E4"
+    },
+    {
+      "from": "E4",
+      "to": "E5"
+    },
+    {
+      "from": "E5",
+      "to": "E6"
+    },
+    {
+      "from": "E6",
+      "to": "STAGE_环境清理"
+    },
+    {
+      "from": "STAGE_环境清理",
+      "to": "C1"
+    }
+  ],
+  "event_watchers": [],
+  "nodes": [
+    {
+      "id": "STAGE_环境准备",
+      "kind": "stage_header",
+      "label": "阶段：环境准备",
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 56.0
+    },
+    {
+      "id": "S1",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 8,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "长机无人机",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 9,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/长机无人机/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/长机无人机/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "S1",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 134.0
+    },
+    {
+      "id": "S2",
+      "kind": "step",
+      "label": "节点任务(2步): 执行空地集群预设装配",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 12,
+        "action": "command",
+        "args": {
+          "preset_mode": "STANDARD"
+        },
+        "category": "command",
+        "name": "节点任务(2步): 执行空地集群预设装配",
+        "node_name": "地面指挥站",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 13,
+            "action": "exec",
+            "args": {
+              "preset_mode": "STANDARD"
+            },
+            "category": "command",
+            "path": "/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配"
+          },
+          {
+            "_col": 5,
+            "_line": 14,
+            "action": "exec",
+            "args": {
+              "target_east_m": 180.0,
+              "target_north_m": 140.0,
+              "task_id": "AG-TASK-FAULT-02"
+            },
+            "category": "command",
+            "path": "/root/地面指挥站/测试站组件/测试输入控制/下发空地协同任务"
+          }
+        ],
+        "path": "/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配",
+        "step_id": "S2",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 218.0
+    },
+    {
+      "id": "S4",
+      "kind": "assertion",
+      "label": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /僚机无人机/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 17,
+        "assertion_id": "S4",
+        "condition_text": "/长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /僚机无人机/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "NOMINAL",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/僚机无人机/被测软件/业务功能服务/编队健康状态"
+          }
+        },
+        "expected": "running",
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /僚机无人机/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+        "node_name": "长机无人机",
+        "op": "==",
+        "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态",
+        "step_id": "S4",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 302.0
+    },
+    {
+      "id": "STAGE_长机进程挂起与僚机自主接管恢复",
+      "kind": "stage_header",
+      "label": "阶段：长机进程挂起与僚机自主接管恢复",
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 386.0
+    },
+    {
+      "id": "E1",
+      "kind": "wait",
+      "label": "等待 800ms",
+      "node_name": "",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 43,
+        "action": "wait",
+        "duration_ms": 800,
+        "name": "等待 800ms",
+        "node_name": "",
+        "step_id": "E1",
+        "type": "wait"
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 464.0
+    },
+    {
+      "id": "E_PAUSE",
+      "kind": "fault",
+      "label": "受控扰动: 暂停业务进程",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 45,
+        "action": "command",
+        "args": {
+          "duration_ms": 18000
+        },
+        "category": "fault",
+        "name": "受控扰动: 暂停业务进程",
+        "node_name": "长机无人机",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 46,
+            "action": "exec",
+            "args": {
+              "duration_ms": 18000
+            },
+            "category": "fault",
+            "path": "/root/长机无人机/测试站组件/网络链路控制/暂停业务进程"
+          }
+        ],
+        "path": "/root/长机无人机/测试站组件/网络链路控制/暂停业务进程",
+        "step_id": "E_PAUSE",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 548.0
+    },
+    {
+      "id": "E2",
+      "kind": "assertion",
+      "label": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"paused\" && /长机无人机/测试站组件/网络链路控制/当前激活故障数 == 1",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 49,
+        "assertion_id": "E2",
+        "condition_text": "/长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"paused\" && /长机无人机/测试站组件/网络链路控制/当前激活故障数 == 1",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "paused",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/测试站组件/网络链路控制/当前激活故障数"
+          }
+        },
+        "expected": "paused",
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"paused\" && /长机无人机/测试站组件/网络链路控制/当前激活故障数 == 1",
+        "node_name": "长机无人机",
+        "op": "==",
+        "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态",
+        "step_id": "E2",
+        "type": "assertion",
+        "within_ms": 3000
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 632.0
+    },
+    {
+      "id": "E3",
+      "kind": "assertion",
+      "label": "断言 /僚机无人机/被测软件/业务功能服务/协同接管激活 == 1 && /僚机无人机/被测软件/业务功能服务/当前协同角色 == \"TAKEOVER_LEAD\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"TAKEOVER_ACTIVE\"",
+      "node_name": "僚机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 54,
+        "assertion_id": "E3",
+        "condition_text": "/僚机无人机/被测软件/业务功能服务/协同接管激活 == 1 && /僚机无人机/被测软件/业务功能服务/当前协同角色 == \"TAKEOVER_LEAD\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"TAKEOVER_ACTIVE\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/僚机无人机/被测软件/业务功能服务/协同接管激活"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "TAKEOVER_LEAD",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/僚机无人机/被测软件/业务功能服务/当前协同角色"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "TAKEOVER_ACTIVE",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/业务功能服务/编队健康状态"
+          }
+        },
+        "expected": 1,
+        "extended_observe_ms": 2000,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /僚机无人机/被测软件/业务功能服务/协同接管激活 == 1 && /僚机无人机/被测软件/业务功能服务/当前协同角色 == \"TAKEOVER_LEAD\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"TAKEOVER_ACTIVE\"",
+        "node_name": "僚机无人机",
+        "op": "==",
+        "path": "/root/僚机无人机/被测软件/业务功能服务/协同接管激活",
+        "step_id": "E3",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 716.0
+    },
+    {
+      "id": "E_RESUME",
+      "kind": "step",
+      "label": "执行: 恢复业务进程",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 60,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 恢复业务进程",
+        "node_name": "长机无人机",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 61,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/长机无人机/测试站组件/网络链路控制/恢复业务进程"
+          }
+        ],
+        "path": "/root/长机无人机/测试站组件/网络链路控制/恢复业务进程",
+        "step_id": "E_RESUME",
+        "target_mode": "role",
+        "time_window": {
+          "after_step_id": "E_PAUSE",
+          "at_least_ms": 500,
+          "at_most_ms": 8000
+        },
+        "type": "task"
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 800.0
+    },
+    {
+      "id": "E4",
+      "kind": "assertion",
+      "label": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /长机无人机/测试站组件/网络链路控制/当前激活故障数 == 0",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 64,
+        "assertion_id": "E4",
+        "condition_text": "/长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /长机无人机/测试站组件/网络链路控制/当前激活故障数 == 0",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 0,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/测试站组件/网络链路控制/当前激活故障数"
+          }
+        },
+        "expected": "running",
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /长机无人机/测试站组件/网络链路控制/当前激活故障数 == 0",
+        "node_name": "长机无人机",
+        "op": "==",
+        "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态",
+        "step_id": "E4",
+        "type": "assertion",
+        "within_ms": 4000
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 884.0
+    },
+    {
+      "id": "E5",
+      "kind": "assertion",
+      "label": "断言 /僚机无人机/被测软件/业务功能服务/协同接管激活 == 0 && /僚机无人机/被测软件/业务功能服务/当前协同角色 == \"WING_FOLLOW\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+      "node_name": "僚机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 69,
+        "assertion_id": "E5",
+        "condition_text": "/僚机无人机/被测软件/业务功能服务/协同接管激活 == 0 && /僚机无人机/被测软件/业务功能服务/当前协同角色 == \"WING_FOLLOW\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": 0,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/僚机无人机/被测软件/业务功能服务/协同接管激活"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "WING_FOLLOW",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/僚机无人机/被测软件/业务功能服务/当前协同角色"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "NOMINAL",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/业务功能服务/编队健康状态"
+          }
+        },
+        "expected": 0,
+        "extended_observe_ms": 2000,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /僚机无人机/被测软件/业务功能服务/协同接管激活 == 0 && /僚机无人机/被测软件/业务功能服务/当前协同角色 == \"WING_FOLLOW\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+        "node_name": "僚机无人机",
+        "op": "==",
+        "path": "/root/僚机无人机/被测软件/业务功能服务/协同接管激活",
+        "step_id": "E5",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 968.0
+    },
+    {
+      "id": "E6",
+      "kind": "assertion",
+      "label": "断言 /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\" && /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\"",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 75,
+        "assertion_id": "E6",
+        "condition_text": "/地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\" && /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "NOMINAL",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/业务功能服务/编队健康状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态"
+          }
+        },
+        "expected": "NOMINAL",
+        "hold_ms": 1200,
+        "mode": "hold",
+        "name": "断言 /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\" && /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\"",
+        "node_name": "地面指挥站",
+        "op": "==",
+        "path": "/root/地面指挥站/被测软件/业务功能服务/编队健康状态",
+        "step_id": "E6",
+        "type": "assertion",
+        "within_ms": 0
+      },
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "x": 420.0,
+      "y": 1052.0
+    },
+    {
+      "id": "STAGE_环境清理",
+      "kind": "stage_header",
+      "label": "阶段：环境清理",
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 1136.0
+    },
+    {
+      "id": "C1",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 82,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "长机无人机",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 83,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/长机无人机/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/长机无人机/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "C1",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 1214.0
+    }
+  ],
+  "parameters": [
+    {
+      "kind": "param",
+      "name": "TASK_ID",
+      "value": "AG-TASK-FAULT-02"
+    },
+    {
+      "kind": "param",
+      "name": "PAUSE_SAFETY_MS",
+      "value": 18000
+    }
+  ],
+  "phase_order": [
+    "环境准备",
+    "长机进程挂起与僚机自主接管恢复",
+    "环境清理"
+  ],
+  "phases": [
+    {
+      "kind": "setup",
+      "name": "环境准备",
+      "target_mode": "role"
+    },
+    {
+      "kind": "phase",
+      "name": "长机进程挂起与僚机自主接管恢复",
+      "target_mode": "role"
+    },
+    {
+      "kind": "cleanup",
+      "name": "环境清理",
+      "target_mode": "role"
+    }
+  ],
+  "rebind_rules": [],
+  "roles": [],
+  "sampling_rules": [
+    {
+      "_col": 3,
+      "_line": 24,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
+      "interval_ms": 400,
+      "lead_ms": 0,
+      "nodes": [
+        "地面指挥站",
+        "长机无人机",
+        "僚机无人机",
+        "侦察无人车"
+      ],
+      "paths": [
+        "/root/地面指挥站/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/地面指挥站/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/地面指挥站/被测软件/业务功能服务/协同接管激活",
+        "/root/地面指挥站/被测软件/业务功能服务/目标东向基准m",
+        "/root/地面指挥站/被测软件/业务功能服务/目标北向基准m",
+        "/root/长机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/长机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/长机无人机/测试站组件/网络链路控制/当前激活故障数",
+        "/root/僚机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/僚机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/僚机无人机/被测软件/业务功能服务/协同接管激活",
+        "/root/侦察无人车/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/侦察无人车/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/侦察无人车/被测软件/业务功能服务/任务激活",
+        "/root/侦察无人车/被测软件/业务功能服务/当前东向坐标m",
+        "/root/侦察无人车/被测软件/业务功能服务/当前北向坐标m"
+      ],
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
+    }
+  ],
+  "stage_budgets": {},
+  "subscriptions_v2": [
+    {
+      "_col": 3,
+      "_line": 24,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 400,
+      "raw_paths": [
+        "/地面指挥站/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/地面指挥站/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/地面指挥站/被测软件/业务功能服务/协同接管激活",
+        "/地面指挥站/被测软件/业务功能服务/目标东向基准m",
+        "/地面指挥站/被测软件/业务功能服务/目标北向基准m",
+        "/长机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/长机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/长机无人机/测试站组件/网络链路控制/当前激活故障数",
+        "/僚机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/僚机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/僚机无人机/被测软件/业务功能服务/协同接管激活",
+        "/侦察无人车/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/侦察无人车/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/侦察无人车/被测软件/业务功能服务/任务激活",
+        "/侦察无人车/被测软件/业务功能服务/当前东向坐标m",
+        "/侦察无人车/被测软件/业务功能服务/当前北向坐标m"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "长机进程挂起与僚机自主接管恢复",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    }
+  ],
+  "table_subscriptions": {
+    "*": [],
+    "测试执行": [],
+    "环境准备": [],
+    "环境清理": [],
+    "长机进程挂起与僚机自主接管恢复": []
+  }
+}

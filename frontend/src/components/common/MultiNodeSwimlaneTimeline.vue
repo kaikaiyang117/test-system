@@ -750,7 +750,7 @@ const emit = defineEmits<{
 }>()
 
 const GLOBAL_ORCH_LANE = '全局编排判定'
-const STAGES: StageName[] = ['环境准备', '测试执行', '环境清理']
+const DEFAULT_STAGES: StageName[] = ['环境准备', '测试执行', '环境清理']
 
 const NODE_LABEL_W = 144
 const HEADER_H = 40
@@ -1126,8 +1126,10 @@ function hideTooltip() {
 // ==================== NODE HELPERS ====================
 function extractNodeFromPath(rawPath?: string): string {
   if (!rawPath) return ''
-  const m = rawPath.match(/\/root\/([^/\s"']+)/)
-  return m ? m[1] : ''
+  const m = rawPath.match(/(?:\/root)?\/([^/\s"']+)\/(?:被测软件|测试站组件)/)
+  if (m && m[1] !== 'root') return m[1]
+  const mRoot = rawPath.match(/\/root\/([^/\s"']+)/)
+  return mRoot ? mRoot[1] : ''
 }
 
 function sortParticipatingNodes(nodeSet: Set<string>, includeGlobal: boolean): string[] {
@@ -1444,19 +1446,26 @@ const planComputed = computed(() => {
     watcherSourceFor?: string[]
   }
 
+  const orderedStages: StageName[] = (() => {
+    if (Array.isArray(fg.phase_order) && fg.phase_order.length > 0) {
+      return fg.phase_order
+    }
+    const hdrs = (fg.nodes || [])
+      .filter(n => n.kind === 'stage_header' && n.stage)
+      .map(n => n.stage)
+    if (hdrs.length > 0) return Array.from(new Set(hdrs))
+    return DEFAULT_STAGES
+  })()
+
   const draftItems: DraftPlanItem[] = []
-  const stageColCounts: Record<StageName, number> = {
-    环境准备: 1,
-    测试执行: 1,
-    环境清理: 1
-  }
-  const stageActionCounts: Record<StageName, number> = {
-    环境准备: 0,
-    测试执行: 0,
-    环境清理: 0
+  const stageColCounts: Record<string, number> = {}
+  const stageActionCounts: Record<string, number> = {}
+  for (const stg of orderedStages) {
+    stageColCounts[stg] = 1
+    stageActionCounts[stg] = 0
   }
 
-  for (const stg of STAGES) {
+  for (const stg of orderedStages) {
     const stgNodes = actionableNodes
       .filter(n => n.stage === stg)
       .sort((a, b) => (a.y - b.y) || (a.x - b.x))
@@ -1547,10 +1556,16 @@ const planComputed = computed(() => {
         const dur = spec.args?.duration_ms ?? spec.duration_ms
         tags.push(dur ? `故障扰动 · ${dur}ms` : '故障扰动注入')
       } else if (n.kind === 'assertion') {
-        if (spec.mode === 'within') tags.push(`限时 ${spec.within_ms || 5000}ms`)
-        else if (spec.mode === 'hold') tags.push(`持续保持 ${spec.hold_ms || 2000}ms`)
-        else tags.push('即时核查')
-        if (spec.mode === 'within' && spec.hold_ms) tags.push(`保持 ${spec.hold_ms}ms`)
+        if (spec.mode === 'within_hold') {
+          tags.push(`限时 ${spec.within_ms || 5000}ms · 保持 ${spec.hold_ms || 2000}ms`)
+        } else if (spec.mode === 'within') {
+          tags.push(`限时 ${spec.within_ms || 5000}ms`)
+          if (spec.hold_ms) tags.push(`保持 ${spec.hold_ms}ms`)
+        } else if (spec.mode === 'hold') {
+          tags.push(`持续保持 ${spec.hold_ms || 2000}ms`)
+        } else {
+          tags.push('即时核查')
+        }
         if (spec.extended_observe_ms) tags.push(`扩展观察 ${spec.extended_observe_ms}ms`)
       } else if (tone === 'wait') {
         if (spec.timeout_ms) tags.push(`上限 ${spec.timeout_ms}ms`)
@@ -1664,8 +1679,8 @@ const planComputed = computed(() => {
     stageColCounts[stg] = Math.max(1, stgNodes.length === 0 && stgWatchers.length === 0 ? 1 : maxCol + 1)
   }
 
-  // Compute horizontal geometry of the 3 stage bands (stretching proportionally if viewport is wider)
-  const rawStageWidths = STAGES.map(
+  // Compute horizontal geometry of stage bands (stretching proportionally if viewport is wider)
+  const rawStageWidths = orderedStages.map(
     stg => PLAN_STAGE_PAD_X * 2 + stageColCounts[stg] * PLAN_COL_W + (stageColCounts[stg] - 1) * PLAN_COL_GAP
   )
   const minTotalPlotW = rawStageWidths.reduce((acc, w) => acc + w, 0)
@@ -1673,7 +1688,7 @@ const planComputed = computed(() => {
   const scaleX = availPlotW / Math.max(1, minTotalPlotW)
 
   const stagePalette: Record<
-    StageName,
+    string,
     { headerFill: string; bodyFill: string; headerText: string }
   > = {
     环境准备: {
@@ -1694,8 +1709,9 @@ const planComputed = computed(() => {
   }
 
   let curStageX = NODE_LABEL_W
-  const stageBands = STAGES.map((stg, idx) => {
+  const stageBands = orderedStages.map((stg, idx) => {
     const width = Math.round(rawStageWidths[idx] * scaleX)
+    const pal = stagePalette[stg] || stagePalette['测试执行']
     const band = {
       stage: stg,
       x: curStageX,
@@ -1703,7 +1719,7 @@ const planComputed = computed(() => {
       cols: stageColCounts[stg],
       colWidth: Math.min(220, Math.round(PLAN_COL_W * scaleX)),
       stepCount: stageActionCounts[stg],
-      ...stagePalette[stg]
+      ...pal
     }
     curStageX += width
     return band
@@ -1724,7 +1740,9 @@ const planComputed = computed(() => {
       const allPaths: string[] = (Array.isArray(sr.paths) ? sr.paths : Array.isArray(sr.metrics) ? sr.metrics : [])
         .map((p: any) => (typeof p === 'string' ? p : p?.path || ''))
         .filter(Boolean)
-      const nodePaths = allPaths.filter(p => p.startsWith(`/root/${nodeName}/`))
+      const nodePaths = allPaths.filter(
+        p => p.startsWith(`/root/${nodeName}/`) || p.startsWith(`/${nodeName}/`)
+      )
       const explicitlyListed = Array.isArray(sr.nodes) && sr.nodes.includes(nodeName)
 
       if (nodePaths.length > 0 || explicitlyListed) {
@@ -2546,6 +2564,27 @@ const runtimeComputed = computed(() => {
     测试执行: { fill: '#EFF6FF', stroke: '#93C5FD', text: '#1D4ED8' },
     环境清理: { fill: '#F0FDF4', stroke: '#86EFAC', text: '#15803D' }
   }
+  const runtimeStages: string[] = (() => {
+    if (Array.isArray(ar?.phase_order) && ar!.phase_order!.length > 0) {
+      return ar!.phase_order!
+    }
+    if (Array.isArray(props.flowGraph?.phase_order) && props.flowGraph!.phase_order!.length > 0) {
+      return props.flowGraph!.phase_order!
+    }
+    const seen: string[] = []
+    for (const it of rawItems) {
+      if (!it.isSkipped && it.stage && !seen.includes(it.stage)) seen.push(it.stage)
+    }
+    if (seen.some(s => !DEFAULT_STAGES.includes(s))) {
+      return [
+        '环境准备',
+        ...seen.filter(s => s !== '环境准备' && s !== '环境清理'),
+        '环境清理'
+      ]
+    }
+    return DEFAULT_STAGES
+  })()
+
   const stageSpans: Array<{
     stage: string
     x1: number
@@ -2554,7 +2593,7 @@ const runtimeComputed = computed(() => {
     stroke: string
     text: string
   }> = []
-  for (const stg of STAGES) {
+  for (const stg of runtimeStages) {
     const stgItems = rawItems.filter(it => !it.isSkipped && it.stage === stg)
     if (stgItems.length === 0) continue
     const minS = Math.min(...stgItems.map(it => it.startMs))

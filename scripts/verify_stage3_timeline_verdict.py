@@ -93,7 +93,7 @@ def find_tree_node(tree_node: Dict[str, Any], target_path: str) -> Optional[Dict
 
 def strip_locations(obj: Any) -> Any:
     if isinstance(obj, dict):
-        return {k: strip_locations(v) for k, v in obj.items() if k not in ("_line", "_col")}
+        return {k: strip_locations(v) for k, v in obj.items() if k not in ("_line", "_col", "line", "column")}
     if isinstance(obj, list):
         return [strip_locations(x) for x in obj]
     return obj
@@ -483,9 +483,9 @@ def verify_skewed_node_clock_compensation(cli: HttpClient, tcp_port: int) -> Non
 
         # Start a short run and inject a SAMPLE_BATCH stamped with the skewed node clock (+750ms)
         sample_dsl = """
-用例 "跨主机时钟偏差采样换算验证"
-阶段 测试执行 {
-  步骤 E_HOLD [1号无人艇] 等待 600ms
+case "跨主机时钟偏差采样换算验证"
+phase "测试执行" {
+  wait E_HOLD 600ms
 }
 """.strip()
         _, sres = cli.post("/api/runs/start", {"dsl_text": sample_dsl})
@@ -507,7 +507,7 @@ def verify_skewed_node_clock_compensation(cli: HttpClient, tcp_port: int) -> Non
                     "run_id": rid,
                     "stage": "测试执行",
                     "node_name": node_name,
-                    "metric_path": f"/root/{node_name}/主机与进程监控/主机CPU占用率",
+                    "metric_path": f"/root/{node_name}/被测软件/宿主与进程状态/主机CPU占用率",
                     "timestamp_ms": skewed_sample_ts,
                     "value_text": "12.5",
                     "numeric_value": 12.5
@@ -563,8 +563,8 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
 
     # Detect whether 1号无人艇 has a live Docker CRMS container or should use HttpPortDriver TCP port transitions
     usv1_tree = cli.get("/api/tree?node=" + urllib.parse.quote("1号无人艇") + "&refresh=1")
-    crms_state_node = find_tree_node(usv1_tree, "/root/1号无人艇/主机与进程监控/业务容器运行状态")
-    fault_cmd_node = find_tree_node(usv1_tree, "/root/1号无人艇/故障注入控制/注入网卡延迟与丢包")
+    crms_state_node = find_tree_node(usv1_tree, "/root/1号无人艇/被测软件/宿主与进程状态/业务容器运行状态")
+    fault_cmd_node = find_tree_node(usv1_tree, "/root/1号无人艇/测试站组件/网络链路控制/注入网卡延迟与丢包")
     crms_state_val = (
         (crms_state_node.get("data", {}).get("value") if isinstance(crms_state_node.get("data"), dict) else None)
         or crms_state_node.get("value")
@@ -578,22 +578,30 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
         usv1_cli_port = local_cluster.usv1_probe_port
     print(f"状态跳变驱动模式: {'Docker容器故障定时自动恢复模式' if use_docker_fault else f'本地TCP端口探测模式 (port={usv1_cli_port})'}")
 
-    print("\n=== [Check 1] 阶段三语法特性 (时间窗口 / 当 EventWatcher / 扩展观察) 双向编译无损转换验证 ===")
+    print("\n=== [Check 1] 阶段三语法特性 (window / when EventWatcher / observe) 双向编译无损转换验证 ===")
     roundtrip_dsl = """
-用例 "阶段三双向转换校验"
-阶段 环境准备 {
-  步骤 S1 [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-}
-阶段 测试执行 {
-  当 W_RT (/root/1号无人艇/故障注入控制/当前激活故障数 >= 1) 延迟 150ms {
-    步骤 W_RT_ACT [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {}
+case "阶段三双向转换校验"
+setup {
+  task S1 on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
   }
-  步骤 E1 [1号无人艇] 等待 100ms
-  步骤 E2 [1号无人艇] 时间窗口 [200ms, 1200ms] 相对 E1 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-  步骤 E3 [1号无人艇] 断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0 限时 500ms 扩展观察 1500ms
 }
-阶段 环境清理 {
-  步骤 C1 [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+phase "测试执行" {
+  when W_RT (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 >= 1), delay 150ms {
+    task W_RT_ACT on 2号无人艇 {
+      exec /测试站组件/网络链路控制/清除全部故障
+    }
+  }
+  wait E1 100ms
+  task E2 on 1号无人艇 window [200ms, 1200ms] after E1 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
+  assert E3 (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0) within 500ms, observe 1500ms
+}
+cleanup {
+  task C1 on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     _, c1 = cli.post("/api/compiler/parse", {"dsl_text": roundtrip_dsl})
@@ -605,16 +613,22 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
 
     print("\n=== [Check 2A] TimelineController 正常时间窗口等待与准时放行 (PASS_ON_TIME) ===")
     tw_ok_dsl = """
-用例 "时间窗口准时等待放行验证"
-阶段 环境准备 {
-  步骤 S_INIT [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+case "时间窗口准时等待放行验证"
+setup {
+  task S_INIT on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
-阶段 测试执行 {
-  步骤 E_BASE [1号无人艇] 等待 80ms
-  步骤 E_ONTIME [1号无人艇] 时间窗口 [380ms, 1600ms] 相对 E_BASE 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+phase "测试执行" {
+  wait E_BASE 80ms
+  task E_ONTIME on 1号无人艇 window [380ms, 1600ms] after E_BASE {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
-阶段 环境清理 {
-  步骤 C_END [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+cleanup {
+  task C_END on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     _, start_2a = cli.post("/api/runs/start", {"dsl_text": tw_ok_dsl})
@@ -632,11 +646,13 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
 
     print("\n=== [Check 2B] TimelineController 前置耗时超出 time_window 判定 TIMELINE_CONFLICT 并安全清理 ===")
     static_conflict_dsl = """
-用例 "静态等待超界由StnPlanner开测前拦截验证"
-阶段 测试执行 {
-  步骤 E_REF [1号无人艇] 等待 50ms
-  步骤 E_STATIC_WAIT [1号无人艇] 等待 850ms
-  步骤 E_VIOLATE [1号无人艇] 时间窗口 [100ms, 350ms] 相对 E_REF 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+case "静态等待超界由StnPlanner开测前拦截验证"
+phase "测试执行" {
+  wait E_REF 50ms
+  wait E_STATIC_WAIT 850ms
+  task E_VIOLATE on 1号无人艇 window [100ms, 350ms] after E_REF {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     sc_code, sc_res = cli.post("/api/runs/start", {"dsl_text": static_conflict_dsl}, allow_4xx=True)
@@ -678,18 +694,28 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
     slow_th.start()
 
     tw_fail_dsl = f"""
-用例 "前置步骤运行期超界触发TIMELINE_CONFLICT验证"
-阶段 环境准备 {{
-  步骤 S_PREP [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
+case "前置步骤运行期超界触发TIMELINE_CONFLICT验证"
+setup {{
+  task S_PREP on 1号无人艇 {{
+    exec /测试站组件/网络链路控制/清除全部故障
+  }}
 }}
-阶段 测试执行 {{
-  步骤 E_REF [1号无人艇] 等待 50ms
-  步骤 E_DELAY [1号无人艇] 调用 /root/1号无人艇/端口与接口状态/请求HTTP状态接口 {{ host: "127.0.0.1", port: {slow_port}, path: "/slow", timeout_ms: 3000 }}
-  步骤 E_VIOLATE [1号无人艇] 时间窗口 [100ms, 350ms] 相对 E_REF 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
-  步骤 E_SHOULD_ABORT [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {{}}
+phase "测试执行" {{
+  wait E_REF 50ms
+  task E_DELAY on 1号无人艇 {{
+    exec /测试站组件/测试输入控制/请求HTTP状态接口 with {{ host: "127.0.0.1", port: {slow_port}, path: "/slow", timeout_ms: 3000 }}
+  }}
+  task E_VIOLATE on 1号无人艇 window [100ms, 350ms] after E_REF {{
+    exec /测试站组件/网络链路控制/清除全部故障
+  }}
+  task E_SHOULD_ABORT on 2号无人艇 {{
+    exec /测试站组件/网络链路控制/清除全部故障
+  }}
 }}
-阶段 环境清理 {{
-  步骤 C_MUST_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
+cleanup {{
+  task C_MUST_CLEAN on 1号无人艇 {{
+    exec /测试站组件/网络链路控制/清除全部故障
+  }}
 }}
 """.strip()
     try:
@@ -726,29 +752,37 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
     responder_late: Optional[DelayedTcpResponder] = None
     if use_docker_fault:
         late_dsl = """
-用例 "扩展观察期晚恢复判定FAIL_TIMEOUT_LATE验证"
-阶段 环境准备 {
-  步骤 S_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-  步骤 S_INJ [1号无人艇] 注入故障 /root/1号无人艇/故障注入控制/注入网卡延迟与丢包 { delay_ms: 5, jitter_ms: 0, loss_pct: 0.0, peer_ip: "172.28.10.254", duration_ms: 1400 }
+case "扩展观察期晚恢复判定FAIL_TIMEOUT_LATE验证"
+setup {
+  task S_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+    exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 5, jitter_ms: 0, loss_pct: 0.0, peer_ip: "172.28.10.254", duration_ms: 1400 }
+  }
 }
-阶段 测试执行 {
-  步骤 A_LATE [1号无人艇] 断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0 限时 450ms 扩展观察 2400ms
+phase "测试执行" {
+  assert A_LATE (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0) within 450ms, observe 2400ms
 }
-阶段 环境清理 {
-  步骤 C_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+cleanup {
+  task C_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     else:
         late_dsl = """
-用例 "扩展观察期晚恢复判定FAIL_TIMEOUT_LATE验证"
-阶段 环境准备 {
-  步骤 S_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+case "扩展观察期晚恢复判定FAIL_TIMEOUT_LATE验证"
+setup {
+  task S_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
-阶段 测试执行 {
-  步骤 A_LATE [1号无人艇] 断言 /root/1号无人艇/端口与接口状态/CLI端口可达 == true 限时 450ms 扩展观察 2400ms
+phase "测试执行" {
+  assert A_LATE (/1号无人艇/被测软件/端口与接口状态/CLI端口可达 == true) within 450ms, observe 2400ms
 }
-阶段 环境清理 {
-  步骤 C_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+cleanup {
+  task C_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
         responder_late = DelayedTcpResponder(usv1_cli_port, open_after_sec=1.05, hold_open_sec=2.5)
@@ -779,30 +813,38 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
     print("\n=== [Check 3B] 扩展观察期结束仍未恢复判定 FAIL_FUNCTIONAL (FAIL_UNRECOVERED) ===")
     if use_docker_fault:
         unrec_dsl = """
-用例 "扩展观察期彻底未恢复判定FAIL_FUNCTIONAL验证"
-阶段 环境准备 {
-  步骤 S_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-  步骤 S_INJ_LONG [1号无人艇] 注入故障 /root/1号无人艇/故障注入控制/注入网卡延迟与丢包 { delay_ms: 5, jitter_ms: 0, loss_pct: 0.0, peer_ip: "172.28.10.254", duration_ms: 5000 }
+case "扩展观察期彻底未恢复判定FAIL_FUNCTIONAL验证"
+setup {
+  task S_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+    exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 5, jitter_ms: 0, loss_pct: 0.0, peer_ip: "172.28.10.254", duration_ms: 5000 }
+  }
 }
-阶段 测试执行 {
-  步骤 A_UNREC [1号无人艇] 断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0 限时 400ms 扩展观察 650ms
+phase "测试执行" {
+  assert A_UNREC (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0) within 400ms, observe 650ms
 }
-阶段 环境清理 {
-  步骤 C_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+cleanup {
+  task C_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     else:
         time.sleep(0.45)  # Ensure previous temporary listener is closed and port refreshes to false
         unrec_dsl = """
-用例 "扩展观察期彻底未恢复判定FAIL_FUNCTIONAL验证"
-阶段 环境准备 {
-  步骤 S_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+case "扩展观察期彻底未恢复判定FAIL_FUNCTIONAL验证"
+setup {
+  task S_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
-阶段 测试执行 {
-  步骤 A_UNREC [1号无人艇] 断言 /root/1号无人艇/端口与接口状态/CLI端口可达 == true 限时 400ms 扩展观察 650ms
+phase "测试执行" {
+  assert A_UNREC (/1号无人艇/被测软件/端口与接口状态/CLI端口可达 == true) within 400ms, observe 650ms
 }
-阶段 环境清理 {
-  步骤 C_CLR [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+cleanup {
+  task C_CLR on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
 
@@ -836,38 +878,52 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
     responder_watch: Optional[DelayedTcpResponder] = None
     if use_docker_fault:
         watcher_dsl = """
-用例 "后台事件触发器自动响应验证"
-阶段 环境准备 {
-  步骤 S_PREP [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-}
-阶段 测试执行 {
-  当 W_STATE_CHANGE (/root/1号无人艇/故障注入控制/当前激活故障数 >= 1) 延迟 180ms {
-    步骤 W_DISPATCH_CMD [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {}
-    步骤 W_CHECK_ASSERT [1号无人艇] 断言 /root/1号无人艇/故障注入控制/当前激活故障数 >= 1
+case "后台事件触发器自动响应验证"
+setup {
+  task S_PREP on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
   }
-  步骤 E_IDLE [1号无人艇] 等待 300ms
-  步骤 E_MAKE_EVENT [1号无人艇] 注入故障 /root/1号无人艇/故障注入控制/注入网卡延迟与丢包 { delay_ms: 5, jitter_ms: 0, loss_pct: 0.0, peer_ip: "172.28.10.254", duration_ms: 2500 }
-  步骤 E_HOLD_STAGE [1号无人艇] 等待 900ms
 }
-阶段 环境清理 {
-  步骤 C_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+phase "测试执行" {
+  when W_STATE_CHANGE (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 >= 1), delay 180ms {
+    task W_DISPATCH_CMD on 2号无人艇 {
+      exec /测试站组件/网络链路控制/清除全部故障
+    }
+    assert W_CHECK_ASSERT (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 >= 1)
+  }
+  wait E_IDLE 300ms
+  task E_MAKE_EVENT on 1号无人艇 {
+    exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 5, jitter_ms: 0, loss_pct: 0.0, peer_ip: "172.28.10.254", duration_ms: 2500 }
+  }
+  wait E_HOLD_STAGE 900ms
+}
+cleanup {
+  task C_CLEAN on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     else:
         watcher_dsl = """
-用例 "后台事件触发器自动响应验证"
-阶段 环境准备 {
-  步骤 S_PREP [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-}
-阶段 测试执行 {
-  当 W_STATE_CHANGE (/root/1号无人艇/端口与接口状态/CLI端口可达 == true) 延迟 180ms {
-    步骤 W_DISPATCH_CMD [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {}
-    步骤 W_CHECK_ASSERT [1号无人艇] 断言 /root/1号无人艇/端口与接口状态/CLI端口可达 == true
+case "后台事件触发器自动响应验证"
+setup {
+  task S_PREP on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
   }
-  步骤 E_HOLD_STAGE [1号无人艇] 等待 1700ms
 }
-阶段 环境清理 {
-  步骤 C_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+phase "测试执行" {
+  when W_STATE_CHANGE (/1号无人艇/被测软件/端口与接口状态/CLI端口可达 == true), delay 180ms {
+    task W_DISPATCH_CMD on 2号无人艇 {
+      exec /测试站组件/网络链路控制/清除全部故障
+    }
+    assert W_CHECK_ASSERT (/1号无人艇/被测软件/端口与接口状态/CLI端口可达 == true)
+  }
+  wait E_HOLD_STAGE 1700ms
+}
+cleanup {
+  task C_CLEAN on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
         responder_watch = DelayedTcpResponder(usv1_cli_port, open_after_sec=0.35, hold_open_sec=2.0)
@@ -916,15 +972,17 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
     print("\n=== [Check 5] 测试系统侧异常分层结论 (ENV_SETUP_FAILED / USER_CANCELLED / NODE_OFFLINE) 验证 ===")
     # 5A: ENV_SETUP_FAILED
     env_err_dsl = """
-用例 "环境准备失败分层判定验证"
-阶段 环境准备 {
-  步骤 S_BAD_ENV [1号无人艇] 断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 999
+case "环境准备失败分层判定验证"
+setup {
+  assert S_BAD_ENV (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 999)
 }
-阶段 测试执行 {
-  步骤 E_SKIP [1号无人艇] 等待 100ms
+phase "测试执行" {
+  wait E_SKIP 100ms
 }
-阶段 环境清理 {
-  步骤 C_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+cleanup {
+  task C_CLEAN on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     _, start_5a = cli.post("/api/runs/start", {"dsl_text": env_err_dsl})
@@ -937,12 +995,14 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
 
     # 5B: USER_CANCELLED
     cancel_dsl = """
-用例 "用户手动取消分层判定验证"
-阶段 测试执行 {
-  步骤 E_LONG_WAIT [1号无人艇] 等待 5000ms
+case "用户手动取消分层判定验证"
+phase "测试执行" {
+  wait E_LONG_WAIT 5000ms
 }
-阶段 环境清理 {
-  步骤 C_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+cleanup {
+  task C_CLEAN on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
     _, start_5b = cli.post("/api/runs/start", {"dsl_text": cancel_dsl})
@@ -960,15 +1020,21 @@ def run_all_verifications(cli: HttpClient, local_cluster: Optional[LocalIsolated
     if offline_nodes:
         off_target = offline_nodes[0]
         offline_dsl = f"""
-用例 "受控节点离线分层判定验证"
-阶段 环境准备 {{
-  步骤 S_OK [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
+case "受控节点离线分层判定验证"
+setup {{
+  task S_OK on 1号无人艇 {{
+    exec /测试站组件/网络链路控制/清除全部故障
+  }}
 }}
-阶段 测试执行 {{
-  步骤 E_OFF [{off_target}] 等待 100ms
+phase "测试执行" {{
+  task E_OFF on {off_target} {{
+    wait 100ms
+  }}
 }}
-阶段 环境清理 {{
-  步骤 C_CLEAN [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {{}}
+cleanup {{
+  task C_CLEAN on 1号无人艇 {{
+    exec /测试站组件/网络链路控制/清除全部故障
+  }}
 }}
 """.strip()
         _, start_5c = cli.post("/api/runs/start", {"dsl_text": offline_dsl})

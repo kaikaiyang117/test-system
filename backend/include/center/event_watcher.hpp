@@ -28,6 +28,9 @@ public:
                                                        const nlohmann::json& assert_res)>;
     using TriggerRecordedCallback = std::function<void(const std::string& watcher_id,
                                                        int64_t steady_ms)>;
+    using CustomItemCallback = std::function<bool(const std::string& run_id,
+                                                  const std::string& stage_name,
+                                                  const nlohmann::json& item)>;
 
     EventWatcher(TaskDispatcher& dispatcher,
                  AssertionEvaluator& assertion_eval,
@@ -43,6 +46,7 @@ public:
     void setStepResultCallback(StepResultCallback cb) { on_step_result_ = std::move(cb); }
     void setAssertionResultCallback(AssertionResultCallback cb) { on_assertion_result_ = std::move(cb); }
     void setTriggerRecordedCallback(TriggerRecordedCallback cb) { on_trigger_recorded_ = std::move(cb); }
+    void setCustomItemCallback(CustomItemCallback cb) { on_custom_item_ = std::move(cb); }
 
     void startStageWatchers(const std::string& run_id,
                             const std::string& stage_name,
@@ -97,6 +101,7 @@ private:
     StepResultCallback on_step_result_;
     AssertionResultCallback on_assertion_result_;
     TriggerRecordedCallback on_trigger_recorded_;
+    CustomItemCallback on_custom_item_;
 
     std::atomic<bool> polling_active_{false};
     std::mutex mtx_;

@@ -65,7 +65,7 @@ nlohmann::json mergeSubtreeSummarySafe(const nlohmann::json& prev_tree,
             auto it = cached_commands.find(p);
             if (it != cached_commands.end()) {
                 const nlohmann::json* prev_cmd = it->second;
-                for (const char* k : {"params", "paramDefs", "description", "lockPrefixes", "timeout_ms"}) {
+                for (const char* k : {"params", "paramDefs", "description", "lockPrefixes", "sideEffect", "precondition", "timeout_ms"}) {
                     if (prev_cmd->contains(k)) {
                         j[k] = (*prev_cmd)[k];
                     }
@@ -649,8 +649,8 @@ nlohmann::json GlobalResourceTree::getClusterConfigJson() const {
 }
 
 std::optional<nlohmann::json> GlobalResourceTree::readGlobalValue(const std::string& query) const {
-    // Extract /root/<节点名>/...
-    std::string q = query;
+    // Extract /root/<节点名>/... (supports shorthand /<节点名>/...)
+    std::string q = ResourceTree::canonicalizeGlobalPath(query);
     if (q.rfind("/root/", 0) == 0) {
         std::string rest = q.substr(6);
         auto slash = rest.find('/');
@@ -664,7 +664,52 @@ std::optional<nlohmann::json> GlobalResourceTree::readGlobalValue(const std::str
     return ResourceTree::queryFrontendTreeJson(global_tree, q);
 }
 
-std::optional<int> GlobalResourceTree::getCommandTimeoutMs(const std::string& path) const {
+nlohmann::json GlobalResourceTree::getCommandMetadata(const std::string& raw_path) const {
+    std::string path = ResourceTree::canonicalizeGlobalPath(raw_path);
+    if (path.rfind("/root/", 0) != 0) return nlohmann::json::object();
+    std::string rest = path.substr(6);
+    auto slash = rest.find('/');
+    std::string node_name = (slash == std::string::npos) ? rest : rest.substr(0, slash);
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it == nodes_.end() || it->second.subtree.empty()) return nlohmann::json::object();
+
+    std::vector<std::string> parts;
+    std::stringstream ss(path);
+    std::string seg;
+    while (std::getline(ss, seg, '/')) {
+        if (!seg.empty()) parts.push_back(seg);
+    }
+    const nlohmann::json* cur = &it->second.subtree;
+    std::size_t start_idx = (!parts.empty() && parts[0] == "root") ? 1 : 0;
+    for (std::size_t i = start_idx; i < parts.size(); ++i) {
+        if (!cur->contains("children") || !(*cur)["children"].is_array()) return nlohmann::json::object();
+        const nlohmann::json* next = nullptr;
+        for (const auto& ch : (*cur)["children"]) {
+            if (ch.value("resourceName", "") == parts[i]) {
+                next = &ch;
+                break;
+            }
+        }
+        if (!next) return nlohmann::json::object();
+        cur = next;
+    }
+    if (cur->value("resourceType", "") != "Command") return nlohmann::json::object();
+    return *cur;
+}
+
+std::string GlobalResourceTree::getNodeBusinessIp(const std::string& node_name) const {
+    std::shared_lock<std::shared_mutex> lk(mtx_);
+    auto it = nodes_.find(node_name);
+    if (it != nodes_.end()) return it->second.ip;
+    for (const auto& [_, e] : nodes_) {
+        if (e.slug == node_name) return e.ip;
+    }
+    return "";
+}
+
+std::optional<int> GlobalResourceTree::getCommandTimeoutMs(const std::string& raw_path) const {
+    std::string path = ResourceTree::canonicalizeGlobalPath(raw_path);
     if (path.rfind("/root/", 0) != 0) return std::nullopt;
     std::string rest = path.substr(6);
     auto slash = rest.find('/');

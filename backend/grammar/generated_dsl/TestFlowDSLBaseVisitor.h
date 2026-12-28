@@ -25,59 +25,99 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitTopElement(TestFlowDSLParser::TopElementContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitRoleDecl(TestFlowDSLParser::RoleDeclContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitParamDecl(TestFlowDSLParser::ParamDeclContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitStageBlock(TestFlowDSLParser::StageBlockContext *ctx) override {
+  virtual std::any visitSetupBlock(TestFlowDSLParser::SetupBlockContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitStageName(TestFlowDSLParser::StageNameContext *ctx) override {
+  virtual std::any visitPhaseBlock(TestFlowDSLParser::PhaseBlockContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitStageElement(TestFlowDSLParser::StageElementContext *ctx) override {
+  virtual std::any visitCleanupBlock(TestFlowDSLParser::CleanupBlockContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitSampleDecl(TestFlowDSLParser::SampleDeclContext *ctx) override {
+  virtual std::any visitPhaseClause(TestFlowDSLParser::PhaseClauseContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitTableSubscribeClause(TestFlowDSLParser::TableSubscribeClauseContext *ctx) override {
+  virtual std::any visitPhaseElement(TestFlowDSLParser::PhaseElementContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitTableSubscribeDecl(TestFlowDSLParser::TableSubscribeDeclContext *ctx) override {
+  virtual std::any visitSubscribeDecl(TestFlowDSLParser::SubscribeDeclContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitRebindDecl(TestFlowDSLParser::RebindDeclContext *ctx) override {
+  virtual std::any visitSubscribeTargets(TestFlowDSLParser::SubscribeTargetsContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitEventWatcherDecl(TestFlowDSLParser::EventWatcherDeclContext *ctx) override {
+  virtual std::any visitSubClause(TestFlowDSLParser::SubClauseContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitStageItem(TestFlowDSLParser::StageItemContext *ctx) override {
+  virtual std::any visitWhenDecl(TestFlowDSLParser::WhenDeclContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitTimeWindowClause(TestFlowDSLParser::TimeWindowClauseContext *ctx) override {
+  virtual std::any visitFlowStmt(TestFlowDSLParser::FlowStmtContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitStepModifier(TestFlowDSLParser::StepModifierContext *ctx) override {
+  virtual std::any visitRetrieveAssignStmt(TestFlowDSLParser::RetrieveAssignStmtContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitStepStmt(TestFlowDSLParser::StepStmtContext *ctx) override {
+  virtual std::any visitTaskBlock(TestFlowDSLParser::TaskBlockContext *ctx) override {
     return visitChildren(ctx);
   }
 
-  virtual std::any visitLegacyBranchStmt(TestFlowDSLParser::LegacyBranchStmtContext *ctx) override {
+  virtual std::any visitTaskClause(TestFlowDSLParser::TaskClauseContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitNodeTarget(TestFlowDSLParser::NodeTargetContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitNodeRef(TestFlowDSLParser::NodeRefContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitLocalExecOp(TestFlowDSLParser::LocalExecOpContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitLocalWaitOp(TestFlowDSLParser::LocalWaitOpContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitWaitFixedStmt(TestFlowDSLParser::WaitFixedStmtContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitWaitCondStmt(TestFlowDSLParser::WaitCondStmtContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitAssertStmt(TestFlowDSLParser::AssertStmtContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
+  virtual std::any visitAssertClause(TestFlowDSLParser::AssertClauseContext *ctx) override {
     return visitChildren(ctx);
   }
 
@@ -85,7 +125,7 @@ public:
     return visitChildren(ctx);
   }
 
-  virtual std::any visitParallelItem(TestFlowDSLParser::ParallelItemContext *ctx) override {
+  virtual std::any visitParallelClause(TestFlowDSLParser::ParallelClauseContext *ctx) override {
     return visitChildren(ctx);
   }
 
@@ -97,39 +137,7 @@ public:
     return visitChildren(ctx);
   }
 
-  virtual std::any visitActionBody(TestFlowDSLParser::ActionBodyContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitCallAction(TestFlowDSLParser::CallActionContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitFaultAction(TestFlowDSLParser::FaultActionContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitWaitAction(TestFlowDSLParser::WaitActionContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitWaitUntilAction(TestFlowDSLParser::WaitUntilActionContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitDrmsAction(TestFlowDSLParser::DrmsActionContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitAssertAction(TestFlowDSLParser::AssertActionContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitAssertTiming(TestFlowDSLParser::AssertTimingContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitObserveClause(TestFlowDSLParser::ObserveClauseContext *ctx) override {
+  virtual std::any visitOptionalBlock(TestFlowDSLParser::OptionalBlockContext *ctx) override {
     return visitChildren(ctx);
   }
 
@@ -157,19 +165,11 @@ public:
     return visitChildren(ctx);
   }
 
+  virtual std::any visitExprOperand(TestFlowDSLParser::ExprOperandContext *ctx) override {
+    return visitChildren(ctx);
+  }
+
   virtual std::any visitCompareOp(TestFlowDSLParser::CompareOpContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitNodeList(TestFlowDSLParser::NodeListContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitBracketTarget(TestFlowDSLParser::BracketTargetContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitNodeRef(TestFlowDSLParser::NodeRefContext *ctx) override {
     return visitChildren(ctx);
   }
 
@@ -186,10 +186,6 @@ public:
   }
 
   virtual std::any visitScalarNumber(TestFlowDSLParser::ScalarNumberContext *ctx) override {
-    return visitChildren(ctx);
-  }
-
-  virtual std::any visitTextValue(TestFlowDSLParser::TextValueContext *ctx) override {
     return visitChildren(ctx);
   }
 

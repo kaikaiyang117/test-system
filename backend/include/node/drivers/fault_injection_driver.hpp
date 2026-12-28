@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <nlohmann/json.hpp>
 #include "common/resource_tree.hpp"
 #include "node/fault_recovery_timer.hpp"
@@ -34,8 +35,13 @@ private:
     void ensureProcessResumed() const;
 
     nlohmann::json cfg_;
+    std::string resolvePeerIp(const nlohmann::json& args, std::string* err_out = nullptr) const;
+    static int64_t extractFaultDurationMs(const nlohmann::json& args, int64_t def_ms);
+
     std::string node_name_;
     std::string base_path_;
+    std::string host_obs_path_;
+    std::unordered_map<std::string, std::string> peer_node_ips_;
     CarrierMode carrier_mode_ = CarrierMode::None;
     std::string container_name_;
     std::string fault_target_nic_;

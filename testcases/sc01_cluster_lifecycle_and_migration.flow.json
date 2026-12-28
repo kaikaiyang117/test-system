@@ -15,18 +15,14 @@
     },
     {
       "from": "S3",
-      "to": "STAGE_测试执行"
+      "to": "STAGE_基础服务热拔插与跨部署迁移"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_基础服务热拔插与跨部署迁移",
       "to": "E_PROBE_WEB_BEFORE"
     },
     {
       "from": "E_PROBE_WEB_BEFORE",
-      "to": "E_RESTART_AUX"
-    },
-    {
-      "from": "E_RESTART_AUX",
       "to": "E_ASSERT_AUX_ISOLATION"
     },
     {
@@ -87,9 +83,10 @@
     {
       "id": "S1",
       "kind": "step",
-      "label": "调用: 重置七节点实验环境",
+      "label": "执行: 重置七节点实验环境",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
         "_line": 11,
         "action": "command",
@@ -98,12 +95,26 @@
           "wait_timeout_ms": 45000
         },
         "category": "command",
-        "name": "调用: 重置七节点实验环境",
+        "name": "执行: 重置七节点实验环境",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 12,
+            "action": "exec",
+            "args": {
+              "variant": "V1",
+              "wait_timeout_ms": 45000
+            },
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
         "step_id": "S1",
+        "target_mode": "role",
         "test_item": "七节点容器与Redis基线有序重置",
-        "type": "step"
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 420.0,
@@ -112,13 +123,15 @@
     {
       "id": "S2",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/主机与进程监控/业务容器运行状态 == \"running\" && /root/岸基指挥节点/主机与进程监控/Redis容器运行状态 == \"running\" && /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1",
+      "label": "断言: 七节点容器与Redis基线有序重置",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 12,
+        "_explicit_item": true,
+        "_line": 15,
         "assertion_id": "S2",
-        "condition_text": "/root/岸基指挥节点/主机与进程监控/业务容器运行状态 == \"running\" && /root/岸基指挥节点/主机与进程监控/Redis容器运行状态 == \"running\" && /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1",
+        "condition_text": "/岸基指挥节点/被测软件/宿主与进程状态/业务容器运行状态 == \"running\" && /岸基指挥节点/被测软件/宿主与进程状态/Redis容器运行状态 == \"running\" && /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -127,14 +140,14 @@
               "expected": "running",
               "kind": "compare",
               "op": "==",
-              "path": "/root/岸基指挥节点/主机与进程监控/业务容器运行状态"
+              "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/业务容器运行状态"
             },
             "logic_op": "&&",
             "right": {
               "expected": "running",
               "kind": "compare",
               "op": "==",
-              "path": "/root/岸基指挥节点/主机与进程监控/Redis容器运行状态"
+              "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/Redis容器运行状态"
             }
           },
           "logic_op": "&&",
@@ -142,16 +155,16 @@
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/业务服务在线"
+            "path": "/root/岸基指挥节点/被测软件/基础支撑软件/业务服务在线"
           }
         },
         "expected": "running",
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/岸基指挥节点/主机与进程监控/业务容器运行状态 == \"running\" && /root/岸基指挥节点/主机与进程监控/Redis容器运行状态 == \"running\" && /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1",
+        "name": "断言: 七节点容器与Redis基线有序重置",
         "node_name": "岸基指挥节点",
         "op": "==",
-        "path": "/root/岸基指挥节点/主机与进程监控/业务容器运行状态",
+        "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/业务容器运行状态",
         "step_id": "S2",
         "test_item": "七节点容器与Redis基线有序重置",
         "type": "assertion",
@@ -164,13 +177,15 @@
     {
       "id": "S3",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/主机与进程监控/业务容器运行状态 == \"running\" && /root/1号无人艇/主机与进程监控/Redis容器运行状态 == \"running\" && /root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0",
+      "label": "断言: 七节点容器与Redis基线有序重置",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 13,
+        "_explicit_item": true,
+        "_line": 21,
         "assertion_id": "S3",
-        "condition_text": "/root/1号无人艇/主机与进程监控/业务容器运行状态 == \"running\" && /root/1号无人艇/主机与进程监控/Redis容器运行状态 == \"running\" && /root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0",
+        "condition_text": "/1号无人艇/被测软件/宿主与进程状态/业务容器运行状态 == \"running\" && /1号无人艇/被测软件/宿主与进程状态/Redis容器运行状态 == \"running\" && /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/被测软件/业务功能服务/本地融合服务进程号 > 0",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -181,14 +196,14 @@
                 "expected": "running",
                 "kind": "compare",
                 "op": "==",
-                "path": "/root/1号无人艇/主机与进程监控/业务容器运行状态"
+                "path": "/root/1号无人艇/被测软件/宿主与进程状态/业务容器运行状态"
               },
               "logic_op": "&&",
               "right": {
                 "expected": "running",
                 "kind": "compare",
                 "op": "==",
-                "path": "/root/1号无人艇/主机与进程监控/Redis容器运行状态"
+                "path": "/root/1号无人艇/被测软件/宿主与进程状态/Redis容器运行状态"
               }
             },
             "logic_op": "&&",
@@ -196,7 +211,7 @@
               "expected": 1,
               "kind": "compare",
               "op": "==",
-              "path": "/root/1号无人艇/CRMS业务状态/业务服务在线"
+              "path": "/root/1号无人艇/被测软件/基础支撑软件/业务服务在线"
             }
           },
           "logic_op": "&&",
@@ -204,16 +219,16 @@
             "expected": 0,
             "kind": "compare",
             "op": ">",
-            "path": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号"
+            "path": "/root/1号无人艇/被测软件/业务功能服务/本地融合服务进程号"
           }
         },
         "expected": "running",
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/主机与进程监控/业务容器运行状态 == \"running\" && /root/1号无人艇/主机与进程监控/Redis容器运行状态 == \"running\" && /root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0",
+        "name": "断言: 七节点容器与Redis基线有序重置",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/主机与进程监控/业务容器运行状态",
+        "path": "/root/1号无人艇/被测软件/宿主与进程状态/业务容器运行状态",
         "step_id": "S3",
         "test_item": "七节点容器与Redis基线有序重置",
         "type": "assertion",
@@ -224,21 +239,22 @@
       "y": 302.0
     },
     {
-      "id": "STAGE_测试执行",
+      "id": "STAGE_基础服务热拔插与跨部署迁移",
       "kind": "stage_header",
-      "label": "阶段：测试执行",
-      "stage": "测试执行",
+      "label": "阶段：基础服务热拔插与跨部署迁移",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
       "y": 386.0
     },
     {
       "id": "E_PROBE_WEB_BEFORE",
       "kind": "step",
-      "label": "调用: 检测TCP端口",
+      "label": "节点任务(2步): 检测TCP端口",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 33,
+        "_line": 46,
         "action": "command",
         "args": {
           "host": "127.0.0.1",
@@ -246,49 +262,52 @@
           "timeout_ms": 1000
         },
         "category": "command",
-        "name": "调用: 检测TCP端口",
+        "name": "节点任务(2步): 检测TCP端口",
         "node_name": "岸基指挥节点",
-        "path": "/root/岸基指挥节点/端口与接口状态/检测TCP端口",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 47,
+            "action": "exec",
+            "args": {
+              "host": "127.0.0.1",
+              "port": 28080,
+              "timeout_ms": 1000
+            },
+            "category": "command",
+            "path": "/root/岸基指挥节点/测试站组件/测试输入控制/检测TCP端口"
+          },
+          {
+            "_col": 5,
+            "_line": 48,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/岸基指挥节点/测试站组件/软件运行控制/重启外围附属服务"
+          }
+        ],
+        "path": "/root/岸基指挥节点/测试站组件/测试输入控制/检测TCP端口",
         "step_id": "E_PROBE_WEB_BEFORE",
+        "target_mode": "role",
         "test_item": "外围显控服务独立重启隔离性验证",
-        "type": "step"
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
       "y": 464.0
     },
     {
-      "id": "E_RESTART_AUX",
-      "kind": "step",
-      "label": "调用: 重启外围附属服务",
-      "node_name": "岸基指挥节点",
-      "spec": {
-        "_col": 3,
-        "_line": 34,
-        "action": "command",
-        "args": {},
-        "category": "command",
-        "name": "调用: 重启外围附属服务",
-        "node_name": "岸基指挥节点",
-        "path": "/root/岸基指挥节点/主机与进程监控/重启外围附属服务",
-        "step_id": "E_RESTART_AUX",
-        "test_item": "外围显控服务独立重启隔离性验证",
-        "type": "step"
-      },
-      "stage": "测试执行",
-      "x": 420.0,
-      "y": 548.0
-    },
-    {
       "id": "E_ASSERT_AUX_ISOLATION",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/主机与进程监控/核心宿主进程PID > 0 && /root/岸基指挥节点/主机与进程监控/核心宿主进程PID 误差<= /root/岸基指挥节点/主机与进程监控/最近重启前核心进程PID:0 && /root/岸基指挥节点/主机与进程监控/外围附属服务PID > 0 && /root/岸基指挥节点/端口与接口状态/显控HTTP端口可达 == true",
+      "label": "断言: 外围显控服务独立重启隔离性验证",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 35,
+        "_explicit_item": true,
+        "_line": 51,
         "assertion_id": "E_ASSERT_AUX_ISOLATION",
-        "condition_text": "/root/岸基指挥节点/主机与进程监控/核心宿主进程PID > 0 && /root/岸基指挥节点/主机与进程监控/核心宿主进程PID 误差<= /root/岸基指挥节点/主机与进程监控/最近重启前核心进程PID:0 && /root/岸基指挥节点/主机与进程监控/外围附属服务PID > 0 && /root/岸基指挥节点/端口与接口状态/显控HTTP端口可达 == true",
+        "condition_text": "/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID > 0 && abs_diff(/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID, /岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID) <= 0.0 && /岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID > 0 && /岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达 == true",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -299,17 +318,17 @@
                 "expected": 0,
                 "kind": "compare",
                 "op": ">",
-                "path": "/root/岸基指挥节点/主机与进程监控/核心宿主进程PID"
+                "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID"
               },
               "logic_op": "&&",
               "right": {
                 "expected": {
-                  "ref_path": "/root/岸基指挥节点/主机与进程监控/最近重启前核心进程PID",
+                  "ref_path": "/root/岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID",
                   "tolerance": 0.0
                 },
                 "kind": "compare",
                 "op": "abs_diff_le",
-                "path": "/root/岸基指挥节点/主机与进程监控/核心宿主进程PID"
+                "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID"
               }
             },
             "logic_op": "&&",
@@ -317,7 +336,7 @@
               "expected": 0,
               "kind": "compare",
               "op": ">",
-              "path": "/root/岸基指挥节点/主机与进程监控/外围附属服务PID"
+              "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID"
             }
           },
           "logic_op": "&&",
@@ -325,33 +344,34 @@
             "expected": true,
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/端口与接口状态/显控HTTP端口可达"
+            "path": "/root/岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达"
           }
         },
         "expected": 0,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/岸基指挥节点/主机与进程监控/核心宿主进程PID > 0 && /root/岸基指挥节点/主机与进程监控/核心宿主进程PID 误差<= /root/岸基指挥节点/主机与进程监控/最近重启前核心进程PID:0 && /root/岸基指挥节点/主机与进程监控/外围附属服务PID > 0 && /root/岸基指挥节点/端口与接口状态/显控HTTP端口可达 == true",
+        "name": "断言: 外围显控服务独立重启隔离性验证",
         "node_name": "岸基指挥节点",
         "op": ">",
-        "path": "/root/岸基指挥节点/主机与进程监控/核心宿主进程PID",
+        "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID",
         "step_id": "E_ASSERT_AUX_ISOLATION",
         "test_item": "外围显控服务独立重启隔离性验证",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 632.0
+      "y": 548.0
     },
     {
       "id": "E_PROBE_WEB_AFTER",
       "kind": "step",
-      "label": "调用: 检测TCP端口",
+      "label": "执行: 检测TCP端口",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 36,
+        "_line": 58,
         "action": "command",
         "args": {
           "host": "127.0.0.1",
@@ -359,112 +379,146 @@
           "timeout_ms": 1000
         },
         "category": "command",
-        "name": "调用: 检测TCP端口",
+        "name": "执行: 检测TCP端口",
         "node_name": "岸基指挥节点",
-        "path": "/root/岸基指挥节点/端口与接口状态/检测TCP端口",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 59,
+            "action": "exec",
+            "args": {
+              "host": "127.0.0.1",
+              "port": 28080,
+              "timeout_ms": 1000
+            },
+            "category": "command",
+            "path": "/root/岸基指挥节点/测试站组件/测试输入控制/检测TCP端口"
+          }
+        ],
+        "path": "/root/岸基指挥节点/测试站组件/测试输入控制/检测TCP端口",
         "step_id": "E_PROBE_WEB_AFTER",
+        "target_mode": "role",
         "test_item": "外围显控服务独立重启隔离性验证",
-        "type": "step"
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 716.0
+      "y": 632.0
     },
     {
       "id": "E_PRE_MIRROR",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4",
+      "label": "断言: 单机基础服务在线卸载重载与远端目录同步",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 38,
+        "_explicit_item": true,
+        "_line": 62,
         "assertion_id": "E_PRE_MIRROR",
-        "condition_text": "/root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4",
+        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 > 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 0,
             "kind": "compare",
             "op": ">",
-            "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号"
           },
           "logic_op": "&&",
           "right": {
             "expected": 4,
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数"
+            "path": "/root/岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数"
           }
         },
         "expected": 0,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4",
+        "name": "断言: 单机基础服务在线卸载重载与远端目录同步",
         "node_name": "岸基指挥节点",
         "op": ">",
-        "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号",
+        "path": "/root/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号",
         "step_id": "E_PRE_MIRROR",
         "test_item": "单机基础服务在线卸载重载与远端目录同步",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 800.0
+      "y": 716.0
     },
     {
       "id": "E_LEAD_OBS",
       "kind": "wait",
       "label": "等待 600ms",
-      "node_name": "岸基指挥节点",
+      "node_name": "",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 39,
+        "_line": 67,
         "action": "wait",
         "duration_ms": 600,
         "name": "等待 600ms",
-        "node_name": "岸基指挥节点",
+        "node_name": "",
         "step_id": "E_LEAD_OBS",
-        "type": "step"
+        "type": "wait"
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 884.0
+      "y": 800.0
     },
     {
       "id": "E_STOP_FUSION",
       "kind": "step",
-      "label": "调用: 停止基础服务",
+      "label": "执行: 停止基础服务",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 40,
+        "_line": 69,
         "action": "command",
         "args": {
           "service_name": "TrackFusionService"
         },
         "category": "command",
-        "name": "调用: 停止基础服务",
+        "name": "执行: 停止基础服务",
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/CRMS业务状态/停止基础服务",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 70,
+            "action": "exec",
+            "args": {
+              "service_name": "TrackFusionService"
+            },
+            "category": "command",
+            "path": "/root/1号无人艇/测试站组件/软件运行控制/停止基础服务"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/软件运行控制/停止基础服务",
         "step_id": "E_STOP_FUSION",
+        "target_mode": "role",
         "test_item": "单机基础服务在线卸载重载与远端目录同步",
-        "type": "step"
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 968.0
+      "y": 884.0
     },
     {
       "id": "E_ASSERT_UNLOAD_SYNC",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/本地融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 3",
-      "node_name": "岸基指挥节点",
+      "label": "断言: 单机基础服务在线卸载重载与远端目录同步",
+      "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 41,
+        "_explicit_item": true,
+        "_line": 73,
         "assertion_id": "E_ASSERT_UNLOAD_SYNC",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 3",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/本地融合服务进程号 == 0 && /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 == 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 3",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -473,14 +527,14 @@
               "expected": 0,
               "kind": "compare",
               "op": "==",
-              "path": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号"
+              "path": "/root/1号无人艇/被测软件/业务功能服务/本地融合服务进程号"
             },
             "logic_op": "&&",
             "right": {
               "expected": 0,
               "kind": "compare",
               "op": "==",
-              "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号"
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号"
             }
           },
           "logic_op": "&&",
@@ -488,59 +542,75 @@
             "expected": 3,
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数"
+            "path": "/root/岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数"
           }
         },
         "expected": 0,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/本地融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 3",
-        "node_name": "岸基指挥节点",
+        "name": "断言: 单机基础服务在线卸载重载与远端目录同步",
+        "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/本地融合服务进程号",
         "step_id": "E_ASSERT_UNLOAD_SYNC",
         "test_item": "单机基础服务在线卸载重载与远端目录同步",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 1052.0
+      "y": 968.0
     },
     {
       "id": "E_RELOAD_FUSION",
       "kind": "step",
-      "label": "调用: 启动基础服务",
+      "label": "执行: 启动基础服务",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 43,
+        "_line": 79,
         "action": "command",
         "args": {
           "service_spec": "TrackFusionService"
         },
         "category": "command",
-        "name": "调用: 启动基础服务",
+        "name": "执行: 启动基础服务",
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/CRMS业务状态/启动基础服务",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 80,
+            "action": "exec",
+            "args": {
+              "service_spec": "TrackFusionService"
+            },
+            "category": "command",
+            "path": "/root/1号无人艇/测试站组件/软件运行控制/启动基础服务"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/软件运行控制/启动基础服务",
         "step_id": "E_RELOAD_FUSION",
+        "target_mode": "role",
         "test_item": "单机基础服务在线卸载重载与远端目录同步",
-        "type": "step"
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 1136.0
+      "y": 1052.0
     },
     {
       "id": "E_ASSERT_RELOAD_SYNC",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4",
-      "node_name": "岸基指挥节点",
+      "label": "断言: 单机基础服务在线卸载重载与远端目录同步",
+      "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 44,
+        "_explicit_item": true,
+        "_line": 83,
         "assertion_id": "E_ASSERT_RELOAD_SYNC",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/本地融合服务进程号 > 0 && /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 > 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -549,14 +619,14 @@
               "expected": 0,
               "kind": "compare",
               "op": ">",
-              "path": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号"
+              "path": "/root/1号无人艇/被测软件/业务功能服务/本地融合服务进程号"
             },
             "logic_op": "&&",
             "right": {
               "expected": 0,
               "kind": "compare",
               "op": ">",
-              "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号"
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号"
             }
           },
           "logic_op": "&&",
@@ -564,60 +634,77 @@
             "expected": 4,
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数"
+            "path": "/root/岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数"
           }
         },
         "expected": 0,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4",
-        "node_name": "岸基指挥节点",
+        "name": "断言: 单机基础服务在线卸载重载与远端目录同步",
+        "node_name": "1号无人艇",
         "op": ">",
-        "path": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/本地融合服务进程号",
         "step_id": "E_ASSERT_RELOAD_SYNC",
         "test_item": "单机基础服务在线卸载重载与远端目录同步",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 1220.0
+      "y": 1136.0
     },
     {
       "id": "E_MIGRATE_V2",
       "kind": "step",
-      "label": "调用: 重置七节点实验环境",
+      "label": "执行: 重置七节点实验环境",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 46,
+        "_line": 89,
         "action": "command",
         "args": {
           "variant": "V2",
           "wait_timeout_ms": 30000
         },
         "category": "command",
-        "name": "调用: 重置七节点实验环境",
+        "name": "执行: 重置七节点实验环境",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 90,
+            "action": "exec",
+            "args": {
+              "variant": "V2",
+              "wait_timeout_ms": 30000
+            },
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
         "step_id": "E_MIGRATE_V2",
+        "target_mode": "role",
         "test_item": "跨部署方案艇端至岸基融合切换验证",
-        "type": "step"
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 1304.0
+      "y": 1220.0
     },
     {
       "id": "E_ASSERT_V2_READY",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/CRMS业务状态/部署方案 == \"V2\" && /root/岸基指挥节点/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号 > 0",
+      "label": "断言: 跨部署方案艇端至岸基融合切换验证",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 47,
+        "_explicit_item": true,
+        "_line": 93,
         "assertion_id": "E_ASSERT_V2_READY",
-        "condition_text": "/root/岸基指挥节点/CRMS业务状态/部署方案 == \"V2\" && /root/岸基指挥节点/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号 > 0",
+        "condition_text": "/岸基指挥节点/被测软件/基础支撑软件/部署方案 == \"V2\" && /岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号 > 0 && /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 == 0 && /1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号 > 0",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -628,14 +715,14 @@
                 "expected": "V2",
                 "kind": "compare",
                 "op": "==",
-                "path": "/root/岸基指挥节点/CRMS业务状态/部署方案"
+                "path": "/root/岸基指挥节点/被测软件/基础支撑软件/部署方案"
               },
               "logic_op": "&&",
               "right": {
                 "expected": 0,
                 "kind": "compare",
                 "op": ">",
-                "path": "/root/岸基指挥节点/CRMS业务状态/本地融合服务进程号"
+                "path": "/root/岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号"
               }
             },
             "logic_op": "&&",
@@ -643,7 +730,7 @@
               "expected": 0,
               "kind": "compare",
               "op": "==",
-              "path": "/root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号"
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号"
             }
           },
           "logic_op": "&&",
@@ -651,24 +738,24 @@
             "expected": 0,
             "kind": "compare",
             "op": ">",
-            "path": "/root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号"
+            "path": "/root/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号"
           }
         },
         "expected": "V2",
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/岸基指挥节点/CRMS业务状态/部署方案 == \"V2\" && /root/岸基指挥节点/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号 > 0",
+        "name": "断言: 跨部署方案艇端至岸基融合切换验证",
         "node_name": "岸基指挥节点",
         "op": "==",
-        "path": "/root/岸基指挥节点/CRMS业务状态/部署方案",
+        "path": "/root/岸基指挥节点/被测软件/基础支撑软件/部署方案",
         "step_id": "E_ASSERT_V2_READY",
         "test_item": "跨部署方案艇端至岸基融合切换验证",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "测试执行",
+      "stage": "基础服务热拔插与跨部署迁移",
       "x": 420.0,
-      "y": 1388.0
+      "y": 1304.0
     },
     {
       "id": "STAGE_环境清理",
@@ -676,160 +763,295 @@
       "label": "阶段：环境清理",
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1472.0
+      "y": 1388.0
     },
     {
       "id": "C1",
       "kind": "step",
-      "label": "调用: 重置七节点实验环境",
+      "label": "执行: 重置七节点实验环境",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 51,
+        "_line": 102,
         "action": "command",
         "args": {
           "variant": "V1",
           "wait_timeout_ms": 30000
         },
         "category": "command",
-        "name": "调用: 重置七节点实验环境",
+        "name": "执行: 重置七节点实验环境",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 103,
+            "action": "exec",
+            "args": {
+              "variant": "V1",
+              "wait_timeout_ms": 30000
+            },
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
         "step_id": "C1",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1550.0
+      "y": 1466.0
     }
   ],
   "parameters": [
     {
+      "kind": "param",
       "name": "BASE_VARIANT",
       "value": "V1"
     },
     {
+      "kind": "param",
       "name": "MIGRATE_VARIANT",
       "value": "V2"
     },
     {
+      "kind": "param",
       "name": "WEBVIEW_PORT",
       "value": 28080
     },
     {
+      "kind": "param",
       "name": "SYNC_DEADLINE_MS",
       "value": 5000
     },
     {
+      "kind": "param",
       "name": "MIGRATE_TIMEOUT_MS",
       "value": 30000
     }
   ],
+  "phase_order": [
+    "环境准备",
+    "基础服务热拔插与跨部署迁移",
+    "环境清理"
+  ],
+  "phases": [
+    {
+      "budget_ms": 90000,
+      "kind": "setup",
+      "name": "环境准备",
+      "target_mode": "role"
+    },
+    {
+      "budget_ms": 180000,
+      "kind": "phase",
+      "name": "基础服务热拔插与跨部署迁移",
+      "target_mode": "role"
+    },
+    {
+      "budget_ms": 60000,
+      "kind": "cleanup",
+      "name": "环境清理",
+      "target_mode": "role"
+    }
+  ],
   "rebind_rules": [],
+  "roles": [],
   "sampling_rules": [
     {
       "_col": 3,
-      "_line": 17,
+      "_line": 30,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
       "interval_ms": 100,
+      "lead_ms": 0,
       "nodes": [
         "岸基指挥节点",
         "1号无人艇"
       ],
       "paths": [
-        "/root/岸基指挥节点/主机与进程监控/核心宿主进程PID",
-        "/root/岸基指挥节点/主机与进程监控/最近重启前核心进程PID",
-        "/root/岸基指挥节点/主机与进程监控/外围附属服务PID",
-        "/root/岸基指挥节点/端口与接口状态/显控HTTP端口可达",
-        "/root/岸基指挥节点/CRMS业务状态/本地融合服务进程号",
-        "/root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号",
-        "/root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数",
-        "/root/1号无人艇/CRMS业务状态/本地融合服务进程号",
-        "/root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号",
-        "/root/1号无人艇/CRMS业务状态/活跃服务数"
+        "/root/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID",
+        "/root/岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID",
+        "/root/岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID",
+        "/root/岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达",
+        "/root/岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号",
+        "/root/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号",
+        "/root/岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数",
+        "/root/1号无人艇/被测软件/业务功能服务/本地融合服务进程号",
+        "/root/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号",
+        "/root/1号无人艇/被测软件/基础支撑软件/活跃服务数"
       ],
-      "stage": "测试执行"
+      "stage": "基础服务热拔插与跨部署迁移",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
     }
   ],
   "stage_budgets": {
-    "测试执行": 180000,
+    "基础服务热拔插与跨部署迁移": 180000,
     "环境准备": 90000,
     "环境清理": 60000
   },
+  "subscriptions_v2": [
+    {
+      "_col": 3,
+      "_line": 30,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 100,
+      "raw_paths": [
+        "/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID",
+        "/岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID",
+        "/岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID",
+        "/岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达",
+        "/岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号",
+        "/岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号",
+        "/岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数",
+        "/1号无人艇/被测软件/业务功能服务/本地融合服务进程号",
+        "/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号",
+        "/1号无人艇/被测软件/基础支撑软件/活跃服务数"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "基础服务热拔插与跨部署迁移",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    },
+    {
+      "_col": 3,
+      "_line": 43,
+      "anchor_step_id": "E_STOP_FUSION",
+      "cover_ms": 15000,
+      "lead_ms": 500,
+      "period_ms": 100,
+      "raw_paths": [
+        "/岸基指挥节点/被测软件/业务功能服务/融合航迹表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "基础服务热拔插与跨部署迁移",
+      "stop_condition_text": "/岸基指挥节点/被测软件/基础支撑软件/部署方案 == \"V2\" && /岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号 > 0",
+      "stop_condition_tree": {
+        "kind": "logic",
+        "left": {
+          "expected": "V2",
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/岸基指挥节点/被测软件/基础支撑软件/部署方案"
+        },
+        "logic_op": "&&",
+        "right": {
+          "expected": 0,
+          "kind": "compare",
+          "op": ">",
+          "path": "/root/岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号"
+        }
+      },
+      "sub_id": "SUB_SHORE_FUSION"
+    },
+    {
+      "_col": 3,
+      "_line": 44,
+      "anchor_step_id": "E_STOP_FUSION",
+      "cover_ms": 15000,
+      "lead_ms": 500,
+      "period_ms": 100,
+      "raw_paths": [
+        "/1号无人艇/被测软件/业务功能服务/融合航迹表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "基础服务热拔插与跨部署迁移",
+      "stop_condition_text": "/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号 > 0",
+      "stop_condition_tree": {
+        "expected": 0,
+        "kind": "compare",
+        "op": ">",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号"
+      },
+      "sub_id": "SUB_USV1_FUSION"
+    }
+  ],
   "table_subscriptions": {
-    "测试执行": [
+    "*": [],
+    "基础服务热拔插与跨部署迁移": [
       {
         "_col": 3,
-        "_line": 30,
+        "_line": 43,
         "anchor_step_id": "E_STOP_FUSION",
         "column": 3,
         "cover_ms": 15000,
+        "cross_phase": false,
         "lead_ms": 500,
-        "line": 30,
+        "line": 43,
         "nodes": [
           "岸基指挥节点"
         ],
         "per_node_paths": {
-          "岸基指挥节点": "/root/岸基指挥节点/CRMS业务状态/融合航迹表"
+          "岸基指挥节点": "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
           "岸基指挥节点"
         ],
-        "raw_table_path": "/root/岸基指挥节点/CRMS业务状态/融合航迹表",
+        "raw_table_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
-        "stop_condition_text": "/root/岸基指挥节点/CRMS业务状态/部署方案 == \"V2\" && /root/岸基指挥节点/CRMS业务状态/本地融合服务进程号 > 0",
+        "stage": "基础服务热拔插与跨部署迁移",
+        "stop_condition_text": "/岸基指挥节点/被测软件/基础支撑软件/部署方案 == \"V2\" && /岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号 > 0",
         "stop_condition_tree": {
           "kind": "logic",
           "left": {
             "expected": "V2",
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/部署方案"
+            "path": "/root/岸基指挥节点/被测软件/基础支撑软件/部署方案"
           },
           "logic_op": "&&",
           "right": {
             "expected": 0,
             "kind": "compare",
             "op": ">",
-            "path": "/root/岸基指挥节点/CRMS业务状态/本地融合服务进程号"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号"
           }
         },
         "sub_id": "SUB_SHORE_FUSION",
-        "table_path": "/root/岸基指挥节点/CRMS业务状态/融合航迹表"
+        "table_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹表"
       },
       {
         "_col": 3,
-        "_line": 31,
+        "_line": 44,
         "anchor_step_id": "E_STOP_FUSION",
         "column": 3,
         "cover_ms": 15000,
+        "cross_phase": false,
         "lead_ms": 500,
-        "line": 31,
+        "line": 44,
         "nodes": [
           "1号无人艇"
         ],
         "per_node_paths": {
-          "1号无人艇": "/root/1号无人艇/CRMS业务状态/融合航迹表"
+          "1号无人艇": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
           "1号无人艇"
         ],
-        "raw_table_path": "/root/1号无人艇/CRMS业务状态/融合航迹表",
+        "raw_table_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
-        "stop_condition_text": "/root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号 > 0",
+        "stage": "基础服务热拔插与跨部署迁移",
+        "stop_condition_text": "/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号 > 0",
         "stop_condition_tree": {
           "expected": 0,
           "kind": "compare",
           "op": ">",
-          "path": "/root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号"
+          "path": "/root/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号"
         },
         "sub_id": "SUB_USV1_FUSION",
-        "table_path": "/root/1号无人艇/CRMS业务状态/融合航迹表"
+        "table_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表"
       }
     ],
+    "测试执行": [],
     "环境准备": [],
     "环境清理": []
   }

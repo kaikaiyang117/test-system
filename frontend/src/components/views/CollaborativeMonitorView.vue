@@ -806,7 +806,7 @@ import UiIcon from '@/components/common/UiIcon.vue'
 import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
 import { requestConfirm, pushToast } from '@/utils/uxFeedback'
 
-const STAGES: StageName[] = ['环境准备', '测试执行', '环境清理']
+const DEFAULT_STAGES: StageName[] = ['环境准备', '测试执行', '环境清理']
 
 const LIGHT_CURVE_PALETTE = [
   '#1D6FE2',
@@ -1252,6 +1252,36 @@ const verdictDisplay = computed(() =>
       : (displayRunSummary.value || { verdict: 'UNKNOWN' })
   )
 )
+
+const STAGES = computed<StageName[]>(() => {
+  if (hasPrimaryActiveRun.value && Array.isArray(store.activeRun.phase_order) && store.activeRun.phase_order.length > 0) {
+    return store.activeRun.phase_order
+  }
+  if (Array.isArray(matchedFlowGraph.value?.phase_order) && matchedFlowGraph.value!.phase_order!.length > 0) {
+    return matchedFlowGraph.value!.phase_order!
+  }
+  if (hasPrimaryActiveRun.value && store.activeRun.stage_statuses) {
+    const keys = Object.keys(store.activeRun.stage_statuses)
+    if (keys.length > 0) return keys
+  }
+  const seen: string[] = []
+  for (const s of activeStepLogs.value) {
+    if (s.stage && !seen.includes(s.stage)) seen.push(s.stage)
+  }
+  for (const a of activeAssertions.value) {
+    if (a.stage && !seen.includes(a.stage)) seen.push(a.stage)
+  }
+  const customBiz = seen.filter(s => !DEFAULT_STAGES.includes(s))
+  if (customBiz.length > 0) {
+    const out: string[] = ['环境准备']
+    for (const st of seen) {
+      if (st !== '环境准备' && st !== '环境清理' && !out.includes(st)) out.push(st)
+    }
+    out.push('环境清理')
+    return out
+  }
+  return DEFAULT_STAGES
+})
 
 function resolveStageStatus(stg: StageName): 'pending' | 'running' | 'passed' | 'failed' {
   const explicit = store.activeRun.stage_statuses?.[stg]

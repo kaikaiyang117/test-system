@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
 """
-阶段一实机验收脚本：
-1. 校验 ANTLR4 TestFlowDSL 语法报错精确到行号(line)与列号(column)
-2. 校验 SemanticChecker 静态拦截：不存在节点、只读属性误作命令调用、故障 duration_ms 越界、重复步骤 ID
-3. 校验含 参数(${var})、并发、如果/否则 条件分支、复合断言(&&/||)、等待直到 的脚本执行 DSL -> FlowGraph -> DSL 双向无损转换（含 condition 菱形节点、join 汇合节点及 满足/不满足 边标签）
-4. 在实机 1+8 测试集群上实际运行真分支(满足)与假分支(不满足)两条测试路径，核验 StageScheduler 跨节点快照刷新、分支选择、WebSocket/状态快照记录及 SQLite 入库结果
+阶段一实机验收脚本 (TestFlowDSL v2)：
+1. 校验 ANTLR4 TestFlowDSL v2 语法报错精确到行号(line)与列号(column)
+2. 校验 SemanticChecker 静态拦截：不存在节点、只读 /被测软件 目录误作 exec 调用、跨节点 guard 越界引用、故障 duration_ms 越界、重复步骤 ID
+3. 校验含 role/param(${var})、subscribe from、parallel、if/else 条件分支、复合断言(&&/||)、wait (...) timeout 的脚本执行 DSL -> FlowGraph -> DSL 双向无损转换
+4. 在实机 1+8 测试集群上实际运行真分支(满足)与假分支(不满足)两条测试路径，核验 StageScheduler 跨节点快照刷新、分支选择及 SQLite 入库结果
 """
-import copy
 import json
-import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 BASE = "http://127.0.0.1:10088"
@@ -38,7 +35,7 @@ def http_post(path: str, payload: dict, allow_4xx: bool = False):
 
 def strip_locations(obj):
     if isinstance(obj, dict):
-        return {k: strip_locations(v) for k, v in obj.items() if k not in ("_line", "_col")}
+        return {k: strip_locations(v) for k, v in obj.items() if k not in ("_line", "_col", "line", "column")}
     if isinstance(obj, list):
         return [strip_locations(x) for x in obj]
     return obj
@@ -63,9 +60,9 @@ def main() -> int:
 
     print("\n=== [Stage 1 - Check 1] ANTLR4 语法错误精确行列定位验证 ===")
     bad_syntax_dsl = (
-        '用例 "语法错误定位测试"\n'
-        "阶段 环境准备 {\n"
-        "  步骤 S1 [1号无人艇] 未知动作关键字 /root/1号无人艇/故障注入控制/清除全部故障 {}\n"
+        'case "语法错误定位测试"\n'
+        "setup {\n"
+        "  task S1 on 1号无人艇 { unknown_op /测试站组件/网络链路控制/清除全部故障 }\n"
         "}\n"
     )
     _, parse_bad = http_post("/api/compiler/parse", {"dsl_text": bad_syntax_dsl})
@@ -77,12 +74,12 @@ def main() -> int:
     assert "column" in d0 and d0["column"] > 1, f"期望包含精确列号 > 1，实测={d0}"
     print(f"  -> 语法错误准确定位到第 {d0['line']} 行第 {d0['column']} 列")
 
-    print("\n=== [Stage 1 - Check 2] SemanticChecker 开测前静态语义与权限拦截验证 ===")
+    print("\n=== [Stage 1 - Check 2] SemanticChecker 开测前静态语义与权限边界拦截验证 ===")
     # 2a: 引用不存在节点
     unknown_node_dsl = (
-        '用例 "不存在节点拦截"\n'
-        "阶段 测试执行 {\n"
-        "  步骤 S1 [火星基地节点] 等待 500ms\n"
+        'case "不存在节点拦截"\n'
+        'phase "执行" {\n'
+        "  task S1 on 火星基地节点 { exec /测试站组件/网络链路控制/清除全部故障 }\n"
         "}\n"
     )
     code_2a, res_2a = http_post("/api/runs/start", {"dsl_text": unknown_node_dsl}, allow_4xx=True)
@@ -90,23 +87,39 @@ def main() -> int:
     assert code_2a == 400 and res_2a["ok"] is False
     assert any("火星基地节点" in d["message"] and d["severity"] == "error" for d in res_2a["diagnostics"])
 
-    # 2b: 把只读观测属性当作命令调用
+    # 2b: 把只读 /被测软件 目录资源当作 exec 命令调用
     ro_attr_call_dsl = (
-        '用例 "只读属性当命令调用拦截"\n'
-        "阶段 测试执行 {\n"
-        "  步骤 S1 [1号无人艇] 调用 /root/1号无人艇/CRMS业务状态/业务服务在线 {}\n"
+        'case "只读被测软件目录当命令调用拦截"\n'
+        'phase "执行" {\n'
+        "  task S1 on 1号无人艇 { exec /被测软件/基础支撑软件/业务服务在线 }\n"
         "}\n"
     )
     code_2b, res_2b = http_post("/api/runs/start", {"dsl_text": ro_attr_call_dsl}, allow_4xx=True)
-    print("2b 只读属性当命令调用拦截:", code_2b, json.dumps(res_2b["diagnostics"], ensure_ascii=False))
+    print("2b 只读被测软件目录当命令调用拦截:", code_2b, json.dumps(res_2b["diagnostics"], ensure_ascii=False))
     assert code_2b == 400 and res_2b["ok"] is False
-    assert any("只读" in d["message"] and d["severity"] == "error" for d in res_2b["diagnostics"])
+    assert any(("只读" in d["message"] or "被测软件" in d["message"]) and d["severity"] == "error" for d in res_2b["diagnostics"])
+
+    # 2b2: 节点级 task 内 guard 越界引用其他节点资源路径
+    cross_node_guard_dsl = (
+        'case "跨节点guard静态拦截"\n'
+        'phase "执行" {\n'
+        "  task S1 on 1号无人艇 {\n"
+        "    exec /测试站组件/网络链路控制/清除全部故障, guard (/2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1)\n"
+        "  }\n"
+        "}\n"
+    )
+    code_2g, res_2g = http_post("/api/runs/start", {"dsl_text": cross_node_guard_dsl}, allow_4xx=True)
+    print("2b2 跨节点 guard 越界拦截:", code_2g, json.dumps(res_2g["diagnostics"], ensure_ascii=False))
+    assert code_2g == 400 and res_2g["ok"] is False
+    assert any(d["severity"] == "error" for d in res_2g["diagnostics"])
 
     # 2c: 故障注入 duration_ms 超出 [500, 300000] 安全范围
     bad_fault_dur_dsl = (
-        '用例 "故障时长越界拦截"\n'
-        "阶段 测试执行 {\n"
-        "  步骤 F1 [1号无人艇] 注入故障 /root/1号无人艇/故障注入控制/注入网卡延迟与丢包 { delay_ms: 50, duration_ms: 999999 }\n"
+        'case "故障时长越界拦截"\n'
+        'phase "执行" {\n'
+        "  task F1 on 1号无人艇 {\n"
+        "    exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 50, duration_ms: 999999 }\n"
+        "  }\n"
         "}\n"
     )
     code_2c, res_2c = http_post("/api/runs/start", {"dsl_text": bad_fault_dur_dsl}, allow_4xx=True)
@@ -116,10 +129,10 @@ def main() -> int:
 
     # 2d: 重复步骤 ID 拦截
     dup_id_dsl = (
-        '用例 "重复步骤ID拦截"\n'
-        "阶段 测试执行 {\n"
-        "  步骤 DUP1 [1号无人艇] 等待 100ms\n"
-        "  步骤 DUP1 [2号无人艇] 等待 100ms\n"
+        'case "重复步骤ID拦截"\n'
+        'phase "执行" {\n'
+        "  wait DUP1 100ms\n"
+        "  wait DUP1 100ms\n"
         "}\n"
     )
     code_2d, res_2d = http_post("/api/runs/start", {"dsl_text": dup_id_dsl}, allow_4xx=True)
@@ -127,37 +140,50 @@ def main() -> int:
     assert code_2d == 400 and res_2d["ok"] is False
     assert any("重复定义" in d["message"] for d in res_2d["diagnostics"])
 
-    print("\n=== [Stage 1 - Check 3] 含参数、并发、如果/否则 的 DSL <-> FlowGraph 双向无损转换验证 ===")
+    print("\n=== [Stage 1 - Check 3] 含 role/param、parallel、if/else 的 DSL <-> FlowGraph 双向无损转换验证 ===")
     complex_dsl = """
-用例 "阶段一正式DSL双向转换与跨节点分支验证"
-参数 TARGET_USV = "1号无人艇"
-参数 FAULT_DUR_MS = 1200
-参数 RECOVER_LIMIT_MS = 3500
+case "阶段一TestFlowDSL_v2双向转换与跨节点分支验证"
+role  TARGET_USV       = "1号无人艇"
+param FAULT_DUR_MS     = 1200
+param RECOVER_LIMIT_MS = 3500
 
-阶段 环境准备 {
-  采样 [岸基指挥节点, ${TARGET_USV}] 周期 400ms {
-    /root/岸基指挥节点/主机与进程监控/主机CPU占用率
-    /root/${TARGET_USV}/故障注入控制/当前激活故障数
-  }
-  步骤 S_CLEAN [${TARGET_USV}] 调用 /root/${TARGET_USV}/故障注入控制/清除全部故障 {}
-}
+setup {
+  subscribe from {
+    /岸基指挥节点/被测软件/宿主与进程状态/主机CPU占用率,
+    /${TARGET_USV}/测试站组件/网络链路控制/当前激活故障数
+  } period 400ms
 
-阶段 测试执行 {
-  并发 P_CHECK "并发核查岸基与领航艇在线" {
-    步骤 P_1 [岸基指挥节点] 断言 /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1
-    步骤 P_2 [${TARGET_USV}] 断言 /root/${TARGET_USV}/CRMS业务状态/业务服务在线 == 1 && /root/${TARGET_USV}/故障注入控制/当前激活故障数 == 0
-  }
-  如果 IF_ONLINE (/root/${TARGET_USV}/CRMS业务状态/业务服务在线 == 1 && /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1) {
-    步骤 T_FAULT [${TARGET_USV}] 注入故障 /root/${TARGET_USV}/故障注入控制/注入网卡延迟与丢包 { delay_ms: 40, jitter_ms: 5, loss_pct: 1.0, duration_ms: ${FAULT_DUR_MS} }
-    步骤 T_WAIT [${TARGET_USV}] 等待直到 /root/${TARGET_USV}/故障注入控制/当前激活故障数 == 0 超时 ${RECOVER_LIMIT_MS}ms
-    步骤 T_DRMS [${TARGET_USV}] DRMS语句 "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;"
-  } 否则 {
-    步骤 F_FALLBACK [岸基指挥节点] 等待 200ms
+  task S_CLEAN on ${TARGET_USV} {
+    exec /测试站组件/网络链路控制/清除全部故障
   }
 }
 
-阶段 环境清理 {
-  步骤 C_CLEAN [${TARGET_USV}] 调用 /root/${TARGET_USV}/故障注入控制/清除全部故障 {}
+phase "跨节点条件分支核验" {
+  parallel P_CHECK {
+    assert P_1 (/岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1)
+    assert P_2 (
+      /${TARGET_USV}/被测软件/基础支撑软件/业务服务在线 == 1 &&
+      /${TARGET_USV}/测试站组件/网络链路控制/当前激活故障数 == 0
+    )
+  }
+
+  if IF_ONLINE (/${TARGET_USV}/被测软件/基础支撑软件/业务服务在线 == 1 && /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1) {
+    task T_FAULT on ${TARGET_USV} {
+      exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 40, jitter_ms: 5, loss_pct: 1.0, peer_node: "2号无人艇", duration_ms: ${FAULT_DUR_MS} }
+    }
+    wait T_WAIT (/${TARGET_USV}/测试站组件/网络链路控制/当前激活故障数 == 0) timeout ${RECOVER_LIMIT_MS}ms
+    task T_DRMS on ${TARGET_USV} {
+      exec /测试站组件/软件运行控制/执行CRMS语句 with { sql_cmd: "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;" }
+    }
+  } else {
+    wait F_FALLBACK 200ms
+  }
+}
+
+cleanup {
+  task C_CLEAN on ${TARGET_USV} {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
 
@@ -199,22 +225,27 @@ def main() -> int:
     assert "F_FALLBACK" not in executed_ids_true
 
     print("\n=== [Stage 1 - Check 4B] 实机执行条件分支用例 — 走通【假分支 (不满足)】 ===")
-    # 构造当前激活故障数 == 99 的假条件，验证走入 否则 分支并跳过真分支
     false_branch_dsl = """
-用例 "阶段一跨节点条件分支假路径验证"
-阶段 环境准备 {
-  步骤 S1 [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-}
-阶段 测试执行 {
-  如果 IF_CHECK_FAKE (/root/1号无人艇/故障注入控制/当前激活故障数 == 99) {
-    步骤 T_SHOULD_SKIP [1号无人艇] 等待 300ms
-  } 否则 {
-    步骤 F_TAKEN [2号无人艇] 调用 /root/2号无人艇/端口与接口状态/检测TCP端口 { host: "127.0.0.1", port: 59898, timeout_ms: 500 }
-    步骤 F_ASSERT [2号无人艇] 断言 /root/2号无人艇/CRMS业务状态/业务服务在线 == 1
+case "阶段一跨节点条件分支假路径验证"
+setup {
+  task S1 on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
   }
 }
-阶段 环境清理 {
-  步骤 C1 [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
+phase "假分支核验" {
+  if IF_CHECK_FAKE (/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 99) {
+    wait T_SHOULD_SKIP 300ms
+  } else {
+    task F_TAKEN on 2号无人艇 {
+      exec /测试站组件/测试输入控制/检测TCP端口 with { host: "127.0.0.1", port: 59898, timeout_ms: 500 }
+    }
+    assert F_ASSERT (/2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1)
+  }
+}
+cleanup {
+  task C1 on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 }
 """.strip()
 

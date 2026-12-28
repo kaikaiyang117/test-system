@@ -27,6 +27,7 @@ private:
     nlohmann::json cfg_;
     std::string node_name_;
     std::string base_path_;
+    std::string cmd_base_path_;
     ResourceTree& tree_;
     std::vector<MonitoredPort> ports_;
 };

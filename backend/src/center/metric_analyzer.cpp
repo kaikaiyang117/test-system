@@ -449,7 +449,7 @@ void evaluateFaultRecoveryLatencyRule(
         }
     }
     if (fault_patterns.empty()) {
-        fault_patterns = {"/故障注入控制/注入", "/故障注入控制/暂停"};
+        fault_patterns = {"/测试站组件/网络链路控制/注入", "/测试站组件/网络链路控制/暂停", "/故障注入控制/注入", "/故障注入控制/暂停"};
     }
 
     std::vector<std::string> fallback_patterns;
@@ -459,21 +459,34 @@ void evaluateFaultRecoveryLatencyRule(
         }
     }
 
+    auto isBusinessPhase = [](const std::string& stg) -> bool {
+        return !stg.empty() && stg != "环境准备" && stg != "setup" &&
+               stg != "环境清理" && stg != "cleanup";
+    };
+    auto isCleanupOrRestorePath = [](const std::string& tpath) -> bool {
+        return tpath.find("/清除") != std::string::npos ||
+               tpath.find("/恢复") != std::string::npos;
+    };
+
     auto isExplicitFault = [&](const nlohmann::json& step) -> bool {
         if (!step.value("ok", false)) return false;
+        const std::string tpath = step.value("target_path", "");
+        if (isCleanupOrRestorePath(tpath)) return false;
         if (step.value("action_type", "") == "fault") return true;
-        return pathMatchesAnyPattern(step.value("target_path", ""), fault_patterns);
+        return pathMatchesAnyPattern(tpath, fault_patterns);
     };
     auto isFallbackFault = [&](const nlohmann::json& step) -> bool {
         if (!step.value("ok", false)) return false;
-        return pathMatchesAnyPattern(step.value("target_path", ""), fallback_patterns);
+        const std::string tpath = step.value("target_path", "");
+        if (isCleanupOrRestorePath(tpath)) return false;
+        return pathMatchesAnyPattern(tpath, fallback_patterns);
     };
 
     const nlohmann::json* anchor_fault = nullptr;
     auto pickEarliestAnchor = [&](bool require_exec_stage, bool explicit_only) {
         for (const auto& st : step_logs) {
             if (!st.is_object()) continue;
-            if (require_exec_stage && st.value("stage", "") != "测试执行") continue;
+            if (require_exec_stage && !isBusinessPhase(st.value("stage", ""))) continue;
             const bool match = explicit_only ? isExplicitFault(st) : isFallbackFault(st);
             if (!match) continue;
             const int64_t end_ms = st.value("end_epoch_ms", int64_t{0});

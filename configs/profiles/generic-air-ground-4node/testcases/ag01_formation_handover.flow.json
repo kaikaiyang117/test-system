@@ -1,0 +1,1076 @@
+{
+  "case_name": "四节点空地进程簇协同编队装配与态势移交时间约束验证",
+  "edges": [
+    {
+      "from": "STAGE_环境准备",
+      "to": "P_RESET__1"
+    },
+    {
+      "from": "STAGE_环境准备",
+      "to": "P_RESET__2"
+    },
+    {
+      "from": "STAGE_环境准备",
+      "to": "P_RESET__3"
+    },
+    {
+      "from": "STAGE_环境准备",
+      "to": "P_RESET__4"
+    },
+    {
+      "from": "P_RESET__1",
+      "to": "S2"
+    },
+    {
+      "from": "P_RESET__2",
+      "to": "S2"
+    },
+    {
+      "from": "P_RESET__3",
+      "to": "S2"
+    },
+    {
+      "from": "P_RESET__4",
+      "to": "S2"
+    },
+    {
+      "from": "S2",
+      "to": "S3_1"
+    },
+    {
+      "from": "S2",
+      "to": "S3_2"
+    },
+    {
+      "from": "S2",
+      "to": "S3_3"
+    },
+    {
+      "from": "S2",
+      "to": "S3_4"
+    },
+    {
+      "from": "S3_1",
+      "to": "STAGE_空地协同搜索引导与态势移交"
+    },
+    {
+      "from": "S3_2",
+      "to": "STAGE_空地协同搜索引导与态势移交"
+    },
+    {
+      "from": "S3_3",
+      "to": "STAGE_空地协同搜索引导与态势移交"
+    },
+    {
+      "from": "S3_4",
+      "to": "STAGE_空地协同搜索引导与态势移交"
+    },
+    {
+      "from": "STAGE_空地协同搜索引导与态势移交",
+      "to": "E1"
+    },
+    {
+      "from": "E1",
+      "to": "E2"
+    },
+    {
+      "from": "E2",
+      "to": "E3"
+    },
+    {
+      "from": "E3",
+      "to": "E4"
+    },
+    {
+      "from": "E4",
+      "to": "E5"
+    },
+    {
+      "from": "E5",
+      "to": "E6"
+    },
+    {
+      "from": "E6",
+      "to": "STAGE_环境清理"
+    },
+    {
+      "from": "STAGE_环境清理",
+      "to": "C1"
+    }
+  ],
+  "event_watchers": [],
+  "nodes": [
+    {
+      "id": "STAGE_环境准备",
+      "kind": "stage_header",
+      "label": "阶段：环境准备",
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 56.0
+    },
+    {
+      "id": "P_RESET__1",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "地面指挥站",
+      "parent_parallel_id": "P_RESET",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 21,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_RESET",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[地面指挥站, 长机无人机, 僚机无人机, 侦察无人车]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 20,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "地面指挥站",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 21,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/地面指挥站/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/地面指挥站/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_RESET__1",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 90.0,
+      "y": 134.0
+    },
+    {
+      "id": "P_RESET__2",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "长机无人机",
+      "parent_parallel_id": "P_RESET",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 21,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_RESET",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[地面指挥站, 长机无人机, 僚机无人机, 侦察无人车]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 20,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "长机无人机",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 21,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/长机无人机/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/长机无人机/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_RESET__2",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 310.0,
+      "y": 134.0
+    },
+    {
+      "id": "P_RESET__3",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "僚机无人机",
+      "parent_parallel_id": "P_RESET",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 21,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_RESET",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[地面指挥站, 长机无人机, 僚机无人机, 侦察无人车]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 20,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "僚机无人机",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 21,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/僚机无人机/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/僚机无人机/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_RESET__3",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 530.0,
+      "y": 134.0
+    },
+    {
+      "id": "P_RESET__4",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "侦察无人车",
+      "parent_parallel_id": "P_RESET",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 21,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_RESET",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[地面指挥站, 长机无人机, 僚机无人机, 侦察无人车]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 20,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "侦察无人车",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 21,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/侦察无人车/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/侦察无人车/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_RESET__4",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 750.0,
+      "y": 134.0
+    },
+    {
+      "id": "S2",
+      "kind": "step",
+      "label": "执行: 执行空地集群预设装配",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 24,
+        "action": "command",
+        "args": {
+          "preset_mode": "STANDARD"
+        },
+        "category": "command",
+        "name": "执行: 执行空地集群预设装配",
+        "node_name": "地面指挥站",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 25,
+            "action": "exec",
+            "args": {
+              "preset_mode": "STANDARD"
+            },
+            "category": "command",
+            "path": "/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配"
+          }
+        ],
+        "path": "/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配",
+        "step_id": "S2",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 226.0
+    },
+    {
+      "id": "S3_1",
+      "kind": "assertion",
+      "label": "断言 /地面指挥站/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /地面指挥站/被测软件/端口与接口状态/控制端口可达 == true",
+      "node_name": "地面指挥站",
+      "parent_parallel_id": "P_READY",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P_READY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 29,
+        "assertion_id": "S3_1",
+        "condition_text": "/地面指挥站/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /地面指挥站/被测软件/端口与接口状态/控制端口可达 == true",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/宿主与进程状态/业务进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": true,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/端口与接口状态/控制端口可达"
+          }
+        },
+        "expected": "running",
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /地面指挥站/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /地面指挥站/被测软件/端口与接口状态/控制端口可达 == true",
+        "node_name": "地面指挥站",
+        "op": "==",
+        "path": "/root/地面指挥站/被测软件/宿主与进程状态/业务进程状态",
+        "step_id": "S3_1",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "环境准备",
+      "x": 90.0,
+      "y": 310.0
+    },
+    {
+      "id": "S3_2",
+      "kind": "assertion",
+      "label": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /长机无人机/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+      "node_name": "长机无人机",
+      "parent_parallel_id": "P_READY",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P_READY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 33,
+        "assertion_id": "S3_2",
+        "condition_text": "/长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /长机无人机/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "STANDARD",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/长机无人机/被测软件/业务功能服务/装配模式"
+          }
+        },
+        "expected": "running",
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /长机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /长机无人机/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+        "node_name": "长机无人机",
+        "op": "==",
+        "path": "/root/长机无人机/被测软件/宿主与进程状态/业务进程状态",
+        "step_id": "S3_2",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "环境准备",
+      "x": 310.0,
+      "y": 310.0
+    },
+    {
+      "id": "S3_3",
+      "kind": "assertion",
+      "label": "断言 /僚机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /僚机无人机/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+      "node_name": "僚机无人机",
+      "parent_parallel_id": "P_READY",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P_READY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 37,
+        "assertion_id": "S3_3",
+        "condition_text": "/僚机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /僚机无人机/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/僚机无人机/被测软件/宿主与进程状态/业务进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "STANDARD",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/僚机无人机/被测软件/业务功能服务/装配模式"
+          }
+        },
+        "expected": "running",
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /僚机无人机/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /僚机无人机/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+        "node_name": "僚机无人机",
+        "op": "==",
+        "path": "/root/僚机无人机/被测软件/宿主与进程状态/业务进程状态",
+        "step_id": "S3_3",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "环境准备",
+      "x": 530.0,
+      "y": 310.0
+    },
+    {
+      "id": "S3_4",
+      "kind": "assertion",
+      "label": "断言 /侦察无人车/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /侦察无人车/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+      "node_name": "侦察无人车",
+      "parent_parallel_id": "P_READY",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P_READY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 41,
+        "assertion_id": "S3_4",
+        "condition_text": "/侦察无人车/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /侦察无人车/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "running",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/侦察无人车/被测软件/宿主与进程状态/业务进程状态"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "STANDARD",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/侦察无人车/被测软件/业务功能服务/装配模式"
+          }
+        },
+        "expected": "running",
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /侦察无人车/被测软件/宿主与进程状态/业务进程状态 == \"running\" && /侦察无人车/被测软件/业务功能服务/装配模式 == \"STANDARD\"",
+        "node_name": "侦察无人车",
+        "op": "==",
+        "path": "/root/侦察无人车/被测软件/宿主与进程状态/业务进程状态",
+        "step_id": "S3_4",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "环境准备",
+      "x": 750.0,
+      "y": 310.0
+    },
+    {
+      "id": "STAGE_空地协同搜索引导与态势移交",
+      "kind": "stage_header",
+      "label": "阶段：空地协同搜索引导与态势移交",
+      "stage": "空地协同搜索引导与态势移交",
+      "x": 420.0,
+      "y": 402.0
+    },
+    {
+      "id": "E1",
+      "kind": "step",
+      "label": "执行: 下发空地协同任务",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 67,
+        "action": "command",
+        "args": {
+          "target_east_m": 180.0,
+          "target_north_m": 140.0,
+          "task_id": "AG-TASK-01"
+        },
+        "category": "command",
+        "name": "执行: 下发空地协同任务",
+        "node_name": "地面指挥站",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 68,
+            "action": "exec",
+            "args": {
+              "target_east_m": 180.0,
+              "target_north_m": 140.0,
+              "task_id": "AG-TASK-01"
+            },
+            "category": "command",
+            "path": "/root/地面指挥站/测试站组件/测试输入控制/下发空地协同任务"
+          }
+        ],
+        "path": "/root/地面指挥站/测试站组件/测试输入控制/下发空地协同任务",
+        "step_id": "E1",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "空地协同搜索引导与态势移交",
+      "x": 420.0,
+      "y": 480.0
+    },
+    {
+      "id": "E2",
+      "kind": "assertion",
+      "label": "断言 /长机无人机/被测软件/业务功能服务/任务激活 == 1 && /僚机无人机/被测软件/业务功能服务/任务激活 == 1 && /侦察无人车/被测软件/业务功能服务/任务激活 == 1",
+      "node_name": "长机无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 71,
+        "assertion_id": "E2",
+        "condition_text": "/长机无人机/被测软件/业务功能服务/任务激活 == 1 && /僚机无人机/被测软件/业务功能服务/任务激活 == 1 && /侦察无人车/被测软件/业务功能服务/任务激活 == 1",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/长机无人机/被测软件/业务功能服务/任务激活"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/僚机无人机/被测软件/业务功能服务/任务激活"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/侦察无人车/被测软件/业务功能服务/任务激活"
+          }
+        },
+        "expected": 1,
+        "extended_observe_ms": 2000,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /长机无人机/被测软件/业务功能服务/任务激活 == 1 && /僚机无人机/被测软件/业务功能服务/任务激活 == 1 && /侦察无人车/被测软件/业务功能服务/任务激活 == 1",
+        "node_name": "长机无人机",
+        "op": "==",
+        "path": "/root/长机无人机/被测软件/业务功能服务/任务激活",
+        "step_id": "E2",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "空地协同搜索引导与态势移交",
+      "x": 420.0,
+      "y": 564.0
+    },
+    {
+      "id": "E3",
+      "kind": "assertion",
+      "label": "断言 abs_diff(/侦察无人车/被测软件/业务功能服务/当前东向坐标m, /地面指挥站/被测软件/业务功能服务/目标东向基准m) <= 15.0 && abs_diff(/侦察无人车/被测软件/业务功能服务/当前北向坐标m, /地面指挥站/被测软件/业务功能服务/目标北向基准m) <= 15.0",
+      "node_name": "侦察无人车",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 77,
+        "assertion_id": "E3",
+        "condition_text": "abs_diff(/侦察无人车/被测软件/业务功能服务/当前东向坐标m, /地面指挥站/被测软件/业务功能服务/目标东向基准m) <= 15.0 && abs_diff(/侦察无人车/被测软件/业务功能服务/当前北向坐标m, /地面指挥站/被测软件/业务功能服务/目标北向基准m) <= 15.0",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": {
+              "ref_path": "/root/地面指挥站/被测软件/业务功能服务/目标东向基准m",
+              "tolerance": 15.0
+            },
+            "kind": "compare",
+            "op": "abs_diff_le",
+            "path": "/root/侦察无人车/被测软件/业务功能服务/当前东向坐标m"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": {
+              "ref_path": "/root/地面指挥站/被测软件/业务功能服务/目标北向基准m",
+              "tolerance": 15.0
+            },
+            "kind": "compare",
+            "op": "abs_diff_le",
+            "path": "/root/侦察无人车/被测软件/业务功能服务/当前北向坐标m"
+          }
+        },
+        "expected": {
+          "ref_path": "/root/地面指挥站/被测软件/业务功能服务/目标东向基准m",
+          "tolerance": 15.0
+        },
+        "extended_observe_ms": 2000,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 abs_diff(/侦察无人车/被测软件/业务功能服务/当前东向坐标m, /地面指挥站/被测软件/业务功能服务/目标东向基准m) <= 15.0 && abs_diff(/侦察无人车/被测软件/业务功能服务/当前北向坐标m, /地面指挥站/被测软件/业务功能服务/目标北向基准m) <= 15.0",
+        "node_name": "侦察无人车",
+        "op": "abs_diff_le",
+        "path": "/root/侦察无人车/被测软件/业务功能服务/当前东向坐标m",
+        "step_id": "E3",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "空地协同搜索引导与态势移交",
+      "x": 420.0,
+      "y": 648.0
+    },
+    {
+      "id": "E4",
+      "kind": "assertion",
+      "label": "断言 /地面指挥站/被测软件/业务功能服务/态势移交就绪 == 1 && /地面指挥站/被测软件/业务功能服务/协同指令回执表.#rowCount >= 2",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 82,
+        "assertion_id": "E4",
+        "condition_text": "/地面指挥站/被测软件/业务功能服务/态势移交就绪 == 1 && /地面指挥站/被测软件/业务功能服务/协同指令回执表.#rowCount >= 2",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/业务功能服务/态势移交就绪"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 2,
+            "kind": "compare",
+            "op": ">=",
+            "path": "/root/地面指挥站/被测软件/业务功能服务/协同指令回执表.#rowCount"
+          }
+        },
+        "expected": 1,
+        "extended_observe_ms": 2000,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /地面指挥站/被测软件/业务功能服务/态势移交就绪 == 1 && /地面指挥站/被测软件/业务功能服务/协同指令回执表.#rowCount >= 2",
+        "node_name": "地面指挥站",
+        "op": "==",
+        "path": "/root/地面指挥站/被测软件/业务功能服务/态势移交就绪",
+        "step_id": "E4",
+        "type": "assertion",
+        "within_ms": 6000
+      },
+      "stage": "空地协同搜索引导与态势移交",
+      "x": 420.0,
+      "y": 732.0
+    },
+    {
+      "id": "E5",
+      "kind": "step",
+      "label": "执行: 确认空地态势移交",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 87,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 确认空地态势移交",
+        "node_name": "地面指挥站",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 88,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/地面指挥站/测试站组件/测试输入控制/确认空地态势移交"
+          }
+        ],
+        "path": "/root/地面指挥站/测试站组件/测试输入控制/确认空地态势移交",
+        "step_id": "E5",
+        "target_mode": "role",
+        "time_window": {
+          "after_step_id": "E1",
+          "at_least_ms": 600,
+          "at_most_ms": 8000
+        },
+        "type": "task"
+      },
+      "stage": "空地协同搜索引导与态势移交",
+      "x": 420.0,
+      "y": 816.0
+    },
+    {
+      "id": "E6",
+      "kind": "assertion",
+      "label": "断言 /地面指挥站/被测软件/业务功能服务/当前协同阶段 == \"HANDOVER_COMPLETE\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 91,
+        "assertion_id": "E6",
+        "condition_text": "/地面指挥站/被测软件/业务功能服务/当前协同阶段 == \"HANDOVER_COMPLETE\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "HANDOVER_COMPLETE",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/业务功能服务/当前协同阶段"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "NOMINAL",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/地面指挥站/被测软件/业务功能服务/编队健康状态"
+          }
+        },
+        "expected": "HANDOVER_COMPLETE",
+        "hold_ms": 1200,
+        "mode": "hold",
+        "name": "断言 /地面指挥站/被测软件/业务功能服务/当前协同阶段 == \"HANDOVER_COMPLETE\" && /地面指挥站/被测软件/业务功能服务/编队健康状态 == \"NOMINAL\"",
+        "node_name": "地面指挥站",
+        "op": "==",
+        "path": "/root/地面指挥站/被测软件/业务功能服务/当前协同阶段",
+        "step_id": "E6",
+        "type": "assertion",
+        "within_ms": 0
+      },
+      "stage": "空地协同搜索引导与态势移交",
+      "x": 420.0,
+      "y": 900.0
+    },
+    {
+      "id": "STAGE_环境清理",
+      "kind": "stage_header",
+      "label": "阶段：环境清理",
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 984.0
+    },
+    {
+      "id": "C1",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "地面指挥站",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 98,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "地面指挥站",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 99,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/地面指挥站/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/地面指挥站/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "C1",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "环境清理",
+      "x": 420.0,
+      "y": 1062.0
+    }
+  ],
+  "parameters": [
+    {
+      "kind": "param",
+      "name": "PRESET_MODE",
+      "value": "STANDARD"
+    },
+    {
+      "kind": "param",
+      "name": "TASK_ID",
+      "value": "AG-TASK-01"
+    },
+    {
+      "kind": "param",
+      "name": "TRACK_TOL_M",
+      "value": 15.0
+    }
+  ],
+  "phase_order": [
+    "环境准备",
+    "空地协同搜索引导与态势移交",
+    "环境清理"
+  ],
+  "phases": [
+    {
+      "kind": "setup",
+      "name": "环境准备",
+      "target_mode": "role"
+    },
+    {
+      "kind": "phase",
+      "name": "空地协同搜索引导与态势移交",
+      "target_mode": "role"
+    },
+    {
+      "kind": "cleanup",
+      "name": "环境清理",
+      "target_mode": "role"
+    }
+  ],
+  "rebind_rules": [],
+  "roles": [],
+  "sampling_rules": [
+    {
+      "_col": 3,
+      "_line": 9,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
+      "interval_ms": 400,
+      "lead_ms": 0,
+      "nodes": [
+        "地面指挥站",
+        "长机无人机",
+        "僚机无人机",
+        "侦察无人车"
+      ],
+      "paths": [
+        "/root/地面指挥站/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/地面指挥站/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/长机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/长机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/僚机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/僚机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/侦察无人车/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/侦察无人车/被测软件/宿主与进程状态/业务进程内存占用MB"
+      ],
+      "stage": "环境准备",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
+    },
+    {
+      "_col": 3,
+      "_line": 49,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
+      "interval_ms": 400,
+      "lead_ms": 0,
+      "nodes": [
+        "地面指挥站",
+        "长机无人机",
+        "僚机无人机",
+        "侦察无人车"
+      ],
+      "paths": [
+        "/root/地面指挥站/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/地面指挥站/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/地面指挥站/被测软件/业务功能服务/目标东向基准m",
+        "/root/地面指挥站/被测软件/业务功能服务/目标北向基准m",
+        "/root/地面指挥站/被测软件/业务功能服务/态势移交就绪",
+        "/root/长机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/长机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/长机无人机/被测软件/业务功能服务/编队心跳计数",
+        "/root/僚机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/僚机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/侦察无人车/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/root/侦察无人车/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/root/侦察无人车/被测软件/业务功能服务/任务激活",
+        "/root/侦察无人车/被测软件/业务功能服务/当前东向坐标m",
+        "/root/侦察无人车/被测软件/业务功能服务/当前北向坐标m"
+      ],
+      "stage": "空地协同搜索引导与态势移交",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
+    }
+  ],
+  "stage_budgets": {},
+  "subscriptions_v2": [
+    {
+      "_col": 3,
+      "_line": 9,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 400,
+      "raw_paths": [
+        "/地面指挥站/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/地面指挥站/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/长机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/长机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/僚机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/僚机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/侦察无人车/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/侦察无人车/被测软件/宿主与进程状态/业务进程内存占用MB"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "环境准备",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    },
+    {
+      "_col": 3,
+      "_line": 49,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 400,
+      "raw_paths": [
+        "/地面指挥站/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/地面指挥站/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/地面指挥站/被测软件/业务功能服务/目标东向基准m",
+        "/地面指挥站/被测软件/业务功能服务/目标北向基准m",
+        "/地面指挥站/被测软件/业务功能服务/态势移交就绪",
+        "/长机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/长机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/长机无人机/被测软件/业务功能服务/编队心跳计数",
+        "/僚机无人机/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/僚机无人机/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/侦察无人车/被测软件/宿主与进程状态/业务进程CPU占用率",
+        "/侦察无人车/被测软件/宿主与进程状态/业务进程内存占用MB",
+        "/侦察无人车/被测软件/业务功能服务/任务激活",
+        "/侦察无人车/被测软件/业务功能服务/当前东向坐标m",
+        "/侦察无人车/被测软件/业务功能服务/当前北向坐标m"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "空地协同搜索引导与态势移交",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    }
+  ],
+  "table_subscriptions": {
+    "*": [],
+    "测试执行": [],
+    "环境准备": [],
+    "环境清理": [],
+    "空地协同搜索引导与态势移交": []
+  }
+}

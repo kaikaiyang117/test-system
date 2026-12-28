@@ -523,7 +523,7 @@ bool ProfileManager::saveProfile(const nlohmann::json& payload,
                 {"tcp_mgmt_port", 10087}
             }},
             {"assembly_presets", nlohmann::json::array()},
-            {"fault_clear_action", {{"relative_command_path", "故障注入控制/清除全部故障"}}},
+            {"fault_clear_action", {{"relative_command_path", "测试站组件/网络链路控制/清除全部故障"}}},
             {"metric_rules", nlohmann::json::array()},
             {"nodes", nlohmann::json::array()}
         };

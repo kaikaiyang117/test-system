@@ -4383,16 +4383,41 @@ interface StageChecklistGroup {
 }
 
 const stageChecklists = computed<StageChecklistGroup[]>(() => {
-  const canonical = ['环境准备', '测试执行', '环境清理']
+  const defaultCanonical = ['环境准备', '测试执行', '环境清理']
+  const seenStages: string[] = []
+  if (isLiveMode.value && Array.isArray(store.activeRun.phase_order) && store.activeRun.phase_order.length > 0) {
+    for (const ph of store.activeRun.phase_order) {
+      if (ph && !seenStages.includes(ph)) seenStages.push(ph)
+    }
+  }
+  for (const s of displayStepLogs.value) {
+    if (s.stage && !seenStages.includes(s.stage)) seenStages.push(s.stage)
+  }
+  for (const a of displayAssertions.value) {
+    if (a.stage && !seenStages.includes(a.stage)) seenStages.push(a.stage)
+  }
+  const hasCustomBiz = seenStages.some(s => !defaultCanonical.includes(s))
+  let canonical: string[] = defaultCanonical
+  if (hasCustomBiz) {
+    canonical = ['环境准备']
+    for (const st of seenStages) {
+      if (st !== '环境准备' && st !== '环境清理' && !canonical.includes(st)) {
+        canonical.push(st)
+      }
+    }
+    canonical.push('环境清理')
+  }
+  const fallbackBizStage = canonical.find(s => s !== '环境准备' && s !== '环境清理') || '测试执行'
+
   return canonical.map((stageName) => {
     const steps = displayStepLogs.value.filter(s => {
-      const st = s.stage || '测试执行'
-      if (stageName === '测试执行' && !canonical.includes(st)) return true
+      const st = s.stage || fallbackBizStage
+      if (stageName === fallbackBizStage && !canonical.includes(st)) return true
       return st === stageName
     })
     const assertions = displayAssertions.value.filter(a => {
-      const st = a.stage || '测试执行'
-      if (stageName === '测试执行' && !canonical.includes(st)) return true
+      const st = a.stage || fallbackBizStage
+      if (stageName === fallbackBizStage && !canonical.includes(st)) return true
       return st === stageName
     })
 

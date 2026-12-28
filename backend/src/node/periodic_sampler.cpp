@@ -39,13 +39,13 @@ void PeriodicSampler::configure(const nlohmann::json& cfg) {
     flushBufferLocked();
     run_id_ = cfg.value("run_id", "");
     stage_ = cfg.value("stage", "测试执行");
-    interval_ms_ = std::clamp(cfg.value("interval_ms", 500), 100, 10000);
+    interval_ms_ = std::clamp(cfg.value("interval_ms", 500), 50, 60000);
     batch_size_ = static_cast<std::size_t>(std::clamp(cfg.value("batch_size", 8), 1, 100));
     paths_.clear();
     if (cfg.contains("paths") && cfg["paths"].is_array()) {
         for (const auto& item : cfg["paths"]) {
             if (item.is_string() && !item.get<std::string>().empty()) {
-                paths_.push_back(item.get<std::string>());
+                paths_.push_back(tree_.resolveLocalPath(item.get<std::string>()));
             }
         }
     }

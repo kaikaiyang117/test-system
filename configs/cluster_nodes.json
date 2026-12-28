@@ -18,7 +18,7 @@
       "confirm_text": "确认装配方案一",
       "progress_hint": "正在重置七节点容器状态与协同配置",
       "target_node": "仿真环境节点",
-      "command_path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+      "command_path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
       "args": {
         "variant": "V1"
       },
@@ -34,7 +34,7 @@
       "confirm_text": "确认装配方案二",
       "progress_hint": "正在重置七节点容器状态与协同配置",
       "target_node": "仿真环境节点",
-      "command_path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+      "command_path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
       "args": {
         "variant": "V2"
       },
@@ -42,28 +42,28 @@
     }
   ],
   "fault_clear_action": {
-    "relative_command_path": "故障注入控制/清除全部故障"
+    "relative_command_path": "测试站组件/网络链路控制/清除全部故障"
   },
   "metric_rules": [
     {
       "type": "spatial_error_2d",
       "name_prefix": "航迹融合",
       "derived_sample_path": "/root/中心评估指标/航迹融合定位误差m",
-      "truth_x_path": "/root/仿真环境节点/客观真值态势/可疑目标船东向真值m",
-      "truth_y_path": "/root/仿真环境节点/客观真值态势/可疑目标船北向真值m",
+      "truth_x_path": "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m",
+      "truth_y_path": "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m",
       "candidate_sources": [
         {
           "node": "1号无人艇",
-          "x_path": "/root/1号无人艇/CRMS业务状态/融合东向坐标m",
-          "y_path": "/root/1号无人艇/CRMS业务状态/融合北向坐标m",
-          "valid_path": "/root/1号无人艇/CRMS业务状态/融合航迹已建立",
+          "x_path": "/root/1号无人艇/被测软件/业务功能服务/融合东向坐标m",
+          "y_path": "/root/1号无人艇/被测软件/业务功能服务/融合北向坐标m",
+          "valid_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
           "valid_value": 1
         },
         {
           "node": "岸基指挥节点",
-          "x_path": "/root/岸基指挥节点/CRMS业务状态/融合东向坐标m",
-          "y_path": "/root/岸基指挥节点/CRMS业务状态/融合北向坐标m",
-          "valid_path": "/root/岸基指挥节点/CRMS业务状态/融合航迹已建立",
+          "x_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合东向坐标m",
+          "y_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合北向坐标m",
+          "valid_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹已建立",
           "valid_value": 1
         }
       ],
@@ -80,8 +80,8 @@
     {
       "type": "fault_recovery_latency",
       "fault_action_patterns": [
-        "/故障注入控制/注入",
-        "/故障注入控制/暂停",
+        "/测试站组件/网络链路控制/注入",
+        "/测试站组件/网络链路控制/暂停",
         "注入仿真故障TC07"
       ],
       "fallback_fault_patterns": [
@@ -97,7 +97,7 @@
     {
       "type": "escort_formation_error",
       "name_prefix": "双侧伴随围控",
-      "truth_table_path": "/root/仿真环境节点/客观真值态势/真值态势表",
+      "truth_table_path": "/root/仿真环境节点/测试站组件/客观真值态势/真值态势表",
       "target_platform_name": "可疑目标船",
       "platform_col": "平台名称",
       "east_col": "东向真值m",
@@ -133,14 +133,14 @@
     {
       "type": "offline_replay_metrics",
       "relay_table_paths": [
-        "/root/中继浮标节点/CRMS业务状态/空中航迹中继表"
+        "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表"
       ],
       "relay_seq_col": "relay_seq",
       "relay_sim_time_col": "sim_time_ms",
       "relay_expected_step_ms": 1000,
       "fusion_table_paths": [
-        "/root/1号无人艇/CRMS业务状态/融合航迹表",
-        "/root/岸基指挥节点/CRMS业务状态/融合航迹表"
+        "/root/1号无人艇/被测软件/业务功能服务/融合航迹表",
+        "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹表"
       ],
       "fusion_sim_time_col": "sim_time_ms",
       "fusion_east_col": "east_m",

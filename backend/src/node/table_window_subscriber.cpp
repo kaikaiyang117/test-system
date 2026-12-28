@@ -77,7 +77,7 @@ nlohmann::json TableWindowSubscriber::handleControl(const nlohmann::json& payloa
     const std::string sub_id = payload.value("sub_id", "");
     const int snapshot_seq = payload.value("snapshot_seq", 1);
     const std::string raw_path = payload.value("table_path", "");
-    const std::string table_path = raw_path.empty() ? "" : PathLockManager::normalizePath(raw_path);
+    const std::string table_path = raw_path.empty() ? "" : tree_.resolveLocalPath(raw_path);
     const bool enable = payload.value("enable", true);
     const int64_t from_cursor = payload.value("from_cursor", int64_t{-1});
     const int poll_interval_ms = std::clamp(payload.value("poll_interval_ms", 100), 10, 5000);

@@ -27,9 +27,7 @@
               <div class="form-row">
                 <label for="watcher-modal-stage">所属测试阶段</label>
                 <select id="watcher-modal-stage" v-model="form.stage">
-                  <option value="环境准备">环境准备</option>
-                  <option value="测试执行">测试执行</option>
-                  <option value="环境清理">环境清理</option>
+                  <option v-for="stg in effectiveStageOptions" :key="stg" :value="stg">{{ stg }}</option>
                 </select>
               </div>
             </div>
@@ -275,7 +273,8 @@ import {
   sanitizeDisplayText,
   isFaultActionText,
   pickDefaultNodeName,
-  pickDefaultSuggestionPath
+  pickDefaultSuggestionPath,
+  canonicalizeResourcePath
 } from '@/utils/displayFormatters'
 
 type WatcherActionKind = 'call' | 'fault' | 'assert' | 'wait'
@@ -288,6 +287,7 @@ const props = defineProps<{
   nodeOptions: string[]
   pathSuggestions: ResourcePathSuggestion[]
   selectedTreePath?: string
+  stageOptions?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -340,6 +340,17 @@ const extraActionCount = computed(() => {
   return Math.max(0, props.targetWatcher.actions.length - 1)
 })
 
+const effectiveStageOptions = computed<string[]>(() => {
+  const base =
+    Array.isArray(props.stageOptions) && props.stageOptions.length > 0
+      ? [...props.stageOptions]
+      : ['环境准备', '测试执行', '环境清理']
+  if (form.value.stage && !base.includes(form.value.stage)) {
+    base.push(form.value.stage)
+  }
+  return base
+})
+
 const mergedNodeOptions = computed(() => {
   const set = new Set<string>(props.nodeOptions)
   if (form.value.monitorNodeName) set.add(form.value.monitorNodeName)
@@ -347,14 +358,15 @@ const mergedNodeOptions = computed(() => {
   return Array.from(set)
 })
 
-const matchedCommandSpec = computed(() =>
-  props.pathSuggestions.find(s => s.path === form.value.actionPath && s.resourceType === 'Command') || null
-)
+const matchedCommandSpec = computed(() => {
+  const canon = canonicalizeResourcePath(form.value.actionPath)
+  return props.pathSuggestions.find(s => s.path === canon && s.resourceType === 'Command') || null
+})
 
-// Extract active `/root/...` fragment from conditionText for live path filtering
+// Extract active path fragment from conditionText for live path filtering
 const activeConditionPathQuery = computed(() => {
   const raw = form.value.conditionText || ''
-  const matches = raw.match(/\/root\/[^\s,{}()\[\];"'=!<>]*/g)
+  const matches = raw.match(/\/[^\s,{}()\[\];"'=!<>]*/g)
   if (matches && matches.length > 0) {
     return matches[matches.length - 1].toLowerCase()
   }
@@ -368,8 +380,8 @@ const filteredConditionSuggestions = computed(() => {
   return props.pathSuggestions
     .filter((item) => {
       if (item.resourceType === 'Command') return false
-      if (!q || q === '/root' || q === '/root/') return true
-      return item.path.toLowerCase().includes(q)
+      if (!q || q === '/' || q === '/root' || q === '/root/') return true
+      return item.path.toLowerCase().includes(q) || item.path.replace(/^\/root\//, '/').toLowerCase().includes(q)
     })
     .slice()
     .sort((a, b) => {
@@ -397,8 +409,8 @@ const filteredActionSuggestions = computed(() => {
       } else if (kind === 'assert') {
         if (item.resourceType === 'Command') return false
       }
-      if (!q || q === '/root' || q === '/root/') return true
-      return item.path.toLowerCase().includes(q)
+      if (!q || q === '/' || q === '/root' || q === '/root/') return true
+      return item.path.toLowerCase().includes(q) || item.path.replace(/^\/root\//, '/').toLowerCase().includes(q)
     })
     .slice()
     .sort((a, b) => {
@@ -425,8 +437,8 @@ function generateNextId(prefix: string, extraExcluded: string[] = []): string {
 }
 
 function extractOwnerNode(pathOrExpr: string): string {
-  const m = (pathOrExpr || '').match(/\/root\/([^/\s,{}()\[\];"'=!<>]+)/)
-  return m ? m[1] : ''
+  const m = (pathOrExpr || '').match(/(?:\/root)?\/([^/\s,{}()\[\];"'=!<>]+)/)
+  return m && m[1] !== 'root' ? m[1] : ''
 }
 
 function formatLiteralForInput(val: any): string {
@@ -515,28 +527,49 @@ function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
     if (wrapsAll) return parseConditionTextToTree(s.slice(1, -1))
   }
 
+  const v2DiffMatch = s.match(/^abs_diff\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\s*<=\s*(-?\d+(?:\.\d+)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$/)
+  if (v2DiffMatch) {
+    const lhs = canonicalizeResourcePath(v2DiffMatch[1].trim())
+    const rhsRaw = v2DiffMatch[2].trim()
+    const tol = Number.isNaN(Number(v2DiffMatch[3])) ? 25 : Number(v2DiffMatch[3])
+    if (rhsRaw.startsWith('/')) {
+      return {
+        kind: 'compare',
+        path: lhs,
+        op: 'abs_diff_le',
+        expected: { ref_path: canonicalizeResourcePath(rhsRaw), tolerance: tol }
+      }
+    }
+    return {
+      kind: 'compare',
+      path: lhs,
+      op: 'abs_diff_scalar_le',
+      expected: { ref_value: parseInputLiteral(rhsRaw), tolerance: tol }
+    }
+  }
+
   const diffMatch = s.match(/^(\S+)\s+误差<=\s+(\S+):(-?\d+(?:\.\d+)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$/)
   if (diffMatch) {
     return {
       kind: 'compare',
-      path: diffMatch[1],
+      path: canonicalizeResourcePath(diffMatch[1]),
       op: 'abs_diff_le',
       expected: {
-        ref_path: diffMatch[2],
+        ref_path: canonicalizeResourcePath(diffMatch[2]),
         tolerance: Number.isNaN(Number(diffMatch[3])) ? 25 : Number(diffMatch[3])
       }
     }
   }
 
   const cmpMatch = s.match(
-    /^(\/root\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})\s*(==|!=|>=|<=|=|>|<|\bcontains\b|包含)\s*(.+)$/
+    /^(\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})\s*(==|!=|>=|<=|=|>|<|\bcontains\b|包含)\s*(.+)$/
   )
   if (cmpMatch) {
     const rawOp = cmpMatch[2]
     const normOp = rawOp === '=' ? '==' : rawOp === '包含' ? 'contains' : rawOp
     return {
       kind: 'compare',
-      path: cmpMatch[1],
+      path: canonicalizeResourcePath(cmpMatch[1]),
       op: normOp,
       expected: parseInputLiteral(cmpMatch[3])
     }
@@ -609,7 +642,11 @@ function populateForNew() {
   const defaultNode = pickDefaultNodeName(props.nodeOptions)
   const defaultReadable = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'readable')
   form.value.watcherId = generateNextId('W')
-  form.value.stage = '测试执行'
+  const defaultExecStage =
+    effectiveStageOptions.value.find(s => s !== '环境准备' && s !== '环境清理') ||
+    effectiveStageOptions.value[0] ||
+    '测试执行'
+  form.value.stage = defaultExecStage
   form.value.monitorNodeName = defaultNode
   form.value.conditionText = `${defaultReadable} == 1`
   form.value.delayMs = 200
@@ -827,9 +864,9 @@ function handleConfirm() {
   let primaryAction: EventWatcherActionSpec
 
   if (f.actionKind === 'call' || f.actionKind === 'fault') {
-    const p = f.actionPath.trim()
+    const p = canonicalizeResourcePath(f.actionPath.trim())
     if (!p.startsWith('/root/')) {
-      validationError.value = '响应动作资源路径必须以 /root/ 开头'
+      validationError.value = '响应动作资源路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
       return
     }
     const pathOwner = extractOwnerNode(p)
@@ -850,12 +887,14 @@ function handleConfirm() {
 
     const isFault =
       f.actionKind === 'fault' ||
+      p.includes('/网络链路控制/注入') ||
+      p.includes('/进程与容器控制/暂停') ||
       p.includes('/故障注入控制/注入') ||
       p.includes('/故障注入控制/暂停')
-    if (isFault) {
+    if (isFault && parsedArgs.duration_ms !== undefined) {
       const dms = Number(parsedArgs.duration_ms)
       if (!Number.isFinite(dms) || dms < 500 || dms > 300000) {
-        validationError.value = '故障注入动作必须包含处于 [500, 300000]ms 安全范围内的数值型 duration_ms 参数'
+        validationError.value = '故障注入动作 duration_ms 必须处于 [500, 300000]ms 安全范围内'
         return
       }
     }
@@ -863,18 +902,19 @@ function handleConfirm() {
     const shortCmd = p.split('/').pop() || p
     primaryAction = {
       step_id: actStepId,
-      name: `${f.actionKind === 'fault' ? '注入故障' : '调用'}: ${shortCmd}`,
+      name: `${f.actionKind === 'fault' ? '注入故障' : '执行'}: ${shortCmd}`,
       node_name: actNode,
-      type: 'step',
+      type: 'task',
       action: 'command',
       category: f.actionKind === 'fault' ? 'fault' : 'command',
       path: p,
-      args: parsedArgs
+      args: parsedArgs,
+      ...({ operations: [{ action: 'exec', category: f.actionKind === 'fault' ? 'fault' : 'command', path: p, args: parsedArgs }] } as any)
     }
   } else if (f.actionKind === 'assert') {
-    const p = f.actionPath.trim()
+    const p = canonicalizeResourcePath(f.actionPath.trim())
     if (!p.startsWith('/root/')) {
-      validationError.value = '断言观测资源路径必须以 /root/ 开头'
+      validationError.value = '断言观测资源路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
       return
     }
     let ctree: Record<string, any>
@@ -882,9 +922,9 @@ function handleConfirm() {
     let expectedVal: any = true
 
     if (f.assertOp === 'abs_diff_le') {
-      const refP = f.assertRefPath.trim()
+      const refP = canonicalizeResourcePath(f.assertRefPath.trim())
       if (!refP.startsWith('/root/')) {
-        validationError.value = '跨节点误差比对参考路径必须以 /root/ 开头'
+        validationError.value = '跨节点误差比对参考路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
         return
       }
       const tol = Number(f.assertTolerance)
@@ -894,11 +934,11 @@ function handleConfirm() {
       }
       expectedVal = { ref_path: refP, tolerance: tol }
       ctree = { kind: 'compare', path: p, op: 'abs_diff_le', expected: expectedVal }
-      assertCondText = `${p} 误差<= ${refP}:${tol}`
+      assertCondText = `abs_diff(${p.replace(/^\/root\//, '/')}, ${refP.replace(/^\/root\//, '/')}) <= ${tol}`
     } else {
       expectedVal = parseInputLiteral(f.assertExpected)
       ctree = { kind: 'compare', path: p, op: f.assertOp, expected: expectedVal }
-      assertCondText = `${p} ${f.assertOp} ${f.assertExpected.trim() || '1'}`
+      assertCondText = `${p.replace(/^\/root\//, '/')} ${f.assertOp} ${f.assertExpected.trim() || '1'}`
     }
 
     const tms = Math.max(100, Math.round(Number(f.assertTimingMs) || 5000))

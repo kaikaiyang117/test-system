@@ -277,7 +277,7 @@ app.whenReady().then(async () => {
         const ta = document.querySelector('textarea.code-input');
         if (!svg || !ta) return null;
         const dsl = ta.value || '';
-        if (!dsl.includes('时间窗口') || !dsl.includes('扩展观察') || !dsl.includes('当 W1')) return null;
+        if (!dsl.includes('window [') || !dsl.includes('observe ') || !dsl.includes('when W1')) return null;
         const nodeGroups = svg.querySelectorAll('g.flow-node-g');
         const watcherCards = Array.from(document.querySelectorAll('.watcher-card')).map(el => el.textContent.trim());
         const metaChips = Array.from(document.querySelectorAll('.meta-chip')).map(el => el.textContent.trim());
@@ -314,12 +314,12 @@ app.whenReady().then(async () => {
         await new Promise(r => setTimeout(r, 600));
         const dsl = document.querySelector('textarea.code-input')?.value || '';
         return {
-          hasParam: dsl.includes('参数 SIM_RATE'),
-          hasSampling: dsl.includes('采样 [') && dsl.includes('周期 400ms'),
-          hasWatcherW1: dsl.includes('当 W1'),
-          hasWatcherW2: dsl.includes('当 W2'),
-          hasTimeWindow: dsl.includes('时间窗口') && dsl.includes('相对 E2'),
-          hasExtendedObs: dsl.includes('扩展观察 3000ms')
+          hasParam: dsl.includes('param SIM_RATE'),
+          hasSampling: dsl.includes('subscribe from') && dsl.includes('period 400ms'),
+          hasWatcherW1: dsl.includes('when W1'),
+          hasWatcherW2: dsl.includes('when W2'),
+          hasTimeWindow: dsl.includes('window [') && dsl.includes('after E6'),
+          hasExtendedObs: dsl.includes('observe 3s')
         };
       })()
     `)
@@ -672,7 +672,7 @@ app.whenReady().then(async () => {
         const ta = document.querySelector('textarea.code-input');
         if (!ta) throw new Error('未找到 DslCodeEditor textarea');
         const origVal = ta.value;
-        const probeVal = origVal + '\\n# /root/1号无人艇/主机与进程监控/';
+        const probeVal = origVal + '\\n-- /1号无人艇/被测软件/宿主与进程状态/';
         ta.focus();
         ta.value = probeVal;
         ta.selectionStart = probeVal.length;

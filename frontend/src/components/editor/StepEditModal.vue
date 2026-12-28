@@ -24,9 +24,7 @@
             <div class="form-row">
               <label for="step-modal-stage">所属测试阶段</label>
               <select id="step-modal-stage" v-model="form.stage" :disabled="isLockedBranchStage">
-                <option value="环境准备">环境准备</option>
-                <option value="测试执行">测试执行</option>
-                <option value="环境清理">环境清理</option>
+                <option v-for="stg in effectiveStageOptions" :key="stg" :value="stg">{{ stg }}</option>
               </select>
             </div>
           </div>
@@ -46,12 +44,13 @@
             <div class="form-row">
               <label for="step-modal-kind">流程节点类型</label>
               <select id="step-modal-kind" v-model="form.actionKind" @change="onActionKindChange">
-                <option value="call">调用资源命令 (调用)</option>
-                <option value="fault">注入进程/网络故障 (注入故障)</option>
-                <option value="assert">断言检查 (即时 / 限时 / 保持)</option>
-                <option value="condition">跨节点条件分支 (如果 / 否则)</option>
-                <option value="wait">固定延时等待 (等待)</option>
-                <option value="wait_until">条件等待直到 (等待直到)</option>
+                <option value="call">节点任务指令 (task / exec)</option>
+                <option value="fault">注入进程/网络故障 (task / exec)</option>
+                <option value="assert">断言检查 (assert)</option>
+                <option value="retrieve">读取状态赋值给角色 (retrieve)</option>
+                <option value="condition">跨节点条件分支 (if / else)</option>
+                <option value="wait">固定延时等待 (wait)</option>
+                <option value="wait_until">条件等待直到 (wait ... timeout)</option>
                 <option v-if="showNativeStatementOption" value="drms">原生资源控制语句</option>
               </select>
             </div>
@@ -71,7 +70,7 @@
           <!-- Resource Path Input with Searchable Suggestions Dropdown -->
           <div
             class="form-row path-field-wrap"
-            v-if="['call', 'fault', 'wait_until'].includes(form.actionKind) || (form.actionKind === 'assert' && !form.useCompoundExpr)"
+            v-if="['call', 'fault', 'wait_until', 'retrieve'].includes(form.actionKind) || (form.actionKind === 'assert' && !form.useCompoundExpr)"
           >
             <div class="lbl-bar">
               <label for="step-modal-path">目标资源路径</label>
@@ -143,6 +142,12 @@
             spellcheck="false"
             :placeholder="nativeStatementPlaceholder"
           ></textarea>
+        </div>
+
+        <!-- Retrieve Role Assignment Variable -->
+        <div class="form-row" v-if="form.actionKind === 'retrieve'">
+          <label>接收读取结果的角色 / 变量标识符</label>
+          <input v-model.trim="form.retrieveVar" placeholder="例如 ACTIVE_SOUTH" />
         </div>
 
         <!-- Wait Fixed Duration -->
@@ -239,8 +244,9 @@
               <div class="inline-pair">
                 <select v-model="form.timingMode">
                   <option value="immediate">即时数值比对</option>
-                  <option value="within">限时响应 (ms)</option>
-                  <option value="hold">持续保持 (ms)</option>
+                  <option value="within">限时响应 (within ms)</option>
+                  <option value="hold">持续保持 (hold ms)</option>
+                  <option value="within_hold">限时到达且保持 (within + hold)</option>
                 </select>
                 <input
                   v-if="form.timingMode !== 'immediate'"
@@ -248,6 +254,15 @@
                   min="100"
                   step="500"
                   v-model.number="form.timingMs"
+                  title="限时或保持时长 (ms)"
+                />
+                <input
+                  v-if="form.timingMode === 'within_hold'"
+                  type="number"
+                  min="100"
+                  step="500"
+                  v-model.number="form.holdExtraMs"
+                  title="保持时长 hold (ms)"
                 />
               </div>
             </div>
@@ -373,10 +388,11 @@ import {
   sanitizeDisplayText,
   isFaultActionText,
   pickDefaultNodeName,
-  pickDefaultSuggestionPath
+  pickDefaultSuggestionPath,
+  canonicalizeResourcePath
 } from '@/utils/displayFormatters'
 
-type ActionKind = 'call' | 'fault' | 'assert' | 'condition' | 'wait' | 'wait_until' | 'drms'
+type ActionKind = 'call' | 'fault' | 'assert' | 'retrieve' | 'condition' | 'wait' | 'wait_until' | 'drms'
 
 const props = defineProps<{
   visible: boolean
@@ -386,6 +402,7 @@ const props = defineProps<{
   nodeOptions: string[]
   pathSuggestions: ResourcePathSuggestion[]
   selectedTreePath?: string
+  stageOptions?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -426,9 +443,11 @@ const form = ref({
   tolerance: 25,
   useCompoundExpr: false,
   conditionExpr: '',
-  timingMode: 'within' as 'immediate' | 'within' | 'hold',
+  timingMode: 'within' as 'immediate' | 'within' | 'hold' | 'within_hold',
   timingMs: 5000,
+  holdExtraMs: 2000,
   extendedObserveMs: 0,
+  retrieveVar: 'ACTIVE_ROLE',
   waitMs: 2000,
   timeoutMs: 10000,
   enableTimeWindow: false,
@@ -455,6 +474,17 @@ const isLockedBranchStage = computed(() => {
   return false
 })
 
+const effectiveStageOptions = computed<string[]>(() => {
+  const base =
+    Array.isArray(props.stageOptions) && props.stageOptions.length > 0
+      ? [...props.stageOptions]
+      : ['环境准备', '测试执行', '环境清理']
+  if (form.value.stage && !base.includes(form.value.stage)) {
+    base.push(form.value.stage)
+  }
+  return base
+})
+
 const mergedNodeOptions = computed(() => {
   const set = new Set<string>(props.nodeOptions)
   if (form.value.nodeName) set.add(form.value.nodeName)
@@ -463,13 +493,14 @@ const mergedNodeOptions = computed(() => {
 
 const inferredConditionNode = computed(() => {
   const expr = form.value.conditionExpr || form.value.path
-  const m = expr.match(/\/root\/([^/\s,{}()\[\];"']+)/)
-  return m ? m[1] : '跨节点全局求值'
+  const m = expr.match(/(?:\/root)?\/([^/\s,{}()\[\];"']+)/)
+  return m && m[1] !== 'root' ? m[1] : '跨节点全局求值'
 })
 
-const matchedCommandSpec = computed(() =>
-  props.pathSuggestions.find(s => s.path === form.value.path && s.resourceType === 'Command') || null
-)
+const matchedCommandSpec = computed(() => {
+  const canon = canonicalizeResourcePath(form.value.path)
+  return props.pathSuggestions.find(s => s.path === canon && s.resourceType === 'Command') || null
+})
 
 const NATIVE_STMT_PARAM_NAMES = ['sql_cmd', 'statement', 'stmt', 'raw_cmd']
 
@@ -590,11 +621,11 @@ const filteredSuggestions = computed(() => {
       }
     } else if (kind === 'fault') {
       if (item.resourceType !== 'Command') return false
-    } else if (kind === 'assert' || kind === 'wait_until' || kind === 'condition') {
+    } else if (kind === 'assert' || kind === 'wait_until' || kind === 'condition' || kind === 'retrieve') {
       if (item.resourceType === 'Command') return false
     }
-    if (!q || q === '/root' || q === '/root/') return true
-    return item.path.toLowerCase().includes(q)
+    if (!q || q === '/' || q === '/root' || q === '/root/') return true
+    return item.path.toLowerCase().includes(q) || item.path.replace(/^\/root\//, '/').toLowerCase().includes(q)
   })
 
   return list
@@ -674,6 +705,13 @@ function populateFromExistingNode(fn: FlowGraphNode) {
     form.value.twAfterStepId = ''
   }
 
+  if (fn.kind === 'retrieve' || sp.type === 'retrieve_assign') {
+    form.value.actionKind = 'retrieve'
+    form.value.retrieveVar = sp.target_var || 'ACTIVE_ROLE'
+    form.value.path = sp.path || defaultReadable
+    return
+  }
+
   if (fn.kind === 'condition' || sp.type === 'if_branch') {
     form.value.actionKind = 'condition'
     form.value.path = sp.path || defaultReadable
@@ -700,11 +738,13 @@ function populateFromExistingNode(fn: FlowGraphNode) {
     } else {
       form.value.expected = formatLiteralForInput(sp.expected ?? 1)
     }
-    form.value.timingMode = (sp.mode as 'immediate' | 'within' | 'hold') || 'immediate'
+    form.value.timingMode =
+      (sp.mode as 'immediate' | 'within' | 'hold' | 'within_hold') || 'immediate'
     form.value.timingMs =
       form.value.timingMode === 'hold'
         ? Number(sp.hold_ms ?? 2000)
         : Number(sp.within_ms ?? 5000)
+    form.value.holdExtraMs = Number(sp.hold_ms ?? 2000)
     return
   }
 
@@ -728,11 +768,17 @@ function populateFromExistingNode(fn: FlowGraphNode) {
     return
   }
 
+  const firstOp =
+    Array.isArray(sp.operations) && sp.operations.length > 0 && typeof sp.operations[0] === 'object'
+      ? sp.operations[0]
+      : null
+
   if (fn.kind === 'fault' || sp.category === 'fault') {
     form.value.actionKind = 'fault'
-    form.value.path = sp.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'fault')
+    form.value.path =
+      sp.path || firstOp?.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'fault')
     form.value.argsJson = JSON.stringify(
-      sp.args || { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
+      sp.args || firstOp?.args || { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
       null,
       2
     )
@@ -740,20 +786,25 @@ function populateFromExistingNode(fn: FlowGraphNode) {
   }
 
   form.value.actionKind = 'call'
-  form.value.path = sp.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'command')
-  form.value.argsJson = JSON.stringify(sp.args || {}, null, 2)
+  form.value.path =
+    sp.path || firstOp?.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'command')
+  form.value.argsJson = JSON.stringify(sp.args ?? firstOp?.args ?? {}, null, 2)
 }
 
 function populateForNewStep() {
   const anchor = props.targetNode
-  const stg: StageName = anchor?.stage || '测试执行'
+  const fallbackExecStage =
+    effectiveStageOptions.value.find(s => s !== '环境准备' && s !== '环境清理') ||
+    effectiveStageOptions.value[0] ||
+    '测试执行'
+  const stg: StageName = anchor?.stage || fallbackExecStage
   const defaultNode = pickDefaultNodeName(props.nodeOptions, anchor?.node_name)
   const defaultReadable = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'readable')
   const defaultCmd = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'command')
   form.value.stage = stg
   form.value.branchPlacement = 'then'
   form.value.nodeName = defaultNode
-  form.value.actionKind = stg === '测试执行' ? 'assert' : 'call'
+  form.value.actionKind = stg !== '环境准备' && stg !== '环境清理' ? 'assert' : 'call'
   const prefix = stg === '环境准备' ? 'S' : stg === '环境清理' ? 'C' : 'E'
   form.value.stepId = generateNextId(prefix)
   form.value.path =
@@ -825,8 +876,9 @@ function badgeLabel(rt: string): string {
 }
 
 function applyPath(p: string) {
-  form.value.path = p
-  const seg = p.startsWith('/root/') ? p.slice(6).split('/')[0] : ''
+  const canon = canonicalizeResourcePath(p)
+  form.value.path = canon
+  const seg = canon.startsWith('/root/') ? canon.slice(6).split('/')[0] : ''
   if (seg && mergedNodeOptions.value.includes(seg)) {
     form.value.nodeName = seg
   }
@@ -938,30 +990,58 @@ function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
     if (wrapsAll) return parseConditionTextToTree(s.slice(1, -1))
   }
 
+  // Atomic 0: abs_diff(pathA, pathB_or_scalar) <= tol
+  const v2DiffMatch = s.match(/^abs_diff\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)\s*<=\s*(-?\d+(?:\.\d+)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$/)
+  if (v2DiffMatch) {
+    const lhs = canonicalizeResourcePath(v2DiffMatch[1].trim())
+    const rhsRaw = v2DiffMatch[2].trim()
+    const tol = Number.isNaN(Number(v2DiffMatch[3])) ? 25 : Number(v2DiffMatch[3])
+    if (rhsRaw.startsWith('/')) {
+      return {
+        kind: 'compare',
+        path: lhs,
+        op: 'abs_diff_le',
+        expected: {
+          ref_path: canonicalizeResourcePath(rhsRaw),
+          tolerance: tol
+        }
+      }
+    }
+    return {
+      kind: 'compare',
+      path: lhs,
+      op: 'abs_diff_scalar_le',
+      expected: {
+        ref_value: parseInputLiteral(rhsRaw),
+        tolerance: tol
+      }
+    }
+  }
+
   // Atomic 1: <path> 误差<= <refPath>:<tol>
   const diffMatch = s.match(/^(\S+)\s+误差<=\s+(\S+):(-?\d+(?:\.\d+)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$/)
   if (diffMatch) {
     return {
       kind: 'compare',
-      path: diffMatch[1],
+      path: canonicalizeResourcePath(diffMatch[1]),
       op: 'abs_diff_le',
       expected: {
-        ref_path: diffMatch[2],
+        ref_path: canonicalizeResourcePath(diffMatch[2]),
         tolerance: Number.isNaN(Number(diffMatch[3])) ? 25 : Number(diffMatch[3])
       }
     }
   }
 
-  // Atomic 2: <path> <op> <literal>
+  // Atomic 2: <path> <op> <literal> (accepts /root/<node>/... or /<node>/...)
   const cmpMatch = s.match(
-    /^(\/root\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})\s*(==|!=|>=|<=|=|>|<|\bcontains\b|包含)\s*(.+)$/
+    /^(\/[^\s=!<>[\]]+(?:\[[^\]]+\](?:\.[^\s=!<>]+)?)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})\s*(==|!=|>=|<=|=|>|<|\bcontains\b|包含)\s*(.+)$/
   )
   if (cmpMatch) {
     const rawOp = cmpMatch[2]
     const normOp = rawOp === '=' ? '==' : rawOp === '包含' ? 'contains' : rawOp
     return {
       kind: 'compare',
-      path: cmpMatch[1],
+      path: canonicalizeResourcePath(cmpMatch[1]),
       op: normOp,
       expected: parseInputLiteral(cmpMatch[3])
     }
@@ -992,9 +1072,13 @@ function handleConfirm() {
   let nodeName = f.nodeName
   let spec: Record<string, any> = {}
 
+  const base = props.mode === 'edit' && props.targetNode ? props.targetNode : null
+  const prevSpec = base?.spec || {}
+
   if (f.actionKind === 'call' || f.actionKind === 'fault') {
-    if (!f.path.trim().startsWith('/root/')) {
-      validationError.value = '资源路径必须以 /root/ 开头'
+    const canonPath = canonicalizeResourcePath(f.path.trim())
+    if (!canonPath.startsWith('/root/')) {
+      validationError.value = '资源路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
       return
     }
     let parsedArgs: Record<string, any> = {}
@@ -1015,17 +1099,56 @@ function handleConfirm() {
       }
     }
     kind = f.actionKind === 'fault' ? 'fault' : 'step'
-    const shortName = f.path.trim().split('/').pop() || f.path.trim()
-    label = `${f.actionKind === 'fault' ? '注入故障' : '调用'}: ${shortName}`
+    const shortName = canonPath.split('/').pop() || canonPath
+    label = `${f.actionKind === 'fault' ? '注入故障' : '执行'}: ${shortName}`
+    const prevFirstOp =
+      Array.isArray(prevSpec.operations) && prevSpec.operations.length > 0 && typeof prevSpec.operations[0] === 'object'
+        ? prevSpec.operations[0]
+        : {}
+    const tailOps =
+      Array.isArray(prevSpec.operations) && prevSpec.operations.length > 1
+        ? prevSpec.operations.slice(1)
+        : []
+    const updatedOp0: Record<string, any> = {
+      ...prevFirstOp,
+      action: 'exec',
+      category: f.actionKind === 'fault' ? 'fault' : 'command',
+      path: canonPath,
+      args: parsedArgs
+    }
+    delete updatedOp0._raw_path
+    delete updatedOp0._raw_args
     spec = {
       step_id: id,
       name: label,
       node_name: nodeName,
-      type: 'step',
+      type: 'task',
       action: 'command',
       category: f.actionKind === 'fault' ? 'fault' : 'command',
-      path: f.path.trim(),
-      args: parsedArgs
+      path: canonPath,
+      args: parsedArgs,
+      operations: [updatedOp0, ...tailOps]
+    }
+  } else if (f.actionKind === 'retrieve') {
+    const rvar = f.retrieveVar.trim()
+    if (!rvar || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(rvar)) {
+      validationError.value = '接收变量名必须为合法英文标识符（如 ACTIVE_SOUTH）'
+      return
+    }
+    const canonPath = canonicalizeResourcePath(f.path.trim())
+    if (!canonPath.startsWith('/root/')) {
+      validationError.value = '读取资源路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
+      return
+    }
+    kind = 'retrieve'
+    label = `${rvar} = retrieve ${canonPath.split('/').pop()}`
+    spec = {
+      step_id: id,
+      name: label,
+      node_name: nodeName,
+      type: 'retrieve_assign',
+      target_var: rvar,
+      path: canonPath
     }
   } else if (f.actionKind === 'drms') {
     const stmt = f.drmsStatement.trim()
@@ -1050,12 +1173,13 @@ function handleConfirm() {
       step_id: id,
       name: label,
       node_name: nodeName,
-      type: 'step',
+      type: 'task',
       action: 'command',
       category: 'command',
       path: resolvedCmdPath,
       args: { [paramKey]: stmt },
-      drms_statement: stmt
+      drms_statement: stmt,
+      operations: [{ action: 'exec', category: 'command', path: resolvedCmdPath, args: { [paramKey]: stmt } }]
     }
   } else if (f.actionKind === 'wait') {
     const ms = Math.max(10, Math.round(Number(f.waitMs) || 1000))
@@ -1065,26 +1189,27 @@ function handleConfirm() {
       step_id: id,
       name: label,
       node_name: nodeName,
-      type: 'step',
+      type: 'wait',
       action: 'wait',
       duration_ms: ms
     }
   } else if (f.actionKind === 'wait_until') {
-    if (!f.path.trim().startsWith('/root/')) {
-      validationError.value = '等待目标资源路径必须以 /root/ 开头'
+    const canonPath = canonicalizeResourcePath(f.path.trim())
+    if (!canonPath.startsWith('/root/')) {
+      validationError.value = '等待目标资源路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
       return
     }
     const expVal = parseInputLiteral(f.expected)
     const tmo = Math.max(100, Math.round(Number(f.timeoutMs) || 10000))
     kind = 'wait'
-    label = `等待直到 ${f.path.trim().split('/').pop()} ${f.op} ${f.expected}`
+    label = `等待直到 ${canonPath.split('/').pop()} ${f.op} ${f.expected}`
     spec = {
       step_id: id,
       name: label,
       node_name: nodeName,
-      type: 'step',
+      type: 'wait',
       action: 'wait_until',
-      path: f.path.trim(),
+      path: canonPath,
       op: f.op,
       expected: expVal,
       timeout_ms: tmo
@@ -1093,7 +1218,7 @@ function handleConfirm() {
     kind = 'assertion'
     let ctree: Record<string, any> | null = null
     let condText = ''
-    let leafPath = f.path.trim()
+    let leafPath = canonicalizeResourcePath(f.path.trim())
     let leafOp = f.op
     let leafExpected: any = true
 
@@ -1101,18 +1226,19 @@ function handleConfirm() {
       condText = f.conditionExpr.trim()
       ctree = parseConditionTextToTree(condText)
       if (!ctree) {
-        validationError.value = '复合断言表达式格式有误，示例: /root/节点/组/属性 == 1 && /root/节点/组/属性2 >= 0'
+        validationError.value = '复合断言表达式格式有误，示例: /节点A/被测软件/... == 1 && /节点B/被测软件/... >= 0'
         return
       }
       label = `断言 ${condText}`
     } else {
       if (!leafPath.startsWith('/root/')) {
-        validationError.value = '断言左值资源路径必须以 /root/ 开头'
+        validationError.value = '断言左值资源路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
         return
       }
       if (leafOp === 'abs_diff_le') {
-        if (!f.refPath.trim().startsWith('/root/')) {
-          validationError.value = '跨节点误差比对的参考路径必须以 /root/ 开头'
+        const canonRef = canonicalizeResourcePath(f.refPath.trim())
+        if (!canonRef.startsWith('/root/')) {
+          validationError.value = '跨节点误差比对的参考路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
           return
         }
         const tol = Number(f.tolerance)
@@ -1120,19 +1246,23 @@ function handleConfirm() {
           validationError.value = '允许误差阈值必须为非负数值'
           return
         }
-        leafExpected = { ref_path: f.refPath.trim(), tolerance: tol }
+        leafExpected = { ref_path: canonRef, tolerance: tol }
         ctree = { kind: 'compare', path: leafPath, op: 'abs_diff_le', expected: leafExpected }
-        condText = `${leafPath} 误差<= ${f.refPath.trim()}:${tol}`
+        condText = `abs_diff(${leafPath.replace(/^\/root\//, '/')}, ${canonRef.replace(/^\/root\//, '/')}) <= ${tol}`
         label = `断言 ${leafPath.split('/').pop()} 误差<= ${tol}`
       } else {
         leafExpected = parseInputLiteral(f.expected)
         ctree = { kind: 'compare', path: leafPath, op: leafOp, expected: leafExpected }
-        condText = `${leafPath} ${leafOp} ${f.expected.trim()}`
+        condText = `${leafPath.replace(/^\/root\//, '/')} ${leafOp} ${f.expected.trim()}`
         label = `断言 ${leafPath.split('/').pop()} ${leafOp} ${f.expected.trim()}`
       }
     }
 
     const timingMs = Math.max(100, Math.round(Number(f.timingMs) || 5000))
+    const holdMs =
+      f.timingMode === 'within_hold'
+        ? Math.max(100, Math.round(Number(f.holdExtraMs) || 2000))
+        : timingMs
     spec = {
       step_id: id,
       assertion_id: id,
@@ -1146,7 +1276,7 @@ function handleConfirm() {
       op: leafOp,
       expected: leafExpected,
       within_ms: timingMs,
-      hold_ms: timingMs
+      hold_ms: holdMs
     }
     if (Number(f.extendedObserveMs) > 0) {
       spec.extended_observe_ms = Math.round(Number(f.extendedObserveMs))
@@ -1159,7 +1289,7 @@ function handleConfirm() {
     }
     const ctree = parseConditionTextToTree(expr)
     if (!ctree) {
-      validationError.value = '条件表达式格式无效，示例: /root/<节点名>/主机与进程监控/主机CPU占用率 >= 0'
+      validationError.value = '条件表达式格式无效，示例: /<节点名>/被测软件/宿主与进程状态/主机CPU占用率 >= 0'
       return
     }
     kind = 'condition'
@@ -1167,14 +1297,20 @@ function handleConfirm() {
     label = expr
     spec = {
       step_id: id,
-      name: `如果 (${expr})`,
+      name: `if (${expr})`,
       node_name: nodeName,
       type: 'if_branch',
       condition_tree: ctree,
       condition_text: expr,
-      path: ctree.path || f.path.trim(),
+      path: ctree.path || canonicalizeResourcePath(f.path.trim()),
       op: ctree.op || f.op,
       expected: ctree.expected ?? 1
+    }
+  }
+
+  for (const keepKey of ['optional', 'pair_id', 'test_item', '_explicit_item', 'sync_tolerance_ms']) {
+    if (prevSpec[keepKey] !== undefined && spec[keepKey] === undefined) {
+      spec[keepKey] = prevSpec[keepKey]
     }
   }
 
@@ -1188,7 +1324,6 @@ function handleConfirm() {
     }
   }
 
-  const base = props.mode === 'edit' && props.targetNode ? props.targetNode : null
   const outNode: FlowGraphNode = {
     id,
     kind,
@@ -1199,7 +1334,11 @@ function handleConfirm() {
     y: base?.y ?? 160,
     ...(base?.parent_if_id ? { parent_if_id: base.parent_if_id, parent_if_branch: base.parent_if_branch } : {}),
     ...(base?.parent_parallel_id
-      ? { parent_parallel_id: base.parent_parallel_id, parent_parallel_name: base.parent_parallel_name }
+      ? {
+          parent_parallel_id: base.parent_parallel_id,
+          parent_parallel_name: base.parent_parallel_name,
+          ...(base?.parent_parallel_meta ? { parent_parallel_meta: base.parent_parallel_meta } : {})
+        }
       : {}),
     ...(kind === 'condition' ? { join_id: `JOIN_${id}` } : {}),
     spec

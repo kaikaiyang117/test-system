@@ -69,20 +69,20 @@ def strip_locations(obj: Any) -> Any:
 
 
 def extract_stage_body(dsl_text: str) -> str:
-    m = re.search(r"^阶段\s+", dsl_text, flags=re.MULTILINE)
-    assert m is not None, "DSL 脚本缺少 阶段 定义"
+    m = re.search(r"^(?:setup|phase|cleanup|subscribe)\b", dsl_text, flags=re.MULTILINE)
+    assert m is not None, "DSL 脚本缺少 setup / phase / cleanup 阶段定义"
     return dsl_text[m.start():]
 
 
 def override_dsl_params(dsl_text: str, overrides: Dict[str, Any]) -> str:
-    m = re.search(r"^阶段\s+", dsl_text, flags=re.MULTILINE)
-    assert m is not None, "DSL 脚本缺少 阶段 定义"
+    m = re.search(r"^(?:setup|phase|cleanup|subscribe)\b", dsl_text, flags=re.MULTILINE)
+    assert m is not None, "DSL 脚本缺少 setup / phase / cleanup 阶段定义"
     header, body = dsl_text[:m.start()], dsl_text[m.start():]
     for key, val in overrides.items():
         lit = json.dumps(val, ensure_ascii=False)
-        pat = re.compile(rf"^(\s*参数\s+{re.escape(key)}\s*=\s*).*$", flags=re.MULTILINE)
+        pat = re.compile(rf"^(\s*(?:param|role)\s+{re.escape(key)}\s*=\s*).*$", flags=re.MULTILINE)
         header, cnt = pat.subn(lambda mo, v=lit: mo.group(1) + v, header)
-        assert cnt == 1, f"顶层参数 {key} 替换次数异常 (cnt={cnt})"
+        assert cnt == 1, f"顶层参数/角色 {key} 替换次数异常 (cnt={cnt})"
     return header + body
 
 
@@ -191,15 +191,18 @@ def check_2_compile_stn_roundtrip(base_url: str) -> None:
         assert c2.get("ok") is True and c2.get("stn_plan", {}).get("feasible") is True, f"{fname} 逆向转换失败: {c2}"
         assert strip_locations(c1["spec"]) == strip_locations(c2["spec"]), f"{fname} 双向转换前后 Spec 不一致"
         if fname == "sc04_runtime_fault_takeover_and_compound_netem.tdsl":
+            assert re.search(r"^\s*ACTIVE_SOUTH_NODE\s*=\s*retrieve\s+/1号无人艇/被测软件/业务功能服务/南侧伴随节点\b", dsl_text, flags=re.MULTILINE), (
+                f"{fname} 缺少顺序检索动态角色赋值语句 ACTIVE_SOUTH_NODE = retrieve ..."
+            )
             for step_id in ("E_NETEM_PERTURB", "E_NETEM_RECOVERED"):
-                m_src = re.search(rf"^\s*步骤\s+{step_id}\b.*$", dsl_text, flags=re.MULTILINE)
+                m_src = re.search(rf"^\s*(?:task|assert)\s+{step_id}\b(?:\n|.)*?(?:\}}|\)\s*within\b[^\n]*)", dsl_text, flags=re.MULTILINE)
                 assert m_src is not None and "${ACTIVE_SOUTH_NODE}" in m_src.group(0), (
-                    f"{fname} 源码步骤 {step_id} 未使用动态参数 ${{ACTIVE_SOUTH_NODE}}: "
+                    f"{fname} 源码语句 {step_id} 未使用动态角色 ${{ACTIVE_SOUTH_NODE}}: "
                     f"{m_src.group(0) if m_src else 'MISSING'}"
                 )
             regen_dsl = str(c2.get("dsl_text", ""))
-            assert "[${ACTIVE_SOUTH_NODE}]" in regen_dsl and "/root/${ACTIVE_SOUTH_NODE}/" in regen_dsl, (
-                f"{fname} /api/compiler/to-dsl 逆向生成丢失 [${{ACTIVE_SOUTH_NODE}}] 或 /root/${{ACTIVE_SOUTH_NODE}}/:\n{regen_dsl}"
+            assert "on ${ACTIVE_SOUTH_NODE}" in regen_dsl and "/${ACTIVE_SOUTH_NODE}/" in regen_dsl, (
+                f"{fname} /api/compiler/to-dsl 逆向生成丢失 on ${{ACTIVE_SOUTH_NODE}} 或 /${{ACTIVE_SOUTH_NODE}}/:\n{regen_dsl}"
             )
         print(f"  [OK] {fname}: parse=ok, stn_feasible=True, roundtrip_spec=100%无损一致", flush=True)
 
@@ -212,7 +215,7 @@ def analyze_sc02_variant(
     probe_ids = ("R_FW", "R_USV1", "R_USV2", "R_USV3")
     step_by_id = {
         s["step_id"]: s for s in detail.get("step_logs", [])
-        if s.get("stage") == "测试执行" and s.get("step_id") in probe_ids
+        if s.get("stage") not in ("环境准备", "环境清理") and s.get("step_id") in probe_ids
     }
     assert len(step_by_id) == 4, f"[{tag}] 缺少四探测节点回放 step_logs: {list(step_by_id)}"
     expected_frames = int(truth_doc.get("frame_count", 12))

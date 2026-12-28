@@ -99,6 +99,8 @@ public:
 
     std::optional<nlohmann::json> readGlobalValue(const std::string& query) const;
     std::optional<int> getCommandTimeoutMs(const std::string& path) const;
+    nlohmann::json getCommandMetadata(const std::string& path) const;
+    std::string getNodeBusinessIp(const std::string& node_name) const;
     std::string resolveNativeCommandPath(const std::string& node_name) const;
     std::vector<std::string> listConfiguredNodeNames() const;
 

@@ -727,7 +727,10 @@ function readGlobalOrCurrentAttr(path: string): string | null {
 const activeFaultMap = computed<Record<string, number>>(() => {
   const map: Record<string, number> = {}
   for (const n of store.nodes) {
-    const raw = readGlobalOrCurrentAttr(`/root/${n.name}/故障注入控制/当前激活故障数`)
+    const raw =
+      readGlobalOrCurrentAttr(`/root/${n.name}/测试站组件/网络链路控制/当前激活故障数`) ??
+      readGlobalOrCurrentAttr(`/root/${n.name}/故障注入控制/当前激活故障数`) ??
+      findNodeSubAttrByLeaf(n.name, '当前激活故障数')
     const num = raw !== null ? Number(raw) : 0
     map[n.name] = Number.isFinite(num) && num > 0 ? Math.round(num) : 0
   }

@@ -1,80 +1,154 @@
-# 标准场景 4：运行期南侧伴随艇失能故障、3号无人艇动态职责重绑定替补接管与复合 4.0s 弱网扰动容错验证
-用例 "运行期故障注入容错、3号无人艇替补接管重绑定与复合弱网抗扰验证"
+-- 标准场景 4：运行期南侧伴随艇失能故障、3号无人艇顺序检索动态职责接替与复合 4.0s 弱网扰动容错验证
+case "运行期故障注入容错、3号无人艇替补接管重绑定与复合弱网抗扰验证"
 
-参数 SIM_RATE = 1.0
-参数 PROFILE = "normal"
-参数 TASK_ID = "TASK-SC04-TAKEOVER"
-参数 ACTIVE_SOUTH_NODE = "2号无人艇"
-参数 NETEM_DURATION_MS = 4000
-参数 RECOVERY_DEADLINE_MS = 40000
-参数 EXTENDED_OBSERVE_MS = 25000
-参数 ESCORT_HOLD_MS = 2000
+role  ACTIVE_SOUTH_NODE    = "2号无人艇"
+param SIM_RATE             = 1.0
+param PROFILE              = "normal"
+param TASK_ID              = "TASK-SC04-TAKEOVER"
+param NETEM_DURATION_MS    = 4000
+param RECOVERY_DEADLINE_MS = 40000
+param EXTENDED_OBSERVE_MS  = 25000
+param ESCORT_HOLD_MS       = 2000
 
-阶段 环境准备 上限 90000ms {
-  步骤 S1 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/重置七节点实验环境 { variant: "V1", wait_timeout_ms: 45000 }
-  并发 P_CLEAR "清理受控无人艇与中继节点潜在残留故障规则" {
-    步骤 S2_1 [1号无人艇] 调用 /root/1号无人艇/故障注入控制/清除全部故障 {}
-    步骤 S2_2 [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {}
-    步骤 S2_3 [3号无人艇] 调用 /root/3号无人艇/故障注入控制/清除全部故障 {}
-    步骤 S2_4 [中继浮标节点] 调用 /root/中继浮标节点/故障注入控制/清除全部故障 {}
-  }
-  步骤 S3 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/启动仿真进程 { profile: "${PROFILE}", autostart: true, auto_task: false }
-  步骤 S4 [仿真环境节点] 断言 /root/仿真环境节点/仿真引擎控制/仿真进程状态 == "running" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7 限时 8000ms
-  步骤 S5 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/设置仿真倍速 { rate: ${SIM_RATE} }
-}
+-- 跨业务阶段全局增量数据表观测窗口
+subscribe SUB_TRUTH from /仿真环境节点/测试站组件/客观真值态势/真值态势表 period 100ms, start 1s before E_REQ, duration 400s, until (/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0)
+subscribe SUB_SIM_EVT from /仿真环境节点/测试站组件/仿真运行控制/仿真事件记录表 period 100ms, start 1s before E_REQ, duration 400s, until (/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0)
+subscribe SUB_FUSION from /1号无人艇/被测软件/业务功能服务/融合航迹表 period 100ms, start 1s before E_REQ, duration 400s, until (/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0)
+subscribe SUB_HANDOVER from /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表 period 100ms, start 1s before E_REQ, duration 400s, until (/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0)
 
-阶段 测试执行 上限 600000ms {
-  采样 [仿真环境节点, 岸基指挥节点, 1号无人艇, 2号无人艇, 3号无人艇] 周期 200ms {
-    /root/仿真环境节点/仿真引擎控制/当前仿真时间秒
-    /root/仿真环境节点/客观真值态势/可疑目标船东向真值m
-    /root/仿真环境节点/客观真值态势/可疑目标船北向真值m
-    /root/1号无人艇/CRMS业务状态/融合航迹已建立
-    /root/1号无人艇/CRMS业务状态/融合东向坐标m
-    /root/1号无人艇/CRMS业务状态/融合北向坐标m
-    /root/1号无人艇/CRMS业务状态/双侧围控就绪
-    /root/1号无人艇/CRMS业务状态/北侧阵位误差m
-    /root/1号无人艇/CRMS业务状态/南侧阵位误差m
-    /root/1号无人艇/CRMS业务状态/南侧伴随节点
-    /root/1号无人艇/CRMS业务状态/角色绑定版本
-    /root/1号无人艇/CRMS业务状态/南侧故障已检出
-    /root/1号无人艇/CRMS业务状态/替补接替进行中
-    /root/1号无人艇/CRMS业务状态/替补接替已就位
-    /root/2号无人艇/CRMS业务状态/业务服务在线
-    /root/3号无人艇/CRMS业务状态/业务服务在线
-    /root/3号无人艇/故障注入控制/当前激活故障数
-    /root/岸基指挥节点/CRMS业务状态/态势移交就绪
+setup budget 90s {
+  task S1 on 仿真环境节点 {
+    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "V1", wait_timeout_ms: 45000 }
   }
 
-  订阅 SUB_TRUTH [仿真环境节点] /root/仿真环境节点/客观真值态势/真值态势表 提前量 1000ms 相对 E_REQ 覆盖 400000ms 周期 100ms 收束直到 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325.0
-  订阅 SUB_SIM_EVT [仿真环境节点] /root/仿真环境节点/仿真引擎控制/仿真事件记录表 提前量 1000ms 相对 E_REQ 覆盖 400000ms 周期 100ms 收束直到 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325.0
-  订阅 SUB_FUSION [1号无人艇] /root/1号无人艇/CRMS业务状态/融合航迹表 提前量 1000ms 相对 E_REQ 覆盖 400000ms 周期 100ms 收束直到 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325.0
-  订阅 SUB_HANDOVER [岸基指挥节点] /root/岸基指挥节点/CRMS业务状态/态势移交汇总表 提前量 1000ms 相对 E_REQ 覆盖 400000ms 周期 100ms 收束直到 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325.0
+  task P_CLEAR on [1号无人艇, 2号无人艇, 3号无人艇, 中继浮标节点] {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
 
-  重绑定 R_TAKEOVER 当 (/root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == "3号无人艇") 参数 ACTIVE_SOUTH_NODE = /root/1号无人艇/CRMS业务状态/南侧伴随节点 就绪核验 { /root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/业务服务在线 == 1, /root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/已加载服务列表 contains "UsvManeuverEscortService", /root/${ACTIVE_SOUTH_NODE}/主机与进程监控/业务容器运行状态 == "running" }
+  task S3 on 仿真环境节点 {
+    exec /测试站组件/仿真运行控制/启动仿真进程 with { profile: "${PROFILE}", autostart: true, auto_task: false }
+  }
 
-  步骤 E_WAIT_20S [仿真环境节点] 等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 20.0 超时 35000ms
-  步骤 E_REQ [岸基指挥节点] 调用 /root/岸基指挥节点/CRMS业务状态/下发协同任务请求 { task_id: "${TASK_ID}", coordinator_node: "1号无人艇", sim_time_ms: 20000 } 测试项 "初始双侧伴随围控建链"
-  步骤 E_PRE_ESCORT [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == "2号无人艇" 限时 300000ms 测试项 "初始双侧伴随围控建链"
-  步骤 E_PRE_HANDOVER [岸基指挥节点] 断言 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[0].binding_version == 1 限时 20000ms 测试项 "初始双侧伴随围控建链"
+  assert S4 (
+    /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == "running" &&
+    /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7
+  ) within 8s
 
-  步骤 E_WAIT_299S [仿真环境节点] 等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 299.0 超时 120000ms
-  步骤 E_WAIT_300S [仿真环境节点] 等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 300.0 超时 10000ms
-  步骤 E_INJECT_FAULT [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/注入仿真故障TC07 {} 测试项 "运行期南侧伴随艇失能检出与职责重绑定"
-
-  步骤 E_DETECT_SWITCH [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == "3号无人艇" && /root/1号无人艇/CRMS业务状态/角色绑定版本 == 2 限时 15000ms 测试项 "运行期南侧伴随艇失能检出与职责重绑定"
-
-  步骤 E_NETEM_PERTURB [${ACTIVE_SOUTH_NODE}] 注入故障 /root/${ACTIVE_SOUTH_NODE}/故障注入控制/注入网卡延迟与丢包 { delay_ms: 120, jitter_ms: 25, loss_pct: 8.0, peer_ip: "172.28.10.24", duration_ms: ${NETEM_DURATION_MS} } 测试项 "复合弱网抗扰" 可选 副作用 reversible_pair 配对 "NETEM_TAKEOVER" 门控 (/root/1号无人艇/CRMS业务状态/替补接替已就位 == 0)
-  步骤 E_NETEM_RECOVERED [${ACTIVE_SOUTH_NODE}] 断言 /root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数 == 0 && /root/${ACTIVE_SOUTH_NODE}/故障注入控制/网卡故障规则状态 == "正常" 限时 8000ms 测试项 "复合弱网抗扰" 可选
-
-  步骤 E_TAKEOVER_RECOVER [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35.0 限时 ${RECOVERY_DEADLINE_MS}ms 扩展观察 ${EXTENDED_OBSERVE_MS}ms 测试项 "替补无人艇接管机动与阵位恢复"
-  步骤 E_TAKEOVER_HOLD [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/北侧阵位误差m <= 35.0 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35.0 保持 ${ESCORT_HOLD_MS}ms 测试项 "替补无人艇接管机动与阵位恢复"
-
-  步骤 E_HANDOVER_V2 [岸基指挥节点] 断言 /root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].south_escort_node == "3号无人艇" && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].handover_status == "READY" 限时 35000ms 测试项 "接管后岸基态势移交版本更新"
+  task S5 on 仿真环境节点 {
+    exec /测试站组件/仿真运行控制/设置仿真倍速 with { rate: ${SIM_RATE} }
+  }
 }
 
-阶段 环境清理 上限 30000ms {
-  步骤 C1 [2号无人艇] 调用 /root/2号无人艇/故障注入控制/清除全部故障 {}
-  步骤 C2 [3号无人艇] 调用 /root/3号无人艇/故障注入控制/清除全部故障 {}
-  步骤 C3 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/清除仿真故障 {}
-  步骤 C4 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/停止仿真进程 {}
+phase "初始双侧伴随围控建链" budget 360s {
+  subscribe from {
+    /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒,
+    /仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m,
+    /仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m,
+    /1号无人艇/被测软件/业务功能服务/融合航迹已建立,
+    /1号无人艇/被测软件/业务功能服务/融合东向坐标m,
+    /1号无人艇/被测软件/业务功能服务/融合北向坐标m,
+    /1号无人艇/被测软件/业务功能服务/双侧围控就绪,
+    /1号无人艇/被测软件/业务功能服务/北侧阵位误差m,
+    /1号无人艇/被测软件/业务功能服务/南侧阵位误差m,
+    /1号无人艇/被测软件/业务功能服务/南侧伴随节点,
+    /1号无人艇/被测软件/业务功能服务/角色绑定版本,
+    /2号无人艇/被测软件/基础支撑软件/业务服务在线,
+    /3号无人艇/被测软件/基础支撑软件/业务服务在线,
+    /岸基指挥节点/被测软件/业务功能服务/态势移交就绪
+  } period 200ms
+
+  wait E_WAIT_20S (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0) timeout 35s
+
+  task E_REQ on 岸基指挥节点 item "初始双侧伴随围控建链" {
+    exec /测试站组件/测试输入控制/下发协同任务请求 with { task_id: "${TASK_ID}", coordinator_node: "1号无人艇", sim_time_ms: 20000 }
+  }
+
+  assert E_PRE_ESCORT (
+    /1号无人艇/被测软件/业务功能服务/双侧围控就绪 == 1 &&
+    /1号无人艇/被测软件/业务功能服务/南侧伴随节点 == "2号无人艇"
+  ) within 300s, item "初始双侧伴随围控建链"
+
+  assert E_PRE_HANDOVER (
+    /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 1 &&
+    /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[0].binding_version == 1
+  ) within 20s, item "初始双侧伴随围控建链"
+}
+
+phase "南侧伴随艇失能接替与恢复移交" budget 240s {
+  subscribe from {
+    /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒,
+    /仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m,
+    /仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m,
+    /1号无人艇/被测软件/业务功能服务/融合航迹已建立,
+    /1号无人艇/被测软件/业务功能服务/融合东向坐标m,
+    /1号无人艇/被测软件/业务功能服务/融合北向坐标m,
+    /1号无人艇/被测软件/业务功能服务/双侧围控就绪,
+    /1号无人艇/被测软件/业务功能服务/北侧阵位误差m,
+    /1号无人艇/被测软件/业务功能服务/南侧阵位误差m,
+    /1号无人艇/被测软件/业务功能服务/南侧伴随节点,
+    /1号无人艇/被测软件/业务功能服务/角色绑定版本,
+    /1号无人艇/被测软件/业务功能服务/南侧故障已检出,
+    /1号无人艇/被测软件/业务功能服务/替补接替进行中,
+    /1号无人艇/被测软件/业务功能服务/替补接替已就位,
+    /2号无人艇/被测软件/基础支撑软件/业务服务在线,
+    /3号无人艇/被测软件/基础支撑软件/业务服务在线,
+    /3号无人艇/测试站组件/网络链路控制/当前激活故障数,
+    /岸基指挥节点/被测软件/业务功能服务/态势移交就绪
+  } period 200ms
+
+  wait E_WAIT_299S (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 299.0) timeout 120s
+  wait E_WAIT_300S (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 300.0) timeout 10s
+
+  task E_INJECT_FAULT on 仿真环境节点 item "运行期南侧伴随艇失能检出与职责重绑定" {
+    exec /测试站组件/仿真运行控制/注入仿真故障TC07
+  }
+
+  assert E_DETECT_SWITCH (
+    /1号无人艇/被测软件/业务功能服务/南侧故障已检出 == 1 &&
+    /1号无人艇/被测软件/业务功能服务/南侧伴随节点 != "2号无人艇" &&
+    /1号无人艇/被测软件/业务功能服务/角色绑定版本 == 2
+  ) within 15s, item "运行期南侧伴随艇失能检出与职责重绑定"
+
+  -- 顺序读取领航艇最新南侧伴随角色宿主并完成接替绑定与表快照递增
+  ACTIVE_SOUTH_NODE = retrieve /1号无人艇/被测软件/业务功能服务/南侧伴随节点
+
+  assert E_CHECK_TAKEOVER_READY (
+    /${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/业务服务在线 == 1 &&
+    /${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/已加载服务列表 contains "UsvManeuverEscortService" &&
+    /${ACTIVE_SOUTH_NODE}/被测软件/宿主与进程状态/业务容器运行状态 == "running"
+  ) within 3s, item "运行期南侧伴随艇失能检出与职责重绑定"
+
+  optional "复合弱网抗扰" {
+    task E_NETEM_PERTURB on ${ACTIVE_SOUTH_NODE} {
+      exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 120, jitter_ms: 25, loss_pct: 8.0, peer_node: "1号无人艇", duration_ms: ${NETEM_DURATION_MS} }, guard (/被测软件/业务功能服务/协同阶段 != "ESCORT_HOLD")
+    }
+    assert E_NETEM_RECOVERED (
+      /${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/当前激活故障数 == 0 &&
+      /${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/网卡故障规则状态 == "正常"
+    ) within 8s
+  }
+
+  assert E_TAKEOVER_RECOVER (
+    /1号无人艇/被测软件/业务功能服务/替补接替已就位 == 1 &&
+    /1号无人艇/被测软件/业务功能服务/双侧围控就绪 == 1 &&
+    /1号无人艇/被测软件/业务功能服务/北侧阵位误差m <= 35.0 &&
+    /1号无人艇/被测软件/业务功能服务/南侧阵位误差m <= 35.0
+  ) within ${RECOVERY_DEADLINE_MS}ms, hold ${ESCORT_HOLD_MS}ms, observe ${EXTENDED_OBSERVE_MS}ms, item "替补无人艇接管机动与阵位恢复"
+
+  assert E_HANDOVER_V2 (
+    /岸基指挥节点/被测软件/业务功能服务/态势移交就绪 == 1 &&
+    /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 &&
+    /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].south_escort_node == "${ACTIVE_SOUTH_NODE}" &&
+    /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].handover_status == "READY"
+  ) within 35s, item "接管后岸基态势移交版本更新"
+}
+
+cleanup budget 30s, target host {
+  task C1 on [2号无人艇, 3号无人艇] {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
+  task C3 on 仿真环境节点 {
+    exec /测试站组件/仿真运行控制/清除仿真故障
+    exec /测试站组件/仿真运行控制/停止仿真进程
+  }
 }

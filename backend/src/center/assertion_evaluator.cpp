@@ -1,8 +1,11 @@
 #include "center/assertion_evaluator.hpp"
+
 #include <cmath>
 #include <set>
 #include <sstream>
 #include <thread>
+
+#include "common/resource_tree.hpp"
 #include "common/time_utils.hpp"
 
 namespace thesis {
@@ -12,7 +15,7 @@ namespace {
 std::string jsonToDisplayStr(const nlohmann::json& v) {
     if (v.is_string()) return v.get<std::string>();
     if (v.is_boolean()) return v.get<bool>() ? "true" : "false";
-    if (v.is_number_integer()) return std::to_string(v.get<int64_t>());
+    if (v.is_number_integer() || v.is_number_unsigned()) return std::to_string(v.get<int64_t>());
     if (v.is_number_float()) {
         std::ostringstream oss;
         oss << v.get<double>();
@@ -45,8 +48,10 @@ AssertionEvaluator::AssertionEvaluator(GlobalResourceTree& global_tree, TaskDisp
     : global_tree_(global_tree), dispatcher_(dispatcher) {}
 
 std::string AssertionEvaluator::extractOwnerNodeFromPath(const std::string& path) {
-    if (path.rfind("/root/", 0) == 0) {
-        std::string rest = path.substr(6);
+    if (path.empty()) return "";
+    const std::string canon = ResourceTree::canonicalizeGlobalPath(path);
+    if (canon.rfind("/root/", 0) == 0) {
+        std::string rest = canon.substr(6);
         auto slash = rest.find('/');
         std::string seg = (slash == std::string::npos) ? rest : rest.substr(0, slash);
         auto dot = seg.find('.');
@@ -115,7 +120,7 @@ bool AssertionEvaluator::evalConditionNode(const nlohmann::json& cnode,
         return lok || rok;
     }
 
-    const std::string path = cnode.value("path", "");
+    const std::string path = ResourceTree::canonicalizeGlobalPath(cnode.value("path", ""));
     const std::string op = cnode.value("op", "==");
     const nlohmann::json expected = cnode.contains("expected") ? cnode["expected"] : nlohmann::json(true);
 
@@ -130,7 +135,7 @@ bool AssertionEvaluator::evalConditionNode(const nlohmann::json& cnode,
     actual_str = jsonToDisplayStr(*actual_opt);
 
     if (op == "abs_diff_le" || (expected.is_object() && expected.contains("ref_path"))) {
-        std::string ref_path = expected.value("ref_path", "");
+        std::string ref_path = ResourceTree::canonicalizeGlobalPath(expected.value("ref_path", ""));
         double tol = expected.value("tolerance", 25.0);
         auto ref_opt = global_tree_.readGlobalValue(ref_path);
         if (!ref_opt.has_value()) {
@@ -150,6 +155,25 @@ bool AssertionEvaluator::evalConditionNode(const nlohmann::json& cnode,
         expected_str = exp_oss.str();
         bool ok = (diff <= tol);
         reason = ok ? "跨节点偏差在阈值范围内" : "跨节点偏差超出允许阈值";
+        return ok;
+    }
+
+    if (op == "abs_diff_scalar_le" || (expected.is_object() && expected.contains("ref_value"))) {
+        const nlohmann::json ref_v = expected.value("ref_value", nlohmann::json(0.0));
+        const double tol = expected.value("tolerance", 5.0);
+        double a = 0.0, b = 0.0;
+        if (!toDoubleVal(*actual_opt, a) || !toDoubleVal(ref_v, b)) {
+            expected_str = jsonToDisplayStr(ref_v);
+            reason = "数值偏差对比目标不是数值";
+            return false;
+        }
+        const double diff = std::fabs(a - b);
+        std::ostringstream exp_oss;
+        exp_oss << b << " (允许误差 <= " << tol << ", 实测偏差=" << std::round(diff * 100.0) / 100.0 << ")";
+        expected_str = exp_oss.str();
+        const bool ok = (diff <= tol);
+        reason = ok ? ("数值偏差在阈值范围内 (|" + actual_str + " - " + jsonToDisplayStr(ref_v) + "| <= " + jsonToDisplayStr(tol) + ")")
+                    : ("数值偏差超出允许阈值 (实测偏差=" + jsonToDisplayStr(std::round(diff * 100.0) / 100.0) + " > " + jsonToDisplayStr(tol) + ")");
         return ok;
     }
 
@@ -214,19 +238,23 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
     const std::string op = spec.value("op", "==");
     const int64_t poll_ms = std::max<int64_t>(80, spec.value("poll_ms", 200));
     const int64_t ext_obs_ms = std::max<int64_t>(0, spec.value("extended_observe_ms", int64_t{0}));
+    const int64_t within_cfg_ms = std::max<int64_t>(0, spec.value("within_ms", int64_t{5000}));
+    const int64_t hold_cfg_ms = std::max<int64_t>(0, spec.value("hold_ms", int64_t{0}));
 
     std::string expr = spec.value("condition_text", "");
     if (expr.empty()) {
         expr = path + " " + op + " " + (spec.contains("expected") ? spec["expected"].dump() : "true");
     }
-    if (mode == "within") {
-        expr += " [限时 " + std::to_string(spec.value("within_ms", 5000)) + "ms";
-        if (ext_obs_ms > 0) {
-            expr += ", 扩展观察 " + std::to_string(ext_obs_ms) + "ms";
-        }
+    if (mode == "within_hold") {
+        expr += " [within " + std::to_string(within_cfg_ms) + "ms, hold " + std::to_string(hold_cfg_ms) + "ms";
+        if (ext_obs_ms > 0) expr += ", observe " + std::to_string(ext_obs_ms) + "ms";
+        expr += "]";
+    } else if (mode == "within") {
+        expr += " [within " + std::to_string(within_cfg_ms) + "ms";
+        if (ext_obs_ms > 0) expr += ", observe " + std::to_string(ext_obs_ms) + "ms";
         expr += "]";
     } else if (mode == "hold") {
-        expr += " [保持 " + std::to_string(spec.value("hold_ms", 2000)) + "ms]";
+        expr += " [hold " + std::to_string(std::max<int64_t>(1, hold_cfg_ms)) + "ms]";
     }
 
     const int64_t start_steady = nowSteadyUs();
@@ -234,6 +262,8 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
     bool passed = false;
     bool late_recovered = false;
     std::string outcome = "FAIL_FUNCTIONAL";
+    double hold_required_ms = (mode == "hold" || mode == "within_hold") ? static_cast<double>(hold_cfg_ms) : 0.0;
+    double hold_achieved_ms = 0.0;
 
     auto interruptibleSleepMs = [&](int64_t total_ms) {
         int64_t waited = 0;
@@ -244,8 +274,72 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
         }
     };
 
-    if (mode == "within") {
-        const int64_t within_ms = std::max<int64_t>(0, spec.value("within_ms", 5000));
+    if (mode == "within_hold") {
+        const int64_t within_ms = within_cfg_ms;
+        const int64_t hold_ms = std::max<int64_t>(1, hold_cfg_ms);
+        const int64_t t_base_ms = nowSteadyMs();
+        const int64_t primary_onset_deadline = t_base_ms + within_ms;
+        const int64_t ext_onset_deadline = primary_onset_deadline + ext_obs_ms;
+
+        int64_t hold_start_ms = -1;
+        while (!cancel_flag.load()) {
+            const bool ok_now = checkOnce(spec, actual_str, expected_str, detail);
+            const int64_t cur_ms = nowSteadyMs();
+            if (ok_now) {
+                if (hold_start_ms < 0) {
+                    hold_start_ms = cur_ms;
+                }
+                const int64_t cur_hold = cur_ms - hold_start_ms;
+                if (static_cast<double>(cur_hold) > hold_achieved_ms) {
+                    hold_achieved_ms = static_cast<double>(cur_hold);
+                }
+                if (cur_hold >= hold_ms) {
+                    if (hold_start_ms <= primary_onset_deadline) {
+                        passed = true;
+                        outcome = "PASS_ON_TIME";
+                        detail = "在 " + std::to_string(hold_start_ms - t_base_ms) +
+                                 "ms 内达标并持续保持稳定 " + std::to_string(cur_hold) + "ms";
+                    } else {
+                        late_recovered = true;
+                        outcome = "TIMEOUT_LATE_RECOVERY";
+                        detail = "业务超时后晚恢复并保持稳定 (限时 " + std::to_string(within_ms) +
+                                 "ms 未收敛, 在 " + std::to_string(hold_start_ms - t_base_ms) +
+                                 "ms 处达标并持续保持 " + std::to_string(cur_hold) + "ms)";
+                    }
+                    break;
+                }
+            } else {
+                hold_start_ms = -1;
+            }
+
+            // Decide maximum allowed polling instant
+            const int64_t onset_limit = (ext_obs_ms > 0) ? ext_onset_deadline : primary_onset_deadline;
+            const int64_t hard_stop =
+                (hold_start_ms >= 0 && hold_start_ms <= onset_limit)
+                    ? (hold_start_ms + hold_ms)
+                    : onset_limit;
+            if (cur_ms >= hard_stop) {
+                break;
+            }
+            interruptibleSleepMs(std::min<int64_t>(poll_ms, hard_stop - cur_ms));
+        }
+
+        if (!passed && !late_recovered && !cancel_flag.load()) {
+            outcome = "FAIL_UNRECOVERED";
+            if (hold_achieved_ms > 0.0 && hold_achieved_ms < static_cast<double>(hold_ms)) {
+                detail = "条件短暂达标但持续稳定时长不足 (实测保持 " +
+                         std::to_string(static_cast<int64_t>(std::llround(hold_achieved_ms))) +
+                         "ms < 要求保持 " + std::to_string(hold_ms) + "ms): " + detail;
+            } else if (ext_obs_ms > 0) {
+                detail = "彻底未恢复 (within " + std::to_string(within_ms) +
+                         "ms + observe " + std::to_string(ext_obs_ms) +
+                         "ms 内均未满足稳态保持): " + detail;
+            } else {
+                detail = "响应超时 (within " + std::to_string(within_ms) + "ms 内未收敛保持): " + detail;
+            }
+        }
+    } else if (mode == "within") {
+        const int64_t within_ms = within_cfg_ms;
         const int64_t t_base_ms = nowSteadyMs();
         const int64_t deadline = t_base_ms + within_ms;
         while (!cancel_flag.load()) {
@@ -290,22 +384,26 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
         }
     } else if (mode == "hold") {
         const int64_t hold_ms = std::max<int64_t>(0, spec.value("hold_ms", 2000));
-        const int64_t deadline = nowSteadyMs() + hold_ms;
+        const int64_t t0_st = nowSteadyMs();
+        const int64_t deadline = t0_st + hold_ms;
         passed = true;
         while (!cancel_flag.load()) {
             if (!checkOnce(spec, actual_str, expected_str, detail)) {
                 passed = false;
+                hold_achieved_ms = static_cast<double>(std::max<int64_t>(0, nowSteadyMs() - t0_st));
                 outcome = "FAIL_FUNCTIONAL";
                 detail = "持续稳定检查中断: " + detail;
                 break;
             }
             const int64_t cur_ms = nowSteadyMs();
+            hold_achieved_ms = static_cast<double>(std::max<int64_t>(0, cur_ms - t0_st));
             if (cur_ms >= deadline) break;
             interruptibleSleepMs(std::min<int64_t>(poll_ms, deadline - cur_ms));
         }
         if (cancel_flag.load()) {
             passed = false;
         } else if (passed) {
+            hold_achieved_ms = static_cast<double>(hold_ms);
             outcome = "PASS_ON_TIME";
             detail = "在 " + std::to_string(hold_ms) + "ms 窗口内持续保持稳定 (" + actual_str + ")";
         }
@@ -322,7 +420,7 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
     }
 
     double elapsed_ms = static_cast<double>(nowSteadyUs() - start_steady) / 1000.0;
-    return {
+    nlohmann::json out = {
         {"run_id", run_id},
         {"stage", stage},
         {"assertion_id", aid},
@@ -338,6 +436,11 @@ nlohmann::json AssertionEvaluator::evaluate(const std::string& run_id,
         {"detail", detail},
         {"timestamp_ms", nowEpochMs()}
     };
+    if (hold_required_ms > 0.0) {
+        out["hold_required_ms"] = hold_required_ms;
+        out["hold_achieved_ms"] = hold_achieved_ms;
+    }
+    return out;
 }
 
 }  // namespace thesis

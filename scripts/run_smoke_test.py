@@ -36,14 +36,14 @@ def main() -> int:
     root_children = usv1_tree.get("children", [])
     assert root_children, "Empty usv1 subtree"
     groups = [c["resourceName"] for c in root_children[0].get("children", [])]
-    print("Mounted driver groups on 1号无人艇:", groups)
-    for expected_grp in ("主机与进程监控", "端口与接口状态", "故障注入控制", "CRMS业务状态"):
-        assert expected_grp in groups, f"Missing group {expected_grp}"
+    print("Mounted top-level resource directories on 1号无人艇:", groups)
+    for expected_grp in ("被测软件", "测试站组件"):
+        assert expected_grp in groups, f"Missing top-level directory {expected_grp}"
 
     print("\n=== [3] Check Manual Command Forwarding & Call History ===")
     mres = http_post("/api/manual/command", {
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/端口与接口状态/检测TCP端口",
+        "path": "/root/1号无人艇/测试站组件/测试输入控制/检测TCP端口",
         "args": {"host": "127.0.0.1", "port": 19898, "timeout_ms": 500}
     })
     print("Manual command result:", mres)

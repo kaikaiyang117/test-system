@@ -53,6 +53,7 @@ private:
     nlohmann::json cfg_;
     std::string node_name_;
     std::string base_path_;
+    std::string cmd_base_path_;
     RuntimeMode runtime_mode_ = RuntimeMode::None;
 
     // Docker runtime fields

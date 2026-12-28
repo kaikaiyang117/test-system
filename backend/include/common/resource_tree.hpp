@@ -96,6 +96,8 @@ struct ResourceNode {
     CommandHandler handler;
     std::vector<std::string> lock_prefixes;
     int timeout_ms = 0;
+    std::string side_effect = "idempotent";
+    nlohmann::json precondition = nlohmann::json::object();
 
     // Object children (ordered)
     std::vector<Ptr> children;
@@ -144,7 +146,13 @@ public:
                          CommandHandler handler,
                          const std::string& description,
                          const std::vector<std::string>& lock_prefixes,
-                         int timeout_ms = 0);
+                         int timeout_ms = 0,
+                         const std::string& side_effect = "idempotent",
+                         const nlohmann::json& precondition = nlohmann::json::object());
+
+    static std::string canonicalizeGlobalPath(const std::string& raw);
+    static bool isReadOnlySutPath(const std::string& canonical_path);
+    std::string resolveLocalPath(const std::string& raw) const;
 
     bool setCommandTimeoutMs(const std::string& path, int timeout_ms);
 
@@ -176,6 +184,16 @@ public:
                                                                const std::string& query);
 
 private:
+    void ensureExecHistoryTableLocked();
+    void appendExecHistoryRow(const std::string& cmd_name,
+                              const std::string& cmd_path,
+                              const std::string& side_effect,
+                              int64_t start_ms,
+                              int64_t end_ms,
+                              double dur_ms,
+                              bool ok,
+                              const std::string& msg);
+    std::optional<nlohmann::json> readValueUnlocked(const std::string& canonical_query) const;
     static std::vector<std::string> splitPath(const std::string& path);
     static nlohmann::json serializeNodeToFrontend(const ResourceNode::Ptr& node,
                                                   const std::string& owner,

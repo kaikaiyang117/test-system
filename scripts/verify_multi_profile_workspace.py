@@ -260,7 +260,7 @@ def main() -> int:
                 "id": "AG_HOT_TEST",
                 "label": "热重载新增装配预设",
                 "target_node": "地面指挥站",
-                "command_path": "/root/地面指挥站/协同业务状态/执行空地集群预设装配",
+                "command_path": "/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配",
                 "args": {"preset_mode": "STANDARD"},
                 "timeout_ms": 12000,
             }

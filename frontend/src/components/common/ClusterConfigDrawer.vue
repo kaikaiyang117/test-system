@@ -534,7 +534,7 @@
                 <div class="grid-2">
                   <div class="field-row">
                     <label>调用命令路径 (command_path)</label>
-                    <input v-model.trim="pr.command_path" placeholder="/root/地面指挥站/协同业务状态/执行空地集群预设装配" />
+                    <input v-model.trim="pr.command_path" placeholder="/root/地面指挥站/测试站组件/测试输入控制/执行空地集群预设装配" />
                   </div>
                   <div class="field-row">
                     <label>调用参数 JSON (args)</label>
@@ -602,11 +602,11 @@
                   <div class="grid-2">
                     <div class="field-row">
                       <label>参考基准 X 路径 (truth_x_path)</label>
-                      <input v-model.trim="mr.truth_x_path" placeholder="/root/地面指挥站/协同业务状态/目标东向基准m" />
+                      <input v-model.trim="mr.truth_x_path" placeholder="/root/地面指挥站/被测软件/业务功能服务/目标东向基准m" />
                     </div>
                     <div class="field-row">
                       <label>参考基准 Y 路径 (truth_y_path)</label>
-                      <input v-model.trim="mr.truth_y_path" placeholder="/root/地面指挥站/协同业务状态/目标北向基准m" />
+                      <input v-model.trim="mr.truth_y_path" placeholder="/root/地面指挥站/被测软件/业务功能服务/目标北向基准m" />
                     </div>
                   </div>
                   <div class="grid-3">
@@ -616,11 +616,11 @@
                     </div>
                     <div class="field-row">
                       <label>待评节点 X 路径</label>
-                      <input v-model.trim="mr.primary_x_path" placeholder="/root/侦察无人车/协同业务状态/当前东向坐标m" />
+                      <input v-model.trim="mr.primary_x_path" placeholder="/root/侦察无人车/被测软件/业务功能服务/当前东向坐标m" />
                     </div>
                     <div class="field-row">
                       <label>待评节点 Y 路径</label>
-                      <input v-model.trim="mr.primary_y_path" placeholder="/root/侦察无人车/协同业务状态/当前北向坐标m" />
+                      <input v-model.trim="mr.primary_y_path" placeholder="/root/侦察无人车/被测软件/业务功能服务/当前北向坐标m" />
                     </div>
                   </div>
                 </template>
@@ -931,7 +931,7 @@ function hydrateFromDetail(detail: Record<string, any>) {
 
   clusterHeaderExtra.value = {
     center: cluster.center || { host: '127.0.0.1', http_port: 10088, ws_port: 10089, tcp_mgmt_port: 10087 },
-    fault_clear_action: cluster.fault_clear_action || { relative_command_path: '故障注入控制/清除全部故障' }
+    fault_clear_action: cluster.fault_clear_action || { relative_command_path: '测试站组件/网络链路控制/清除全部故障' }
   }
 
   nodesDraft.value = nodes.map(n => normalizeNodeToDraft(n))
@@ -1000,7 +1000,7 @@ function serializeMetricRules(): Record<string, any>[] {
       const copy = JSON.parse(JSON.stringify(mr))
       copy.fault_action_patterns = Array.isArray(copy.fault_action_patterns) && copy.fault_action_patterns.length > 0
         ? copy.fault_action_patterns
-        : ['/故障注入控制/暂停业务进程', '/故障注入控制/注入']
+        : ['/测试站组件/网络链路控制/暂停业务进程', '/测试站组件/网络链路控制/注入']
       copy.detect_metric_name = copy.detect_metric_name || '故障检出耗时'
       copy.recovery_metric_name = copy.recovery_metric_name || '故障恢复耗时'
       copy.unit = copy.unit || 'ms'
@@ -1220,7 +1220,7 @@ function addPreset() {
     id: `P${presetsDraft.value.length + 1}`,
     label: `装配方案 ${presetsDraft.value.length + 1}`,
     target_node: firstNode,
-    command_path: `/root/${firstNode}/协同业务状态/执行预设装配`,
+    command_path: `/root/${firstNode}/测试站组件/测试输入控制/执行预设装配`,
     argsText: '{}',
     timeout_ms: 30000,
     description: ''
@@ -1269,13 +1269,13 @@ function addSpatialMetricRule() {
       type: 'spatial_error_2d',
       name_prefix: '协同跟踪',
       derived_sample_path: '/root/中心评估指标/协同跟踪定位误差m',
-      truth_x_path: `/root/${refNode}/协同业务状态/目标东向基准m`,
-      truth_y_path: `/root/${refNode}/协同业务状态/目标北向基准m`,
+      truth_x_path: `/root/${refNode}/被测软件/业务功能服务/目标东向基准m`,
+      truth_y_path: `/root/${refNode}/被测软件/业务功能服务/目标北向基准m`,
       candidate_sources: [
         {
           node: candNode,
-          x_path: `/root/${candNode}/协同业务状态/当前东向坐标m`,
-          y_path: `/root/${candNode}/协同业务状态/当前北向坐标m`
+          x_path: `/root/${candNode}/被测软件/业务功能服务/当前东向坐标m`,
+          y_path: `/root/${candNode}/被测软件/业务功能服务/当前北向坐标m`
         }
       ],
       threshold: 20.0,
@@ -1288,7 +1288,7 @@ function addFaultLatencyRule() {
   metricRulesDraft.value.push(
     hydrateMetricRule({
       type: 'fault_recovery_latency',
-      fault_action_patterns: ['/故障注入控制/暂停业务进程', '/故障注入控制/注入'],
+      fault_action_patterns: ['/测试站组件/网络链路控制/暂停业务进程', '/测试站组件/网络链路控制/注入'],
       detect_attr_suffix: '协同接管激活',
       detect_metric_name: '故障检出耗时',
       recovery_attr_suffix: '协同接管激活',

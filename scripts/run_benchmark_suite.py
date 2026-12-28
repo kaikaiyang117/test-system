@@ -158,36 +158,54 @@ def parse_sched_ms(val: Any) -> int:
 
 def run_group1(base_url: str, svc_ports: List[int], canaries: List[Tuple[socket.socket, threading.Event]]) -> Tuple[Dict[str, Any], List[List[Any]]]:
     tc_files = sorted((REPO_ROOT / "testcases").glob("*.tdsl"))
-    sc02_lines = [ln.strip() for ln in (REPO_ROOT / "testcases" / "sc02_offline_replay_cross_deployment.tdsl").read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.strip().startswith("#")]
-    sc02_steps = [ln for ln in sc02_lines if ln.startswith(("步骤 ", "订阅 ", "采样 ", "并发 "))]
-    v2_switched = [re.sub(r'^参数\s+VARIANT\s*=.*$', '参数 VARIANT = "V2"', re.sub(r'^参数\s+FUSION_NODE\s*=.*$', '参数 FUSION_NODE = "岸基指挥节点"', ln)) for ln in sc02_lines]
-    v2_steps = [ln for ln in v2_switched if ln.startswith(("步骤 ", "订阅 ", "采样 ", "并发 "))]
+    flow_prefixes = ("task ", "exec ", "assert ", "subscribe ", "parallel ", "wait ")
+    sc02_lines = [
+        ln.strip()
+        for ln in (REPO_ROOT / "testcases" / "sc02_offline_replay_cross_deployment.tdsl").read_text(encoding="utf-8").splitlines()
+        if ln.strip() and not ln.strip().startswith(("--", "#", "//"))
+    ]
+    sc02_steps = [ln for ln in sc02_lines if ln.startswith(flow_prefixes)]
+    v2_switched = [
+        re.sub(
+            r'^param\s+VARIANT\s*=.*$',
+            'param VARIANT = "V2"',
+            re.sub(r'^role\s+FUSION_NODE\s*=.*$', 'role FUSION_NODE = "岸基指挥节点"', ln),
+        )
+        for ln in sc02_lines
+    ]
+    v2_steps = [ln for ln in v2_switched if ln.startswith(flow_prefixes)]
     assert sc02_steps == v2_steps and len(sc02_steps) > 0
     sc02_reuse_pct = 100.0
     total_steps, param_steps, param_files = 0, 0, 0
     for tf in tc_files:
         txt = tf.read_text(encoding="utf-8")
-        if "参数 " in txt:
+        role_names = set(re.findall(r'^\s*role\s+([A-Za-z_][A-Za-z0-9_]*)\s*=', txt, flags=re.MULTILINE))
+        if ("param " in txt) or ("role " in txt):
             param_files += 1
-        for ln in txt.splitlines():
-            s = ln.strip()
-            if s.startswith(("步骤 ", "订阅 ")):
-                total_steps += 1
-                if "${" in s:
-                    param_steps += 1
+        for m in re.finditer(r'^\s*(task|exec|assert|subscribe)\b[^\n{;]*(?:\{[^}]*\})?', txt, flags=re.MULTILINE):
+            total_steps += 1
+            blk = m.group(0)
+            if ("${" in blk) or any(re.search(rf'\bon\s+{rn}\b', blk) for rn in role_names):
+                param_steps += 1
 
     # 5 invalid/unsafe operation interceptions (compile + local node runtime)
-    c1 = not http_post(base_url, "/api/compiler/parse", {"dsl_text": '用例 "坏节点"\n阶段 测试执行 { 步骤 S1 [不存在节点X] 等待 100ms }'}).get("ok", True)
-    c2_comp = not http_post(base_url, "/api/compiler/parse", {"dsl_text": '用例 "写只读"\n阶段 测试执行 { 步骤 S1 [主机A] 调用 /root/主机A/主机与进程监控/业务进程状态 { value: "stopped" } }'}).get("ok", True)
-    c2_node = not http_post(base_url, "/api/manual/command", {"node_name": "主机A", "path": "/root/主机A/主机与进程监控/业务进程状态", "args": {"value": "stopped"}}, allow_err=True).get("ok", True)
+    c1 = not http_post(base_url, "/api/compiler/parse", {"dsl_text": 'case "坏节点"\nphase "测试执行" { task S1 on 不存在节点X { wait 100ms } }'}).get("ok", True)
+    c2_comp = not http_post(base_url, "/api/compiler/parse", {"dsl_text": 'case "写只读"\nphase "测试执行" { task S1 on 主机A { exec /测试站组件/宿主运行状态/业务进程状态 with { value: "stopped" } } }'}).get("ok", True)
+    c2_node = not http_post(base_url, "/api/manual/command", {"node_name": "主机A", "path": "/root/主机A/测试站组件/宿主运行状态/业务进程状态", "args": {"value": "stopped"}}, allow_err=True).get("ok", True)
     c2 = c2_comp and c2_node
-    c3 = not http_post(base_url, "/api/compiler/parse", {"dsl_text": '用例 "超界故障"\n阶段 测试执行 { 步骤 S1 [主机A] 注入故障 /root/主机A/故障注入控制/暂停业务进程 { duration_ms: 500000 } }'}).get("ok", True)
+    c3 = not http_post(base_url, "/api/compiler/parse", {"dsl_text": 'case "超界故障"\nphase "测试执行" { task S1 on 主机A { exec /测试站组件/网络链路控制/暂停业务进程 with { duration_ms: 500000 } } }'}).get("ok", True)
 
     gate_port, gate_hits = open_canary(canaries)
     gate_dsl = (
-        f'用例 "本地门控与唤醒开销实测"\n阶段 测试执行 {{\n'
-        f'  步骤 S_PROBE [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {svc_ports[0]}, timeout_ms: 200 }} 测试项 "本地唤醒探测"\n'
-        f'  步骤 S_GATE [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {gate_port}, timeout_ms: 200 }} 测试项 "门控拦截" 可选 门控 (/root/主机A/端口与接口状态/服务端口可达 == false)\n}}'
+        f'case "本地门控与唤醒开销实测"\nphase "测试执行" {{\n'
+        f'  task S_PROBE on 主机A item "本地唤醒探测" {{\n'
+        f'    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {svc_ports[0]}, timeout_ms: 200 }}\n'
+        f'  }}\n'
+        f'  optional "门控拦截" {{\n'
+        f'    task S_GATE on 主机A {{\n'
+        f'      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {gate_port}, timeout_ms: 200 }}, guard (/测试站组件/端口与接口状态/服务端口可达 == false)\n'
+        f'    }}\n'
+        f'  }}\n}}'
     )
     g_run = http_post(base_url, "/api/runs/start", {"dsl_text": gate_dsl, "dispatch_mode": "predispatch", "predispatch_lead_ms": 120})
     assert g_run.get("ok") is True
@@ -204,7 +222,7 @@ def run_group1(base_url: str, svc_ports: List[int], canaries: List[Tuple[socket.
     exp_port, exp_hits = open_canary(canaries)
     exp_spec = {"case_name": "过期修订拦截", "stages": {"环境准备": [], "测试执行": [{
         "type": "step", "step_id": "S_EXP", "name": "过期修订步骤", "node_name": "主机A",
-        "action": "command", "category": "command", "path": "/root/主机A/端口与接口状态/检测TCP端口",
+        "action": "command", "category": "command", "path": "/root/主机A/测试站组件/测试输入控制/检测TCP端口",
         "args": {"host": "127.0.0.1", "port": exp_port, "timeout_ms": 200, "_plan_revision_override": 1},
     }], "环境清理": []}}
     e_run = http_post(base_url, "/api/runs/start", {"spec": exp_spec, "dispatch_mode": "central_rpc"})
@@ -216,9 +234,9 @@ def run_group1(base_url: str, svc_ports: List[int], canaries: List[Tuple[socket.
 
     # Start simulators on 主机A..主机C (multi-row 真值态势表 + 事件表) and measure 8 heartbeat frames in full vs summary_only
     for sim_n in ("主机A", "主机B", "主机C"):
-        assert http_post(base_url, "/api/manual/command", {"node_name": sim_n, "path": f"/root/{sim_n}/仿真引擎控制/启动仿真进程", "args": {"profile": "bench", "autostart": True}}).get("ok") is True
+        assert http_post(base_url, "/api/manual/command", {"node_name": sim_n, "path": f"/root/{sim_n}/测试站组件/仿真运行控制/启动仿真进程", "args": {"profile": "bench", "autostart": True}}).get("ok") is True
     for sim_n in ("主机A", "主机B", "主机C"):
-        tbl_url = f"/api/tree/table?node={urllib.parse.quote(sim_n)}&path={urllib.parse.quote(f'/root/{sim_n}/客观真值态势/真值态势表')}&limit=50"
+        tbl_url = f"/api/tree/table?node={urllib.parse.quote(sim_n)}&path={urllib.parse.quote(f'/root/{sim_n}/测试站组件/客观真值态势/真值态势表')}&limit=50"
         dl = time.monotonic() + 8.0
         while time.monotonic() < dl:
             tr = http_get(base_url, tbl_url)
@@ -241,6 +259,8 @@ def run_group1(base_url: str, svc_ports: List[int], canaries: List[Tuple[socket.
                 break
     saving_pct = round((1.0 - hb_stats["summary_only"]["avg_bytes_per_frame"] / hb_stats["full"]["avg_bytes_per_frame"]) * 100.0, 2)
     assert saving_pct > 50.0, f"心跳流量节省率异常: {hb_stats}"
+    for sim_n in ("主机A", "主机B", "主机C"):
+        http_post(base_url, "/api/manual/command", {"node_name": sim_n, "path": f"/root/{sim_n}/测试站组件/仿真运行控制/停止仿真进程", "args": {}}, allow_err=True)
 
     g1 = {
         "sc02_v1_v2_step_reuse_rate_pct": sc02_reuse_pct,
@@ -267,14 +287,14 @@ def run_group1(base_url: str, svc_ports: List[int], canaries: List[Tuple[socket.
 def run_group2(base_url: str, svc_ports: List[int]) -> Tuple[Dict[str, Any], List[List[Any]]]:
     pa, pb, pc, pd = svc_ports
     samples = [
-        ("负样本1_串联等待超窗口上界", False, f'用例 "N1"\n阶段 测试执行 {{ 步骤 S1 [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }}\n步骤 W1 [主机A] 等待 600ms\n步骤 W2 [主机A] 等待 600ms\n步骤 S2 [主机A] 时间窗口 [0ms, 1000ms] 相对 S1 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }}'),
-        ("负样本2_订阅提前量与激励上界倒置", False, f'用例 "N2"\n阶段 测试执行 {{ 订阅 SUB1 [主机A] /root/主机A/客观真值态势/真值态势表 时间窗口 [1500ms, 2500ms] 提前量 800ms 相对 E1 覆盖 2000ms\n步骤 E1 [主机A] 时间窗口 [0ms, 2000ms] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }}'),
-        ("负样本3_并发同步偏差与分支窗口互斥", False, f'用例 "N3"\n阶段 测试执行 {{ 并发 P1 "冲突" 同步偏差 200ms {{ 步骤 B1 [主机A] 时间窗口 [100ms, 200ms] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }}\n步骤 B2 [主机B] 时间窗口 [500ms, 600ms] 调用 /root/主机B/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pb}, timeout_ms: 200 }} }} }}'),
-        ("负样本4_串联等待突破阶段总预算", False, '用例 "N4"\n阶段 测试执行 上限 1000ms { 步骤 W1 [主机A] 等待 800ms\n步骤 W2 [主机B] 等待 700ms }'),
-        ("负样本5_条件else分支突破阶段预算", False, '用例 "N5"\n阶段 测试执行 上限 1000ms { 如果 IF1 (/root/主机A/端口与接口状态/服务端口可达 == true) { 步骤 W1 [主机A] 等待 300ms } 否则 { 步骤 W2 [主机A] 等待 1400ms } }'),
-        ("正样本6_不可控断言限时与长订阅边界", True, f'用例 "P6"\n阶段 测试执行 上限 5000ms {{ 订阅 SUB1 [主机A] /root/主机A/客观真值态势/真值态势表 提前量 300ms 相对 E1 覆盖 2000ms\n步骤 E1 [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }}\n步骤 A1 [主机A] 断言 /root/主机A/端口与接口状态/服务端口可达 == true 限时 500ms }}'),
-        ("正样本7_四机同步偏差合法重叠窗口", True, f'用例 "P7"\n阶段 测试执行 {{ 并发 P1 "合法四机" 同步偏差 200ms {{ 步骤 B1 [主机A] 时间窗口 [200ms, 500ms] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }}\n步骤 B2 [主机B] 时间窗口 [250ms, 500ms] 调用 /root/主机B/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pb}, timeout_ms: 200 }} }} }}'),
-        ("正样本8_条件双分支与相对时间窗可行解", True, '用例 "P8"\n阶段 测试执行 上限 3000ms { 步骤 S0 [主机A] 等待 200ms\n如果 IF_OK (/root/主机A/端口与接口状态/服务端口可达 == true) { 步骤 W1 [主机A] 等待 400ms } 否则 { 步骤 W2 [主机B] 等待 600ms }\n步骤 S_END [主机A] 时间窗口 [100ms, 1500ms] 相对 S0 等待 100ms }'),
+        ("负样本1_串联等待超窗口上界", False, f'case "N1"\nphase "测试执行" {{ task S1 on 主机A {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }}\nwait W1 600ms\nwait W2 600ms\ntask S2 on 主机A window [0ms, 1000ms] after S1 {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }} }}'),
+        ("负样本2_订阅提前量与激励上界倒置", False, f'case "N2"\nphase "测试执行" {{ subscribe SUB1 from /主机A/测试站组件/客观真值态势/真值态势表 window [1500ms, 2500ms], start 800ms before E1, duration 2000ms\ntask E1 on 主机A window [0ms, 2000ms] {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }} }}'),
+        ("负样本3_并发同步偏差与分支窗口互斥", False, f'case "N3"\nphase "测试执行" {{ parallel P1 "冲突" sync <= 200ms {{ task B1 on 主机A window [100ms, 200ms] {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }}\ntask B2 on 主机B window [500ms, 600ms] {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pb}, timeout_ms: 200 }} }} }} }}'),
+        ("负样本4_串联等待突破阶段总预算", False, 'case "N4"\nphase "测试执行" budget 1000ms { wait W1 800ms\nwait W2 700ms }'),
+        ("负样本5_条件else分支突破阶段预算", False, 'case "N5"\nphase "测试执行" budget 1000ms { if IF1 (/主机A/测试站组件/端口与接口状态/服务端口可达 == true) { wait W1 300ms } else { wait W2 1400ms } }'),
+        ("正样本6_不可控断言限时与长订阅边界", True, f'case "P6"\nphase "测试执行" budget 5000ms {{ subscribe SUB1 from /主机A/测试站组件/客观真值态势/真值态势表 start 300ms before E1, duration 2000ms\ntask E1 on 主机A {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }}\nassert A1 (/主机A/测试站组件/端口与接口状态/服务端口可达 == true) within 500ms }}'),
+        ("正样本7_四机同步偏差合法重叠窗口", True, f'case "P7"\nphase "测试执行" {{ parallel P1 "合法四机" sync <= 200ms {{ task B1 on 主机A window [200ms, 500ms] {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }}\ntask B2 on 主机B window [250ms, 500ms] {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pb}, timeout_ms: 200 }} }} }} }}'),
+        ("正样本8_条件双分支与相对时间窗可行解", True, 'case "P8"\nphase "测试执行" budget 3000ms { task S0 on 主机A { wait 200ms }\nif IF_OK (/主机A/测试站组件/端口与接口状态/服务端口可达 == true) { wait W1 400ms } else { wait W2 600ms }\ntask S_END on 主机A window [100ms, 1500ms] after S0 { wait 100ms } }'),
     ]
     recog_hits = 0
     for lbl, exp_ok, dsl in samples:
@@ -285,27 +305,27 @@ def run_group2(base_url: str, svc_ports: List[int]) -> Tuple[Dict[str, Any], Lis
     scale_stats: List[Dict[str, Any]] = []
     nodes_cycle = [("主机A", pa), ("主机B", pb), ("主机C", pc), ("主机D", pd)]
     for n_steps in (8, 16, 32, 64):
-        lines = [f'用例 "STN规模_{n_steps}"', f"阶段 测试执行 上限 {n_steps * 1000}ms {{"]
+        lines = [f'case "STN规模_{n_steps}"', f'phase "测试执行" budget {n_steps * 1000}ms {{']
         for i in range(1, n_steps + 1):
             nn, pt = nodes_cycle[(i - 1) % 4]
-            tw = f"时间窗口 [20ms, 600ms] 相对 S_{i - 1} " if i > 1 else ""
-            lines.append(f'  步骤 S_{i} [{nn}] {tw}调用 /root/{nn}/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pt}, timeout_ms: 150 }}')
+            tw = f" window [20ms, 600ms] after S_{i - 1}" if i > 1 else ""
+            lines.append(f'  task S_{i} on {nn}{tw} {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pt}, timeout_ms: 150 }} }}')
         lines.append("}")
         spec = http_post(base_url, "/api/compiler/parse", {"dsl_text": "\n".join(lines)})["spec"]
         times = [float(http_post(base_url, "/api/compiler/plan-preview", {"spec": spec})["solve_time_ms"]) for _ in range(5)]
         scale_stats.append({"steps": n_steps, "mean_ms": round(sum(times) / len(times), 4), "max_ms": round(max(times), 4)})
 
     sync_dsl = (
-        f'用例 "多档抖动同刻触发与提前量对比"\n阶段 测试执行 {{\n'
-        f'  并发 P_LEAD "跨机提前量就绪核验" {{\n'
-        f'    步骤 O_OBS [主机C] 时间窗口 [0ms, 450ms] 调用 /root/主机C/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pc}, timeout_ms: 200 }}\n'
-        f'    步骤 E_STIM [主机D] 时间窗口 [23ms, 450ms] 调用 /root/主机D/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pd}, timeout_ms: 200 }}\n  }}\n'
-        f'  步骤 W_GAP [主机A] 等待 50ms\n'
-        f'  并发 P_SYNC "四机同刻触发" 同步偏差 200ms {{\n'
-        f'    步骤 P_A [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }}\n'
-        f'    步骤 P_B [主机B] 调用 /root/主机B/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pb}, timeout_ms: 200 }}\n'
-        f'    步骤 P_C [主机C] 调用 /root/主机C/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pc}, timeout_ms: 200 }}\n'
-        f'    步骤 P_D [主机D] 调用 /root/主机D/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {pd}, timeout_ms: 200 }}\n  }}\n}}'
+        f'case "多档抖动同刻触发与提前量对比"\nphase "测试执行" {{\n'
+        f'  parallel P_LEAD "跨机提前量就绪核验" {{\n'
+        f'    task O_OBS on 主机C window [0ms, 450ms] {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pc}, timeout_ms: 200 }} }}\n'
+        f'    task E_STIM on 主机D window [25ms, 450ms] {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pd}, timeout_ms: 200 }} }}\n  }}\n'
+        f'  task W_GAP on 主机A {{ wait 50ms }}\n'
+        f'  parallel P_SYNC "四机同刻触发" sync <= 200ms {{\n'
+        f'    task P_A on 主机A {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pa}, timeout_ms: 200 }} }}\n'
+        f'    task P_B on 主机B {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pb}, timeout_ms: 200 }} }}\n'
+        f'    task P_C on 主机C {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pc}, timeout_ms: 200 }} }}\n'
+        f'    task P_D on 主机D {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {pd}, timeout_ms: 200 }} }}\n  }}\n}}'
     )
     jitter_tiers = [("0ms", 0, 0), ("20ms[10,20]", 10, 20), ("50ms[25,50]", 25, 50), ("100ms[50,100]", 50, 100)]
     jitter_rows: List[Dict[str, Any]] = []
@@ -329,11 +349,11 @@ def run_group2(base_url: str, svc_ports: List[int]) -> Tuple[Dict[str, Any], Lis
                     if (ts_map["E_STIM"] - ts_map["O_OBS"]) >= 20:
                         lead_ok += 1
                 mode_res[mode] = {"mean_spread_ms": round(sum(spreads) / len(spreads), 2), "max_spread_ms": max(spreads), "lead_sat_pct": round(lead_ok * 100.0 / 4.0, 1)}
-            assert mode_res["predispatch"]["max_spread_ms"] < 20 and mode_res["predispatch"]["lead_sat_pct"] == 100.0
+            assert mode_res["predispatch"]["max_spread_ms"] < 20 and mode_res["predispatch"]["lead_sat_pct"] == 100.0, f"tier={t_lbl}, mode_res={mode_res}"
             jitter_rows.append({"tier": t_lbl, "predispatch": mode_res["predispatch"], "central_rpc": mode_res["central_rpc"]})
     finally:
         http_post(base_url, "/api/admin/mgmt-jitter", {"min_ms": 0, "max_ms": 0})
-        http_post(base_url, "/api/manual/command", {"node_name": "主机A", "path": "/root/主机A/仿真引擎控制/停止仿真进程", "args": {}}, allow_err=True)
+        http_post(base_url, "/api/manual/command", {"node_name": "主机A", "path": "/root/主机A/测试站组件/仿真运行控制/停止仿真进程", "args": {}}, allow_err=True)
 
     csv_rows: List[List[Any]] = [["STN正负样本约束识别准确率", "8样本(5负+3正)", "8/8 (100.0%)", "-", "覆盖4类负权环+if/else分支冲突+3类合法/超时边界"]]
     for sc in scale_stats:
@@ -349,10 +369,10 @@ def run_group3(base_url: str, svc_ports: List[int], db_path: pathlib.Path, node_
     near_p, near_hits = open_canary(canaries)
     far_p, far_hits = open_canary(canaries)
     g_spec = {"case_name": "保护窗撤回与锁定基准", "stages": {"环境准备": [], "测试执行": [
-        {"type": "step", "step_id": "S_NEAR_1", "name": "近距锁定1", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/端口与接口状态/检测TCP端口", "args": {"host": "127.0.0.1", "port": near_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 10, "at_most_ms": 150, "after_step_id": ""}, "guard_window_ms": 220, "side_effect": "readonly"},
-        {"type": "step", "step_id": "S_NEAR_2", "name": "近距锁定2", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/端口与接口状态/检测TCP端口", "args": {"host": "127.0.0.1", "port": near_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 15, "at_most_ms": 160, "after_step_id": ""}, "guard_window_ms": 220, "side_effect": "readonly"},
-        {"type": "step", "step_id": "S_FAR_1", "name": "远期撤回1", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/端口与接口状态/检测TCP端口", "args": {"host": "127.0.0.1", "port": far_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 2200, "at_most_ms": 2700, "after_step_id": ""}, "guard_window_ms": 80, "side_effect": "reversible_pair"},
-        {"type": "step", "step_id": "S_FAR_2", "name": "远期撤回2", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/端口与接口状态/检测TCP端口", "args": {"host": "127.0.0.1", "port": far_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 2300, "at_most_ms": 2800, "after_step_id": ""}, "guard_window_ms": 80, "side_effect": "reversible_pair"},
+        {"type": "step", "step_id": "S_NEAR_1", "name": "近距锁定1", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/测试站组件/测试输入控制/检测TCP端口", "args": {"host": "127.0.0.1", "port": near_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 10, "at_most_ms": 150, "after_step_id": ""}, "guard_window_ms": 220, "side_effect": "readonly"},
+        {"type": "step", "step_id": "S_NEAR_2", "name": "近距锁定2", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/测试站组件/测试输入控制/检测TCP端口", "args": {"host": "127.0.0.1", "port": near_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 15, "at_most_ms": 160, "after_step_id": ""}, "guard_window_ms": 220, "side_effect": "readonly"},
+        {"type": "step", "step_id": "S_FAR_1", "name": "远期撤回1", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/测试站组件/测试输入控制/检测TCP端口", "args": {"host": "127.0.0.1", "port": far_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 2200, "at_most_ms": 2700, "after_step_id": ""}, "guard_window_ms": 80, "side_effect": "reversible_pair"},
+        {"type": "step", "step_id": "S_FAR_2", "name": "远期撤回2", "node_name": "主机B", "action": "command", "category": "command", "path": "/root/主机B/测试站组件/测试输入控制/检测TCP端口", "args": {"host": "127.0.0.1", "port": far_p, "timeout_ms": 150}, "time_window": {"at_least_ms": 2300, "at_most_ms": 2800, "after_step_id": ""}, "guard_window_ms": 80, "side_effect": "reversible_pair"},
     ], "环境清理": []}}
     r1 = http_post(base_url, "/api/runs/start", {"spec": g_spec, "dispatch_mode": "predispatch", "predispatch_lead_ms": 50})
     dl = time.monotonic() + 1.0
@@ -371,16 +391,16 @@ def run_group3(base_url: str, svc_ports: List[int], db_path: pathlib.Path, node_
 
     # 2) Live snapshot_seq=1 historical row retention rate (100.0%) across 主机B -> 主机C takeover
     for nn in ("主机B", "主机C"):
-        assert http_post(base_url, "/api/manual/command", {"node_name": nn, "path": f"/root/{nn}/仿真引擎控制/启动仿真进程", "args": {"profile": "takeover", "autostart": True}}).get("ok") is True
+        assert http_post(base_url, "/api/manual/command", {"node_name": nn, "path": f"/root/{nn}/测试站组件/仿真运行控制/启动仿真进程", "args": {"profile": "takeover", "autostart": True}}).get("ok") is True
     for nn in ("主机B", "主机C"):
-        u = f"/api/tree/table?node={urllib.parse.quote(nn)}&path={urllib.parse.quote(f'/root/{nn}/客观真值态势/真值态势表')}&limit=50"
+        u = f"/api/tree/table?node={urllib.parse.quote(nn)}&path={urllib.parse.quote(f'/root/{nn}/测试站组件/客观真值态势/真值态势表')}&limit=50"
         dl = time.monotonic() + 8.0
         while time.monotonic() < dl and int(http_get(base_url, u).get("rowCount", 0)) < 19:
             time.sleep(0.1)
     tk_dsl = (
-        f'用例 "快照保留率实测"\n阶段 测试执行 {{\n  订阅 SUB_ESC [主机B] /root/主机B/客观真值态势/真值态势表 提前量 80ms 相对 S_A 覆盖 3000ms 周期 40ms\n'
-        f'  步骤 S_A [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {svc_ports[0]}, timeout_ms: 150 }}\n  步骤 S_H [主机A] 等待 2600ms\n}}\n'
-        f'阶段 环境清理 {{\n  步骤 C_B [主机B] 调用 /root/主机B/仿真引擎控制/停止仿真进程 {{}}\n  步骤 C_C [主机C] 调用 /root/主机C/仿真引擎控制/停止仿真进程 {{}}\n}}'
+        f'case "快照保留率实测"\nphase "测试执行" {{\n  subscribe SUB_ESC from /主机B/测试站组件/客观真值态势/真值态势表 period 40ms, start 80ms before S_A, duration 3000ms\n'
+        f'  task S_A on 主机A {{ exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {svc_ports[0]}, timeout_ms: 150 }} }}\n  wait S_H 2600ms\n}}\n'
+        f'cleanup {{\n  task C_B on 主机B {{ exec /测试站组件/仿真运行控制/停止仿真进程 }}\n  task C_C on 主机C {{ exec /测试站组件/仿真运行控制/停止仿真进程 }}\n}}'
     )
     tk_run = http_post(base_url, "/api/runs/start", {"dsl_text": tk_dsl, "dispatch_mode": "predispatch"})
     tk_id = tk_run["run_id"]
@@ -394,8 +414,8 @@ def run_group3(base_url: str, svc_ports: List[int], db_path: pathlib.Path, node_
     assert len(pre_s1) >= 19
     tk_rep = http_post(base_url, "/api/dynamic/replan", {
         "run_id": tk_id, "stage": "测试执行", "execute_dispatch": True, "fault_node": "主机B", "takeover_node": "主机C", "target_param": "ACTIVE_ESCORT_NODE",
-        "stop_old_subscriptions": [{"sub_id": "SUB_ESC", "node_name": "主机B", "table_path": "/root/主机B/客观真值态势/真值态势表", "snapshot_seq": 1}],
-        "new_subscriptions": [{"sub_id": "SUB_ESC", "node_name": "主机C", "table_path": "/root/主机C/客观真值态势/真值态势表", "from_cursor": -1, "poll_interval_ms": 40, "cover_ms": 1400}],
+        "stop_old_subscriptions": [{"sub_id": "SUB_ESC", "node_name": "主机B", "table_path": "/root/主机B/测试站组件/客观真值态势/真值态势表", "snapshot_seq": 1}],
+        "new_subscriptions": [{"sub_id": "SUB_ESC", "node_name": "主机C", "table_path": "/root/主机C/测试站组件/客观真值态势/真值态势表", "from_cursor": -1, "poll_interval_ms": 40, "cover_ms": 1400}],
     })
     assert tk_rep.get("ok") is True and int(tk_rep.get("snapshot_seq", 0)) == 2
     wait_run_finish(base_url, tk_id)
@@ -414,7 +434,7 @@ def run_group3(base_url: str, svc_ports: List[int], db_path: pathlib.Path, node_
     ni_res = http_post(base_url, "/api/dynamic/replan", {
         "run_id": tk_id, "execute_dispatch": True, "fault_node": "主机D", "takeover_node": "主机C", "target_param": "ACTIVE_PEER_NODE",
         "old_node_shards": [{"shard_id": "S_NI_1", "step_id": "S_NI_1", "item_id": "IT_NI_1", "node_name": "主机D", "side_effect": "non_idempotent", "terminal_state_known": False, "test_item": "非幂等任务指派"}],
-        "new_shards": [{"shard_id": "S_NI_1", "step_id": "S_NI_1", "retransmit_of": "S_NI_1", "node_name": "主机C", "target_ref_ms": 120, "side_effect": "non_idempotent", "action": "command", "category": "command", "path": "/root/主机C/端口与接口状态/检测TCP端口", "step": {"type": "step", "step_id": "S_NI_1", "node_name": "主机C", "action": "command", "category": "command", "path": "/root/主机C/端口与接口状态/检测TCP端口", "args": {"host": "127.0.0.1", "port": rt_port, "timeout_ms": 150}, "side_effect": "non_idempotent"}}],
+        "new_shards": [{"shard_id": "S_NI_1", "step_id": "S_NI_1", "retransmit_of": "S_NI_1", "node_name": "主机C", "target_ref_ms": 120, "side_effect": "non_idempotent", "action": "command", "category": "command", "path": "/root/主机C/测试站组件/测试输入控制/检测TCP端口", "step": {"type": "step", "step_id": "S_NI_1", "node_name": "主机C", "action": "command", "category": "command", "path": "/root/主机C/测试站组件/测试输入控制/检测TCP端口", "args": {"host": "127.0.0.1", "port": rt_port, "timeout_ms": 150}, "side_effect": "non_idempotent"}}],
     })
     time.sleep(0.35)
     ni_blocked = any(f.get("reason") == "BLOCKED_UNKNOWN_NON_IDEMPOTENT" for f in ni_res.get("filtered_out_shards", [])) and (rt_hits[0] == 0)
@@ -611,7 +631,7 @@ def main() -> int:
         cluster_cfg: Dict[str, Any] = {
             "version": "2.2.0", "description": "Table 8 1+4 隔离基准集群",
             "center": {"host": "127.0.0.1", "http_port": http_port, "ws_port": ws_port, "tcp_mgmt_port": tcp_port},
-            "assembly_presets": [], "fault_clear_action": {"relative_command_path": "故障注入控制/清除全部故障"}, "metric_rules": [], "nodes": [],
+            "assembly_presets": [], "fault_clear_action": {"relative_command_path": "测试站组件/网络链路控制/清除全部故障"}, "metric_rules": [], "nodes": [],
         }
         node_cfgs: Dict[str, Tuple[str, pathlib.Path]] = {}
         for name, slug, ntype, cat, color, sp, res_m in specs:
@@ -695,6 +715,14 @@ def main() -> int:
         }, ensure_ascii=False, indent=2), encoding="utf-8")
         write_summary_md(OUT_DIR / "benchmark_summary.md", g1, g2, g3, g4)
         print(f"[汇总输出完成] 已生成全部 JSON/CSV/Markdown 至 {OUT_DIR}")
+    except Exception:
+        for fh in logs:
+            try: fh.flush()
+            except Exception: pass
+        if center_proc is not None and (tmpdir / "center.log").exists():
+            sys.stderr.write(f"[benchmark-diag] center_proc.poll()={center_proc.poll()}\n")
+            sys.stderr.write("\n".join((tmpdir / "center.log").read_text(encoding="utf-8", errors="replace").splitlines()[-35:]) + "\n")
+        raise
     finally:
         for srv, ev in canaries:
             ev.set()

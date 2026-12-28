@@ -23,7 +23,7 @@
         在 F_TIMED 生效暂停业务进程后立刻终止 test_center 切断管理连接：
         a) 在 Center 离线期间 (t≈+5.5s) 核验业务进程已由单调时钟 FaultRecoveryTimer 自主恢复运行 (S/R)；
         b) 越过 10s 本地租约与 11.8s 目标时刻后 (t≈+12.8s) 核验金丝雀端口零连接、重启 Center 重连后
-           主机A /root/主机A/主机与进程监控/预分发冻结分片数 >= 1 且历史调用无 W_LATE 执行记录。
+           主机A /root/主机A/测试站组件/指令执行记录/预分发冻结分片数 >= 1 且历史调用无 W_LATE 执行记录。
 """
 from __future__ import annotations
 
@@ -538,7 +538,7 @@ def main() -> int:
             },
             "assembly_presets": [],
             "fault_clear_action": {
-                "relative_command_path": "故障注入控制/清除全部故障",
+                "relative_command_path": "测试站组件/网络链路控制/清除全部故障",
             },
             "metric_rules": [],
             "nodes": [],
@@ -659,12 +659,16 @@ def main() -> int:
 
         # ① 串联等待之和 (600ms + 600ms = 1200ms) 超出两端总窗口上界 ([0ms, 1000ms] 相对 S_ANCHOR)
         conflict_dsl_1 = f"""
-用例 "STN矛盾样本1_串联等待超窗口上界"
-阶段 测试执行 {{
-  步骤 S_ANCHOR [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
-  步骤 W_SERIAL_1 [主机A] 等待 600ms
-  步骤 W_SERIAL_2 [主机A] 等待 600ms
-  步骤 S_DEADLINE [主机A] 时间窗口 [0ms, 1000ms] 相对 S_ANCHOR 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+case "STN矛盾样本1_串联等待超窗口上界"
+phase "测试执行" {{
+  task S_ANCHOR on 主机A {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+  }}
+  wait W_SERIAL_1 600ms
+  wait W_SERIAL_2 600ms
+  task S_DEADLINE on 主机A window [0ms, 1000ms] after S_ANCHOR {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+  }}
 }}
 """.strip()
         verify_stn_conflict_case(
@@ -676,10 +680,12 @@ def main() -> int:
 
         # ② 订阅提前量前后倒置：激励 E1 <= 2000ms，提前量 800ms，但订阅 SUB1 就绪窗口下界 >= 1500ms (-300ms 负环)
         conflict_dsl_2 = f"""
-用例 "STN矛盾样本2_订阅就绪提前量倒置"
-阶段 测试执行 {{
-  订阅 SUB1 [主机A] /root/主机A/客观真值态势/真值态势表 时间窗口 [1500ms, 2500ms] 提前量 800ms 相对 E1 覆盖 2000ms
-  步骤 E1 [主机A] 时间窗口 [0ms, 2000ms] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+case "STN矛盾样本2_订阅就绪提前量倒置"
+phase "测试执行" {{
+  subscribe SUB1 from /主机A/测试站组件/客观真值态势/真值态势表 window [1500ms, 2500ms], start 800ms before E1, duration 2000ms
+  task E1 on 主机A window [0ms, 2000ms] {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+  }}
 }}
 """.strip()
         verify_stn_conflict_case(
@@ -691,11 +697,15 @@ def main() -> int:
 
         # ③ 并行块同步偏差 200ms 与分支时间窗口 [100ms, 200ms] vs [500ms, 600ms] 互斥 (-100ms 负环)
         conflict_dsl_3 = f"""
-用例 "STN矛盾样本3_并行分支窗口超同步偏差"
-阶段 测试执行 {{
-  并发 P1 "双机同步触发冲突" 同步偏差 200ms {{
-    步骤 B1 [主机A] 时间窗口 [100ms, 200ms] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
-    步骤 B2 [主机B] 时间窗口 [500ms, 600ms] 调用 /root/主机B/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_b}, timeout_ms: 200 }}
+case "STN矛盾样本3_并行分支窗口超同步偏差"
+phase "测试执行" {{
+  parallel P1 "双机同步触发冲突" sync <= 200ms {{
+    task B1 on 主机A window [100ms, 200ms] {{
+      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+    }}
+    task B2 on 主机B window [500ms, 600ms] {{
+      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_b}, timeout_ms: 200 }}
+    }}
   }}
 }}
 """.strip()
@@ -708,10 +718,10 @@ def main() -> int:
 
         # ④ 阶段预算 上限 1000ms 被 1500ms (800ms + 700ms) 串联等待突破 (-500ms 负环)
         conflict_dsl_4 = """
-用例 "STN矛盾样本4_阶段总预算上限超限"
-阶段 测试执行 上限 1000ms {
-  步骤 W_BUDGET_1 [主机A] 等待 800ms
-  步骤 W_BUDGET_2 [主机B] 等待 700ms
+case "STN矛盾样本4_阶段总预算上限超限"
+phase "测试执行" budget 1000ms {
+  wait W_BUDGET_1 800ms
+  wait W_BUDGET_2 700ms
 }
 """.strip()
         verify_stn_conflict_case(
@@ -723,12 +733,14 @@ def main() -> int:
 
         # ⑤ 合法超时边界样本：断言限时 500ms（不可控被测响应时限）+ 订阅覆盖 2000ms -> 必须零误报通过 (ok == True)
         legal_boundary_dsl = f"""
-用例 "STN合法超时边界样本_断言限时500ms与订阅覆盖2000ms"
-参数 PROBE_GROUP = ["主机A", "主机B", "主机C", "主机D"]
-阶段 测试执行 上限 5000ms {{
-  订阅 SUB_LEGAL [主机A] /root/主机A/客观真值态势/真值态势表 提前量 300ms 相对 E_STIM 覆盖 2000ms
-  步骤 E_STIM [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
-  步骤 A_BOUND [主机A] 断言 /root/主机A/端口与接口状态/服务端口可达 == true 限时 500ms
+case "STN合法超时边界样本_断言限时500ms与订阅覆盖2000ms"
+role PROBE_GROUP = ["主机A", "主机B", "主机C", "主机D"]
+phase "测试执行" budget 5000ms {{
+  subscribe SUB_LEGAL from /主机A/测试站组件/客观真值态势/真值态势表 start 300ms before E_STIM, duration 2000ms
+  task E_STIM on 主机A {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+  }}
+  assert A_BOUND (/主机A/测试站组件/端口与接口状态/服务端口可达 == true) within 500ms
 }}
 """.strip()
         legal_parse = http_post(base_url, "/api/compiler/parse", {"dsl_text": legal_boundary_dsl})
@@ -775,13 +787,13 @@ def main() -> int:
         # [2/4] 数据表常态摘要 (summary_only) vs 观测窗口游标增量推表流量与零丢行验证
         # =====================================================================
         print("\n=== [2/4] 数据表常态摘要 (summary_only) vs 观测窗口游标增量推表流量与零丢行验证 ===")
-        truth_table_path = "/root/主机A/客观真值态势/真值态势表"
+        truth_table_path = "/root/主机A/测试站组件/客观真值态势/真值态势表"
         start_sim_res = http_post(
             base_url,
             "/api/manual/command",
             {
                 "node_name": "主机A",
-                "path": "/root/主机A/仿真引擎控制/启动仿真进程",
+                "path": "/root/主机A/测试站组件/仿真运行控制/启动仿真进程",
                 "args": {"profile": "iter1_stream", "autostart": True},
             },
         )
@@ -831,14 +843,18 @@ def main() -> int:
 
         # Run continuous DataTable window subscription test (提前量 300ms 相对 E1 覆盖 1500ms)
         sub_dsl = f"""
-用例 "观测窗口游标增量推表与零丢行入库验证"
-阶段 测试执行 {{
-  订阅 SUB_TRUTH [主机A] /root/主机A/客观真值态势/真值态势表 提前量 300ms 相对 E1 覆盖 1500ms 周期 25ms
-  步骤 E1 [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 300 }}
-  步骤 E_COVER_HOLD [主机A] 等待 1600ms
+case "观测窗口游标增量推表与零丢行入库验证"
+phase "测试执行" {{
+  subscribe SUB_TRUTH from /主机A/测试站组件/客观真值态势/真值态势表 period 25ms, start 300ms before E1, duration 1500ms
+  task E1 on 主机A {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 300 }}
+  }}
+  wait E_COVER_HOLD 1600ms
 }}
-阶段 环境清理 {{
-  步骤 C_STOP_SIM [主机A] 调用 /root/主机A/仿真引擎控制/停止仿真进程 {{}}
+cleanup {{
+  task C_STOP_SIM on 主机A {{
+    exec /测试站组件/仿真运行控制/停止仿真进程
+  }}
 }}
 """.strip()
         sub_start = http_post(
@@ -927,11 +943,13 @@ def main() -> int:
         # =====================================================================
         print("\n=== [3/4] 管理网 20ms~120ms 延迟抖动下 predispatch vs central_rpc 四节点并行同刻触发同步偏差对比验证 ===")
         list_expand_dsl = f"""
-用例 "节点列表参数展开四机并行探测验证"
-参数 PROBE_GROUP = ["主机A", "主机B", "主机C", "主机D"]
-参数 SHARED_PORT = {port_a}
-阶段 测试执行 {{
-  步骤 S_BATCH_PROBE [${{PROBE_GROUP}}] 调用 /root/${{PROBE_GROUP}}/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: ${{SHARED_PORT}}, timeout_ms: 300 }}
+case "节点列表参数展开四机并行探测验证"
+role PROBE_GROUP = ["主机A", "主机B", "主机C", "主机D"]
+param SHARED_PORT = {port_a}
+phase "测试执行" {{
+  task S_BATCH_PROBE on [${{PROBE_GROUP}}] {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: ${{SHARED_PORT}}, timeout_ms: 300 }}
+  }}
 }}
 """.strip()
         exp_parse = http_post(base_url, "/api/compiler/parse", {"dsl_text": list_expand_dsl})
@@ -944,17 +962,25 @@ def main() -> int:
             f"[${{PROBE_GROUP}}] 展开分支节点不匹配: {exec_items[0]}"
         )
 
-        # Check whether nested [${PROBE_GROUP}] inside `并发 P1 ... 同步偏差 200ms` is also supported; otherwise use 4-branch sync block + list-expansion check
+        # Check 4-branch sync block + list-expansion check
         combined_sync_dsl = f"""
-用例 "四机同刻触发抗管理网抖动对比验证"
-参数 PROBE_GROUP = ["主机A", "主机B", "主机C", "主机D"]
-参数 SHARED_PORT = {port_a}
-阶段 测试执行 {{
-  并发 P_SYNC "四机同步触发" 同步偏差 200ms {{
-    步骤 P_A [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {svc_ports[0]}, timeout_ms: 300 }}
-    步骤 P_B [主机B] 调用 /root/主机B/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {svc_ports[1]}, timeout_ms: 300 }}
-    步骤 P_C [主机C] 调用 /root/主机C/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {svc_ports[2]}, timeout_ms: 300 }}
-    步骤 P_D [主机D] 调用 /root/主机D/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {svc_ports[3]}, timeout_ms: 300 }}
+case "四机同刻触发抗管理网抖动对比验证"
+role PROBE_GROUP = ["主机A", "主机B", "主机C", "主机D"]
+param SHARED_PORT = {port_a}
+phase "测试执行" {{
+  parallel P_SYNC "四机同步触发" sync <= 200ms {{
+    task P_A on 主机A {{
+      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {svc_ports[0]}, timeout_ms: 300 }}
+    }}
+    task P_B on 主机B {{
+      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {svc_ports[1]}, timeout_ms: 300 }}
+    }}
+    task P_C on 主机C {{
+      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {svc_ports[2]}, timeout_ms: 300 }}
+    }}
+    task P_D on 主机D {{
+      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {svc_ports[3]}, timeout_ms: 300 }}
+    }}
   }}
 }}
 """.strip()
@@ -1035,10 +1061,14 @@ def main() -> int:
         canary_srv, canary_port, canary_hits, canary_stop_ev, _canary_th = start_canary_listener()
 
         lease_dsl = f"""
-用例 "非对称会话租约10s先行冻结与限时故障单调时钟自主回滚验证"
-阶段 测试执行 {{
-  步骤 F_TIMED [主机A] 时间窗口 [100ms, 300ms] 注入故障 /root/主机A/故障注入控制/暂停业务进程 {{ duration_ms: 3500 }}
-  步骤 W_LATE [主机A] 时间窗口 [11800ms, 12500ms] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {canary_port}, timeout_ms: 200 }}
+case "非对称会话租约10s先行冻结与限时故障单调时钟自主回滚验证"
+phase "测试执行" {{
+  task F_TIMED on 主机A window [100ms, 300ms] {{
+    exec /测试站组件/网络链路控制/暂停业务进程 with {{ duration_ms: 3500 }}
+  }}
+  task W_LATE on 主机A window [11800ms, 12500ms] {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {canary_port}, timeout_ms: 200 }}
+  }}
 }}
 """.strip()
 
@@ -1115,17 +1145,17 @@ def main() -> int:
         wait_nodes_online(base_url_2, expected_count=4, timeout_s=12.0)
 
         tree_a = http_get(base_url_2, f"/api/tree?node={encoded_node_a}&refresh=1")
-        frozen_attr = find_tree_node(tree_a, "/root/主机A/主机与进程监控/预分发冻结分片数")
-        assert frozen_attr is not None, f"主机A 资源树缺少 /root/主机A/主机与进程监控/预分发冻结分片数: {tree_a}"
+        frozen_attr = find_tree_node(tree_a, "/root/主机A/测试站组件/指令执行记录/预分发冻结分片数")
+        assert frozen_attr is not None, f"主机A 资源树缺少 /root/主机A/测试站组件/指令执行记录/预分发冻结分片数: {tree_a}"
         frozen_cnt = int(frozen_attr.get("data", {}).get("value", 0))
         assert frozen_cnt >= 1, f"主机A 预分发冻结分片数应 >= 1，实测: {frozen_attr}"
 
-        pending_attr = find_tree_node(tree_a, "/root/主机A/主机与进程监控/预分发待执行分片数")
+        pending_attr = find_tree_node(tree_a, "/root/主机A/测试站组件/指令执行记录/预分发待执行分片数")
         if pending_attr is not None:
             pending_cnt = int(pending_attr.get("data", {}).get("value", -1))
             assert pending_cnt == 0, f"租约冻结后预分发待执行分片数应归零，实测: {pending_attr}"
 
-        active_faults_attr = find_tree_node(tree_a, "/root/主机A/故障注入控制/当前激活故障数")
+        active_faults_attr = find_tree_node(tree_a, "/root/主机A/测试站组件/网络链路控制/当前激活故障数")
         assert active_faults_attr is not None and int(active_faults_attr["data"]["value"]) == 0, (
             f"限时故障自动回滚后当前激活故障数应归零: {active_faults_attr}"
         )

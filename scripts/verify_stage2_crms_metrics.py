@@ -33,7 +33,7 @@ TESTCASE_IDS = [
 EXPECTED_DATATABLES: List[Tuple[str, str, List[str]]] = [
     (
         "岸基指挥节点",
-        "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表",
+        "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表",
         [
             "sim_time_ms",
             "task_id",
@@ -50,7 +50,7 @@ EXPECTED_DATATABLES: List[Tuple[str, str, List[str]]] = [
     ),
     (
         "岸基指挥节点",
-        "/root/岸基指挥节点/CRMS业务状态/融合航迹表",
+        "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹表",
         [
             "sim_time_ms",
             "fused_track_id",
@@ -66,7 +66,7 @@ EXPECTED_DATATABLES: List[Tuple[str, str, List[str]]] = [
     ),
     (
         "1号无人艇",
-        "/root/1号无人艇/CRMS业务状态/融合航迹表",
+        "/root/1号无人艇/被测软件/业务功能服务/融合航迹表",
         [
             "sim_time_ms",
             "fused_track_id",
@@ -82,7 +82,7 @@ EXPECTED_DATATABLES: List[Tuple[str, str, List[str]]] = [
     ),
     (
         "多旋翼无人机",
-        "/root/多旋翼无人机/CRMS业务状态/光电查证确认表",
+        "/root/多旋翼无人机/被测软件/业务功能服务/光电查证确认表",
         [
             "sim_time_ms",
             "fused_track_id",
@@ -97,7 +97,7 @@ EXPECTED_DATATABLES: List[Tuple[str, str, List[str]]] = [
     ),
     (
         "中继浮标节点",
-        "/root/中继浮标节点/CRMS业务状态/空中航迹中继表",
+        "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表",
         [
             "sim_time_ms",
             "relay_seq",
@@ -204,7 +204,7 @@ def verify_tree_contracts(client: CenterClient) -> None:
 
     sim_q = urllib.parse.quote("仿真环境节点")
     sim_tree = client.get(f"/api/tree?node={sim_q}&refresh=1")
-    reset_path = "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境"
+    reset_path = "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境"
     reset_cmd = find_tree_node(sim_tree, reset_path)
     assert reset_cmd is not None and reset_cmd.get("resourceType") == "Command", (
         f"仿真环境节点缺少重置命令: {reset_path}"
@@ -277,10 +277,10 @@ def run_and_verify_case(client: CenterClient, cid: str, dsl_text: str) -> Dict[s
     elif cid == "tc02_full_coop_mission_normal":
         # Verify real rows populated in CRMS business DataTables right after mission completion
         for node_name, tbl_path in (
-            ("1号无人艇", "/root/1号无人艇/CRMS业务状态/融合航迹表"),
-            ("多旋翼无人机", "/root/多旋翼无人机/CRMS业务状态/光电查证确认表"),
-            ("中继浮标节点", "/root/中继浮标节点/CRMS业务状态/空中航迹中继表"),
-            ("岸基指挥节点", "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表"),
+            ("1号无人艇", "/root/1号无人艇/被测软件/业务功能服务/融合航迹表"),
+            ("多旋翼无人机", "/root/多旋翼无人机/被测软件/业务功能服务/光电查证确认表"),
+            ("中继浮标节点", "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表"),
+            ("岸基指挥节点", "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表"),
         ):
             ntree = client.get(f"/api/tree?node={urllib.parse.quote(node_name)}&refresh=1")
             tnode = find_tree_node(ntree, tbl_path)
@@ -308,7 +308,7 @@ def run_and_verify_case(client: CenterClient, cid: str, dsl_text: str) -> Dict[s
         assert dt_rec >= dt_det and dt_rec <= 25000.0, f"替补接管恢复耗时异常: {dt_rec} ms (detect={dt_det} ms)"
 
         shore_tree = client.get(f"/api/tree?node={urllib.parse.quote('岸基指挥节点')}&refresh=1")
-        sum_tbl = find_tree_node(shore_tree, "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表")
+        sum_tbl = find_tree_node(shore_tree, "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表")
         assert sum_tbl is not None
         rows = [unwrap_row(r) for r in sum_tbl.get("rows", [])]
         print(f"  -> 岸基态势移交汇总表行数={len(rows)}, 最新行={rows[-1] if rows else {}}")
@@ -318,7 +318,7 @@ def run_and_verify_case(client: CenterClient, cid: str, dsl_text: str) -> Dict[s
         for key in ("航迹融合定位RMSE", "故障检出耗时", "替补接管恢复耗时"):
             assert key in m_map, f"tc04 缺少定量指标 {key}, 实测={list(m_map.keys())}"
         usv2_tree = client.get(f"/api/tree?node={urllib.parse.quote('2号无人艇')}&refresh=1")
-        svc_node = find_tree_node(usv2_tree, "/root/2号无人艇/CRMS业务状态/已加载服务列表")
+        svc_node = find_tree_node(usv2_tree, "/root/2号无人艇/被测软件/基础支撑软件/已加载服务列表")
         assert svc_node is not None
         loaded = svc_node.get("data", {}).get("value", "")
         print(f"  -> 2号无人艇恢复后已加载服务列表: {loaded}")

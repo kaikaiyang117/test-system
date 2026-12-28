@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -60,6 +61,33 @@ int main(int argc, char** argv) {
         return 2;
     }
     nlohmann::json cfg = nlohmann::json::parse(ifs);
+    if (!cfg.contains("peer_node_ips")) {
+        namespace fs = std::filesystem;
+        fs::path cdir = fs::path(config_path).parent_path();
+        std::vector<fs::path> candidates = {cdir / "cluster_nodes.json", cdir.parent_path() / "cluster_nodes.json"};
+        for (const auto& cp : candidates) {
+            std::error_code ec;
+            if (fs::exists(cp, ec)) {
+                try {
+                    std::ifstream cifs(cp);
+                    nlohmann::json cdoc = nlohmann::json::parse(cifs);
+                    if (cdoc.contains("nodes") && cdoc["nodes"].is_array()) {
+                        nlohmann::json pmap = nlohmann::json::object();
+                        for (const auto& item : cdoc["nodes"]) {
+                            if (!item.is_object()) continue;
+                            std::string ip = item.value("ip", "");
+                            std::string nm = item.value("name", "");
+                            std::string sl = item.value("slug", "");
+                            if (!ip.empty() && !nm.empty()) pmap[nm] = ip;
+                            if (!ip.empty() && !sl.empty()) pmap[sl] = ip;
+                        }
+                        cfg["peer_node_ips"] = std::move(pmap);
+                        break;
+                    }
+                } catch (...) {}
+            }
+        }
+    }
     const std::string node_name = cfg.value("name", "unknown_node");
     std::string lock_key = cfg.value("slug", "");
     if (lock_key.empty()) {
@@ -91,6 +119,15 @@ int main(int argc, char** argv) {
 
     LOG_INFO("test_node", "正在启动节点测试执行服务: " + node_name);
 
+    struct DlHandleGuard {
+        void* handle = nullptr;
+        ~DlHandleGuard() {
+            if (handle) {
+                ::dlclose(handle);
+            }
+        }
+    } plugin_dl_guard;
+
     thesis::ResourceTree tree(node_name);
     tree.ensureObject("/root/" + node_name);
 
@@ -113,6 +150,7 @@ int main(int argc, char** argv) {
     if (!plugin_so.empty()) {
         std::string so_path = plugin_dir + "/" + plugin_so;
         plugin_handle = ::dlopen(so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        plugin_dl_guard.handle = plugin_handle;
         if (!plugin_handle) {
             LOG_ERROR("test_node:" + node_name,
                       std::string("加载扩展动态库失败 (") + so_path + "): " + ::dlerror());
@@ -301,9 +339,6 @@ int main(int argc, char** argv) {
     if (ext_plugin) {
         ext_plugin->shutdown();
         ext_plugin.reset();
-    }
-    if (plugin_handle) {
-        ::dlclose(plugin_handle);
     }
     return 0;
 }

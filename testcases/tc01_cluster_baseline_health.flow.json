@@ -11,34 +11,34 @@
     },
     {
       "from": "S2",
-      "to": "STAGE_测试执行"
+      "to": "STAGE_集群基线核查与故障自动恢复"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_集群基线核查与故障自动恢复",
       "to": "P1_1"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_集群基线核查与故障自动恢复",
       "to": "P1_2"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_集群基线核查与故障自动恢复",
       "to": "P1_3"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_集群基线核查与故障自动恢复",
       "to": "P1_4"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_集群基线核查与故障自动恢复",
       "to": "P1_5"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_集群基线核查与故障自动恢复",
       "to": "P1_6"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_集群基线核查与故障自动恢复",
       "to": "P1_7"
     },
     {
@@ -111,19 +111,31 @@
     {
       "id": "S1",
       "kind": "step",
-      "label": "调用: 清除全部故障",
+      "label": "执行: 清除全部故障",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 19,
+        "_line": 20,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除全部故障",
+        "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/故障注入控制/清除全部故障",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 21,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "S1",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 420.0,
@@ -132,343 +144,384 @@
     {
       "id": "S2",
       "kind": "step",
-      "label": "调用: 清除全部故障",
+      "label": "执行: 清除全部故障",
       "node_name": "2号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 20,
+        "_line": 23,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除全部故障",
+        "name": "执行: 清除全部故障",
         "node_name": "2号无人艇",
-        "path": "/root/2号无人艇/故障注入控制/清除全部故障",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 24,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "S2",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 420.0,
       "y": 218.0
     },
     {
-      "id": "STAGE_测试执行",
+      "id": "STAGE_集群基线核查与故障自动恢复",
       "kind": "stage_header",
-      "label": "阶段：测试执行",
-      "stage": "测试执行",
+      "label": "阶段：集群基线核查与故障自动恢复",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 302.0
     },
     {
       "id": "P1_1",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1 && /root/岸基指挥节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+      "label": "断言 /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /岸基指挥节点/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
       "node_name": "岸基指挥节点",
       "parent_parallel_id": "P1",
-      "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P1",
       "spec": {
+        "_auto_id": false,
         "_col": 5,
-        "_line": 36,
+        "_line": 41,
         "assertion_id": "P1_1",
-        "condition_text": "/root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1 && /root/岸基指挥节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "condition_text": "/岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /岸基指挥节点/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/业务服务在线"
+            "path": "/root/岸基指挥节点/被测软件/基础支撑软件/业务服务在线"
           },
           "logic_op": "&&",
           "right": {
             "expected": "在线已连接",
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/协议桥接状态"
+            "path": "/root/岸基指挥节点/被测软件/基础支撑软件/协议桥接状态"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1 && /root/岸基指挥节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "name": "断言 /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /岸基指挥节点/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "node_name": "岸基指挥节点",
         "op": "==",
-        "path": "/root/岸基指挥节点/CRMS业务状态/业务服务在线",
+        "path": "/root/岸基指挥节点/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_1",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": -240.0,
       "y": 380.0
     },
     {
       "id": "P1_2",
       "kind": "assertion",
-      "label": "断言 /root/固定翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/固定翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+      "label": "断言 /固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
       "node_name": "固定翼无人机",
       "parent_parallel_id": "P1",
-      "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P1",
       "spec": {
+        "_auto_id": false,
         "_col": 5,
-        "_line": 37,
+        "_line": 42,
         "assertion_id": "P1_2",
-        "condition_text": "/root/固定翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/固定翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "condition_text": "/固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/固定翼无人机/CRMS业务状态/业务服务在线"
+            "path": "/root/固定翼无人机/被测软件/基础支撑软件/业务服务在线"
           },
           "logic_op": "&&",
           "right": {
             "expected": "在线已连接",
             "kind": "compare",
             "op": "==",
-            "path": "/root/固定翼无人机/CRMS业务状态/协议桥接状态"
+            "path": "/root/固定翼无人机/被测软件/基础支撑软件/协议桥接状态"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/固定翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/固定翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "name": "断言 /固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "node_name": "固定翼无人机",
         "op": "==",
-        "path": "/root/固定翼无人机/CRMS业务状态/业务服务在线",
+        "path": "/root/固定翼无人机/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_2",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": -20.0,
       "y": 380.0
     },
     {
       "id": "P1_3",
       "kind": "assertion",
-      "label": "断言 /root/多旋翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/多旋翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+      "label": "断言 /多旋翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /多旋翼无人机/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
       "node_name": "多旋翼无人机",
       "parent_parallel_id": "P1",
-      "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P1",
       "spec": {
+        "_auto_id": false,
         "_col": 5,
-        "_line": 38,
+        "_line": 43,
         "assertion_id": "P1_3",
-        "condition_text": "/root/多旋翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/多旋翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "condition_text": "/多旋翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /多旋翼无人机/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/多旋翼无人机/CRMS业务状态/业务服务在线"
+            "path": "/root/多旋翼无人机/被测软件/基础支撑软件/业务服务在线"
           },
           "logic_op": "&&",
           "right": {
             "expected": "在线已连接",
             "kind": "compare",
             "op": "==",
-            "path": "/root/多旋翼无人机/CRMS业务状态/协议桥接状态"
+            "path": "/root/多旋翼无人机/被测软件/基础支撑软件/协议桥接状态"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/多旋翼无人机/CRMS业务状态/业务服务在线 == 1 && /root/多旋翼无人机/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "name": "断言 /多旋翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /多旋翼无人机/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "node_name": "多旋翼无人机",
         "op": "==",
-        "path": "/root/多旋翼无人机/CRMS业务状态/业务服务在线",
+        "path": "/root/多旋翼无人机/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_3",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 200.0,
       "y": 380.0
     },
     {
       "id": "P1_4",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+      "label": "断言 /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
       "node_name": "1号无人艇",
       "parent_parallel_id": "P1",
-      "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P1",
       "spec": {
+        "_auto_id": false,
         "_col": 5,
-        "_line": 39,
+        "_line": 44,
         "assertion_id": "P1_4",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "condition_text": "/1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/1号无人艇/CRMS业务状态/业务服务在线"
+            "path": "/root/1号无人艇/被测软件/基础支撑软件/业务服务在线"
           },
           "logic_op": "&&",
           "right": {
             "expected": "在线已连接",
             "kind": "compare",
             "op": "==",
-            "path": "/root/1号无人艇/CRMS业务状态/协议桥接状态"
+            "path": "/root/1号无人艇/被测软件/基础支撑软件/协议桥接状态"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "name": "断言 /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/业务服务在线",
+        "path": "/root/1号无人艇/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_4",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 380.0
     },
     {
       "id": "P1_5",
       "kind": "assertion",
-      "label": "断言 /root/2号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/2号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+      "label": "断言 /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
       "node_name": "2号无人艇",
       "parent_parallel_id": "P1",
-      "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P1",
       "spec": {
+        "_auto_id": false,
         "_col": 5,
-        "_line": 40,
+        "_line": 45,
         "assertion_id": "P1_5",
-        "condition_text": "/root/2号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/2号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "condition_text": "/2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/2号无人艇/CRMS业务状态/业务服务在线"
+            "path": "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线"
           },
           "logic_op": "&&",
           "right": {
             "expected": "在线已连接",
             "kind": "compare",
             "op": "==",
-            "path": "/root/2号无人艇/CRMS业务状态/协议桥接状态"
+            "path": "/root/2号无人艇/被测软件/基础支撑软件/协议桥接状态"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/2号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/2号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "name": "断言 /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "node_name": "2号无人艇",
         "op": "==",
-        "path": "/root/2号无人艇/CRMS业务状态/业务服务在线",
+        "path": "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_5",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 640.0,
       "y": 380.0
     },
     {
       "id": "P1_6",
       "kind": "assertion",
-      "label": "断言 /root/3号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/3号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+      "label": "断言 /3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
       "node_name": "3号无人艇",
       "parent_parallel_id": "P1",
-      "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P1",
       "spec": {
+        "_auto_id": false,
         "_col": 5,
-        "_line": 41,
+        "_line": 46,
         "assertion_id": "P1_6",
-        "condition_text": "/root/3号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/3号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "condition_text": "/3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/3号无人艇/CRMS业务状态/业务服务在线"
+            "path": "/root/3号无人艇/被测软件/基础支撑软件/业务服务在线"
           },
           "logic_op": "&&",
           "right": {
             "expected": "在线已连接",
             "kind": "compare",
             "op": "==",
-            "path": "/root/3号无人艇/CRMS业务状态/协议桥接状态"
+            "path": "/root/3号无人艇/被测软件/基础支撑软件/协议桥接状态"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/3号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/3号无人艇/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "name": "断言 /3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "node_name": "3号无人艇",
         "op": "==",
-        "path": "/root/3号无人艇/CRMS业务状态/业务服务在线",
+        "path": "/root/3号无人艇/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_6",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 860.0,
       "y": 380.0
     },
     {
       "id": "P1_7",
       "kind": "assertion",
-      "label": "断言 /root/中继浮标节点/CRMS业务状态/业务服务在线 == 1 && /root/中继浮标节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+      "label": "断言 /中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
       "node_name": "中继浮标节点",
       "parent_parallel_id": "P1",
-      "parent_parallel_name": "并发核查七个CRMS业务容器在线与桥接连通",
+      "parent_parallel_meta": {
+        "_auto_id": false
+      },
+      "parent_parallel_name": "并发块 P1",
       "spec": {
+        "_auto_id": false,
         "_col": 5,
-        "_line": 42,
+        "_line": 47,
         "assertion_id": "P1_7",
-        "condition_text": "/root/中继浮标节点/CRMS业务状态/业务服务在线 == 1 && /root/中继浮标节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "condition_text": "/中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/中继浮标节点/CRMS业务状态/业务服务在线"
+            "path": "/root/中继浮标节点/被测软件/基础支撑软件/业务服务在线"
           },
           "logic_op": "&&",
           "right": {
             "expected": "在线已连接",
             "kind": "compare",
             "op": "==",
-            "path": "/root/中继浮标节点/CRMS业务状态/协议桥接状态"
+            "path": "/root/中继浮标节点/被测软件/基础支撑软件/协议桥接状态"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/中继浮标节点/CRMS业务状态/业务服务在线 == 1 && /root/中继浮标节点/CRMS业务状态/协议桥接状态 == \"在线已连接\"",
+        "name": "断言 /中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/被测软件/基础支撑软件/协议桥接状态 == \"在线已连接\"",
         "node_name": "中继浮标节点",
         "op": "==",
-        "path": "/root/中继浮标节点/CRMS业务状态/业务服务在线",
+        "path": "/root/中继浮标节点/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_7",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 1080.0,
       "y": 380.0
     },
     {
       "id": "E1",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 0 && /root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount >= 0 && /root/多旋翼无人机/CRMS业务状态/光电查证确认表.#rowCount >= 0 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 0",
+      "label": "断言 /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 0 && /1号无人艇/被测软件/业务功能服务/融合航迹表.#rowCount >= 0 && /多旋翼无人机/被测软件/业务功能服务/光电查证确认表.#rowCount >= 0 && /中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount >= 0",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 45,
+        "_line": 50,
         "assertion_id": "E1",
-        "condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 0 && /root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount >= 0 && /root/多旋翼无人机/CRMS业务状态/光电查证确认表.#rowCount >= 0 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 0",
+        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 0 && /1号无人艇/被测软件/业务功能服务/融合航迹表.#rowCount >= 0 && /多旋翼无人机/被测软件/业务功能服务/光电查证确认表.#rowCount >= 0 && /中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount >= 0",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -479,14 +532,14 @@
                 "expected": 0,
                 "kind": "compare",
                 "op": ">=",
-                "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+                "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
               },
               "logic_op": "&&",
               "right": {
                 "expected": 0,
                 "kind": "compare",
                 "op": ">=",
-                "path": "/root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount"
+                "path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表.#rowCount"
               }
             },
             "logic_op": "&&",
@@ -494,7 +547,7 @@
               "expected": 0,
               "kind": "compare",
               "op": ">=",
-              "path": "/root/多旋翼无人机/CRMS业务状态/光电查证确认表.#rowCount"
+              "path": "/root/多旋翼无人机/被测软件/业务功能服务/光电查证确认表.#rowCount"
             }
           },
           "logic_op": "&&",
@@ -502,175 +555,209 @@
             "expected": 0,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount"
+            "path": "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount"
           }
         },
         "expected": 0,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 0 && /root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount >= 0 && /root/多旋翼无人机/CRMS业务状态/光电查证确认表.#rowCount >= 0 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 0",
+        "name": "断言 /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 0 && /1号无人艇/被测软件/业务功能服务/融合航迹表.#rowCount >= 0 && /多旋翼无人机/被测软件/业务功能服务/光电查证确认表.#rowCount >= 0 && /中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount >= 0",
         "node_name": "岸基指挥节点",
         "op": ">=",
-        "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount",
+        "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount",
         "step_id": "E1",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 472.0
     },
     {
       "id": "E2",
       "kind": "step",
-      "label": "DRMS语句: RETRIEVE FROM /root/1号无人艇/业务服务/已加载服",
+      "label": "执行: 执行CRMS语句",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 47,
+        "_line": 57,
         "action": "command",
         "args": {
           "sql_cmd": "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;"
         },
         "category": "command",
-        "drms_statement": "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;",
-        "name": "DRMS语句: RETRIEVE FROM /root/1号无人艇/业务服务/已加载服",
+        "name": "执行: 执行CRMS语句",
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/CRMS业务状态/执行CRMS语句",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 58,
+            "action": "exec",
+            "args": {
+              "sql_cmd": "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;"
+            },
+            "category": "command",
+            "path": "/root/1号无人艇/测试站组件/软件运行控制/执行CRMS语句"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/软件运行控制/执行CRMS语句",
         "step_id": "E2",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 556.0
     },
     {
       "id": "E3",
       "kind": "fault",
-      "label": "注入故障: 注入网卡延迟与丢包",
+      "label": "受控扰动: 注入网卡延迟与丢包",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 48,
+        "_line": 61,
         "action": "command",
         "args": {
           "delay_ms": 90,
           "duration_ms": 2500,
           "jitter_ms": 15,
           "loss_pct": 5.0,
-          "peer_ip": "172.28.10.25"
+          "peer_node": "2号无人艇"
         },
         "category": "fault",
-        "name": "注入故障: 注入网卡延迟与丢包",
+        "name": "受控扰动: 注入网卡延迟与丢包",
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/故障注入控制/注入网卡延迟与丢包",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 62,
+            "action": "exec",
+            "args": {
+              "delay_ms": 90,
+              "duration_ms": 2500,
+              "jitter_ms": 15,
+              "loss_pct": 5.0,
+              "peer_node": "2号无人艇"
+            },
+            "category": "fault",
+            "path": "/root/1号无人艇/测试站组件/网络链路控制/注入网卡延迟与丢包"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/网络链路控制/注入网卡延迟与丢包",
         "step_id": "E3",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 640.0
     },
     {
       "id": "E4",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 1",
+      "label": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 49,
+        "_line": 65,
         "assertion_id": "E4",
-        "condition_text": "/root/1号无人艇/故障注入控制/当前激活故障数 == 1",
+        "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
         "condition_tree": {
           "expected": 1,
           "kind": "compare",
           "op": "==",
-          "path": "/root/1号无人艇/故障注入控制/当前激活故障数"
+          "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数"
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "immediate",
-        "name": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 1",
+        "name": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/故障注入控制/当前激活故障数",
+        "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
         "step_id": "E4",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 724.0
     },
     {
       "id": "E5",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0 && /root/1号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
+      "label": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 50,
+        "_line": 66,
         "assertion_id": "E5",
-        "condition_text": "/root/1号无人艇/故障注入控制/当前激活故障数 == 0 && /root/1号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
+        "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 0,
             "kind": "compare",
             "op": "==",
-            "path": "/root/1号无人艇/故障注入控制/当前激活故障数"
+            "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数"
           },
           "logic_op": "&&",
           "right": {
             "expected": "正常",
             "kind": "compare",
             "op": "==",
-            "path": "/root/1号无人艇/故障注入控制/网卡故障规则状态"
+            "path": "/root/1号无人艇/测试站组件/网络链路控制/网卡故障规则状态"
           }
         },
         "expected": 0,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0 && /root/1号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
+        "name": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/故障注入控制/当前激活故障数",
+        "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
         "step_id": "E5",
         "type": "assertion",
         "within_ms": 4500
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 808.0
     },
     {
       "id": "E6",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0",
+      "label": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 51,
+        "_line": 67,
         "assertion_id": "E6",
-        "condition_text": "/root/1号无人艇/故障注入控制/当前激活故障数 == 0",
+        "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0",
         "condition_tree": {
           "expected": 0,
           "kind": "compare",
           "op": "==",
-          "path": "/root/1号无人艇/故障注入控制/当前激活故障数"
+          "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数"
         },
         "expected": 0,
         "hold_ms": 1000,
         "mode": "hold",
-        "name": "断言 /root/1号无人艇/故障注入控制/当前激活故障数 == 0",
+        "name": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/故障注入控制/当前激活故障数",
+        "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
         "step_id": "E6",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 0
       },
-      "stage": "测试执行",
+      "stage": "集群基线核查与故障自动恢复",
       "x": 420.0,
       "y": 892.0
     },
@@ -685,19 +772,31 @@
     {
       "id": "C1",
       "kind": "step",
-      "label": "调用: 清除全部故障",
+      "label": "执行: 清除全部故障",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 55,
+        "_line": 71,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除全部故障",
+        "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/故障注入控制/清除全部故障",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 72,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "C1",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境清理",
       "x": 420.0,
@@ -706,23 +805,61 @@
   ],
   "parameters": [
     {
+      "kind": "role",
       "name": "FAULT_NODE",
       "value": "1号无人艇"
     },
     {
+      "kind": "param",
       "name": "FAULT_DURATION_MS",
       "value": 2500
     },
     {
+      "kind": "param",
       "name": "RECOVER_LIMIT_MS",
       "value": 4500
+    }
+  ],
+  "phase_order": [
+    "环境准备",
+    "集群基线核查与故障自动恢复",
+    "环境清理"
+  ],
+  "phases": [
+    {
+      "kind": "setup",
+      "name": "环境准备",
+      "target_mode": "role"
+    },
+    {
+      "kind": "phase",
+      "name": "集群基线核查与故障自动恢复",
+      "target_mode": "role"
+    },
+    {
+      "kind": "cleanup",
+      "name": "环境清理",
+      "target_mode": "role"
+    }
+  ],
+  "rebind_rules": [],
+  "roles": [
+    {
+      "_col": 1,
+      "_line": 4,
+      "name": "FAULT_NODE",
+      "value": "1号无人艇"
     }
   ],
   "sampling_rules": [
     {
       "_col": 3,
       "_line": 9,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
       "interval_ms": 400,
+      "lead_ms": 0,
       "nodes": [
         "岸基指挥节点",
         "1号无人艇",
@@ -730,21 +867,27 @@
         "仿真环境节点"
       ],
       "paths": [
-        "/root/岸基指挥节点/主机与进程监控/主机CPU占用率",
-        "/root/岸基指挥节点/主机与进程监控/业务容器CPU占用率",
-        "/root/1号无人艇/主机与进程监控/主机CPU占用率",
-        "/root/1号无人艇/主机与进程监控/业务容器CPU占用率",
-        "/root/1号无人艇/主机与进程监控/业务容器内存占用MB",
-        "/root/1号无人艇/故障注入控制/当前激活故障数",
-        "/root/2号无人艇/主机与进程监控/主机内存占用率",
-        "/root/仿真环境节点/主机与进程监控/主机CPU占用率"
+        "/root/岸基指挥节点/被测软件/宿主与进程状态/主机CPU占用率",
+        "/root/岸基指挥节点/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/root/1号无人艇/被测软件/宿主与进程状态/主机CPU占用率",
+        "/root/1号无人艇/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/root/1号无人艇/被测软件/宿主与进程状态/业务容器内存占用MB",
+        "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
+        "/root/2号无人艇/被测软件/宿主与进程状态/主机内存占用率",
+        "/root/仿真环境节点/测试站组件/宿主运行状态/主机CPU占用率"
       ],
-      "stage": "环境准备"
+      "stage": "环境准备",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
     },
     {
       "_col": 3,
-      "_line": 24,
+      "_line": 29,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
       "interval_ms": 400,
+      "lead_ms": 0,
       "nodes": [
         "岸基指挥节点",
         "1号无人艇",
@@ -752,16 +895,74 @@
         "仿真环境节点"
       ],
       "paths": [
-        "/root/岸基指挥节点/主机与进程监控/主机CPU占用率",
-        "/root/岸基指挥节点/主机与进程监控/业务容器CPU占用率",
-        "/root/1号无人艇/主机与进程监控/主机CPU占用率",
-        "/root/1号无人艇/主机与进程监控/业务容器CPU占用率",
-        "/root/1号无人艇/主机与进程监控/业务容器内存占用MB",
-        "/root/1号无人艇/故障注入控制/当前激活故障数",
-        "/root/2号无人艇/主机与进程监控/主机内存占用率",
-        "/root/仿真环境节点/主机与进程监控/主机CPU占用率"
+        "/root/岸基指挥节点/被测软件/宿主与进程状态/主机CPU占用率",
+        "/root/岸基指挥节点/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/root/1号无人艇/被测软件/宿主与进程状态/主机CPU占用率",
+        "/root/1号无人艇/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/root/1号无人艇/被测软件/宿主与进程状态/业务容器内存占用MB",
+        "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
+        "/root/2号无人艇/被测软件/宿主与进程状态/主机内存占用率",
+        "/root/仿真环境节点/测试站组件/宿主运行状态/主机CPU占用率"
       ],
-      "stage": "测试执行"
+      "stage": "集群基线核查与故障自动恢复",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
     }
-  ]
+  ],
+  "stage_budgets": {},
+  "subscriptions_v2": [
+    {
+      "_col": 3,
+      "_line": 9,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 400,
+      "raw_paths": [
+        "/岸基指挥节点/被测软件/宿主与进程状态/主机CPU占用率",
+        "/岸基指挥节点/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/1号无人艇/被测软件/宿主与进程状态/主机CPU占用率",
+        "/1号无人艇/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/1号无人艇/被测软件/宿主与进程状态/业务容器内存占用MB",
+        "/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
+        "/2号无人艇/被测软件/宿主与进程状态/主机内存占用率",
+        "/仿真环境节点/测试站组件/宿主运行状态/主机CPU占用率"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "环境准备",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    },
+    {
+      "_col": 3,
+      "_line": 29,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 400,
+      "raw_paths": [
+        "/岸基指挥节点/被测软件/宿主与进程状态/主机CPU占用率",
+        "/岸基指挥节点/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/1号无人艇/被测软件/宿主与进程状态/主机CPU占用率",
+        "/1号无人艇/被测软件/宿主与进程状态/业务容器CPU占用率",
+        "/1号无人艇/被测软件/宿主与进程状态/业务容器内存占用MB",
+        "/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
+        "/2号无人艇/被测软件/宿主与进程状态/主机内存占用率",
+        "/仿真环境节点/测试站组件/宿主运行状态/主机CPU占用率"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "集群基线核查与故障自动恢复",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    }
+  ],
+  "table_subscriptions": {
+    "*": [],
+    "测试执行": [],
+    "环境准备": [],
+    "环境清理": [],
+    "集群基线核查与故障自动恢复": []
+  }
 }

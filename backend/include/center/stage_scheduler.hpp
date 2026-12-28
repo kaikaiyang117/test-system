@@ -99,6 +99,7 @@ private:
         int64_t ready_steady_ms = 0;
         int64_t anchor_steady_ms = 0;
         bool anchor_started = false;
+        bool is_cross_phase = false;
         bool stopped = false;
     };
 
@@ -143,6 +144,15 @@ private:
                                      const nlohmann::json& items,
                                      const nlohmann::json& stage_table_subs);
 
+    bool executeControllableSegmentPredispatch(const std::string& run_id,
+                                               const std::string& stage_name,
+                                               const std::vector<nlohmann::json>& raw_seg_items);
+
+    bool executeRetrieveAssignItem(const std::string& run_id,
+                                   const std::string& stage_name,
+                                   const nlohmann::json& raw_item,
+                                   bool is_teardown);
+
     bool dispatchAndAwaitShardBatch(const std::string& run_id,
                                     const std::string& stage_name,
                                     uint64_t plan_rev,
@@ -152,13 +162,16 @@ private:
     bool startStageTableSubscriptions(const std::string& run_id,
                                       const std::string& stage_name,
                                       const nlohmann::json& stage_table_subs,
-                                      bool defer_unanchored_lead);
+                                      bool defer_unanchored_lead,
+                                      bool is_cross_phase = false);
+    void ensureTableSubMonitorRunning();
     void beforeAnchorStepInWalker(const std::string& step_id,
                                   const std::vector<std::string>& branch_ids = {});
     void bindPredispatchSubscriptionAnchors(
         int64_t ref_steady_ms,
         const std::unordered_map<std::string, int64_t>& planned_start_ms);
-    void awaitAndStopStageTableSubscriptions(bool wait_for_coverage);
+    void awaitAndStopStageTableSubscriptions(bool wait_for_coverage,
+                                             bool include_cross_phase = false);
 
     bool checkAndRecordTimelineWindow(const std::string& run_id,
                                       const std::string& stage_name,

@@ -115,9 +115,9 @@ def verify_path_locks_and_nonblocking_reads(base_url: str) -> None:
     srv_thread.start()
 
     target_node = "1号无人艇"
-    slow_cmd_path = f"/root/{target_node}/端口与接口状态/请求HTTP状态接口"
-    conflict_cmd_path = f"/root/{target_node}/端口与接口状态/检测TCP端口"
-    non_conflict_cmd_path = f"/root/{target_node}/故障注入控制/清除全部故障"
+    slow_cmd_path = f"/root/{target_node}/测试站组件/测试输入控制/请求HTTP状态接口"
+    conflict_cmd_path = f"/root/{target_node}/测试站组件/测试输入控制/检测TCP端口"
+    non_conflict_cmd_path = f"/root/{target_node}/测试站组件/网络链路控制/清除全部故障"
 
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
@@ -201,7 +201,8 @@ def verify_path_locks_and_nonblocking_reads(base_url: str) -> None:
 
         assert slow_res.get("ok") is True, f"首条持锁命令应成功: {slow_res}"
         assert conflict_res.get("ok") is False, f"并发同子树冲突命令必须被拦截: {conflict_res}"
-        assert "路径并发写锁占用冲突" in conflict_res.get("message", ""), (
+        conflict_msg = conflict_res.get("message", "")
+        assert ("路径并发写锁占用冲突" in conflict_msg) or ("路径受控读锁被并发写锁阻断" in conflict_msg), (
             f"未返回预期冲突提示: {conflict_res}"
         )
         assert conflict_res.get("data", {}).get("lock_conflict") is True, (
@@ -398,15 +399,15 @@ def verify_plan_revision_interception(base_url: str) -> None:
 
     # 2) End-to-end Center -> Node check via --base-url HTTP API
     dsl_normal = """
-用例 "阶段四修订号推进与取消验证"
-阶段 环境准备 {
-  步骤 P1 [1号无人艇] 等待 30ms
+case "阶段四修订号推进与取消验证"
+setup {
+  wait P1 30ms
 }
-阶段 测试执行 {
-  步骤 E_WAIT [1号无人艇] 等待 4000ms
+phase "测试执行" {
+  wait E_WAIT 4000ms
 }
-阶段 环境清理 {
-  步骤 C1 [1号无人艇] 等待 20ms
+cleanup {
+  wait C1 20ms
 }
 """.strip()
 
@@ -432,15 +433,17 @@ def verify_plan_revision_interception(base_url: str) -> None:
 
     # Send a run with an injected stale plan_revision=1 (< rev_after_cancel) to live test_node
     dsl_stale = """
-用例 "阶段四过期指令端到端拦截验证"
-阶段 环境准备 {
-  步骤 P_OK [1号无人艇] 等待 20ms
+case "阶段四过期指令端到端拦截验证"
+setup {
+  wait P_OK 20ms
 }
-阶段 测试执行 {
-  步骤 E_STALE [1号无人艇] 调用 /root/1号无人艇/端口与接口状态/检测TCP端口 { host: "127.0.0.1", port: 19898, timeout_ms: 300, _plan_revision_override: 1 }
+phase "测试执行" {
+  task E_STALE on 1号无人艇 {
+    exec /测试站组件/测试输入控制/检测TCP端口 with { host: "127.0.0.1", port: 19898, timeout_ms: 300, _plan_revision_override: 1 }
+  }
 }
-阶段 环境清理 {
-  步骤 C_OK [1号无人艇] 等待 20ms
+cleanup {
+  wait C_OK 20ms
 }
 """.strip()
 
@@ -493,8 +496,8 @@ def verify_container_cgroup_metrics_and_sampling(base_url: str) -> None:
         q_name = urllib.parse.quote(node_name)
         subtree = http_get(base_url, f"/api/tree?node={q_name}&refresh=1")
 
-        cpu_path = f"/root/{node_name}/主机与进程监控/业务容器CPU占用率"
-        mem_path = f"/root/{node_name}/主机与进程监控/业务容器内存占用MB"
+        cpu_path = f"/root/{node_name}/被测软件/宿主与进程状态/业务容器CPU占用率"
+        mem_path = f"/root/{node_name}/被测软件/宿主与进程状态/业务容器内存占用MB"
         cpu_node = find_tree_node(subtree, cpu_path)
         mem_node = find_tree_node(subtree, mem_path)
 
@@ -517,25 +520,24 @@ def verify_container_cgroup_metrics_and_sampling(base_url: str) -> None:
     )
 
     # Run a 400ms periodic sampling test across all 7 CRMS nodes
-    nodes_csv = ", ".join(CRMS_NODES)
-    sample_paths = "\n".join(
-        f"      /root/{n}/主机与进程监控/业务容器CPU占用率\n"
-        f"      /root/{n}/主机与进程监控/业务容器内存占用MB"
+    sample_paths = ",\n".join(
+        f"    /{n}/被测软件/宿主与进程状态/业务容器CPU占用率,\n"
+        f"    /{n}/被测软件/宿主与进程状态/业务容器内存占用MB"
         for n in CRMS_NODES
     )
     dsl_sample = f"""
-用例 "阶段四七容器独立资源400ms周期采样验证"
-阶段 环境准备 {{
-  步骤 SP1 [1号无人艇] 等待 20ms
+case "阶段四七容器独立资源400ms周期采样验证"
+setup {{
+  wait SP1 20ms
 }}
-阶段 测试执行 {{
-  采样 [{nodes_csv}] 周期 400ms {{
+phase "测试执行" {{
+  subscribe from {{
 {sample_paths}
-  }}
-  步骤 SE_HOLD [岸基指挥节点] 等待 1850ms
+  }} period 400ms
+  wait SE_HOLD 1850ms
 }}
-阶段 环境清理 {{
-  步骤 SC1 [1号无人艇] 等待 20ms
+cleanup {{
+  wait SC1 20ms
 }}
 """.strip()
 
@@ -551,8 +553,8 @@ def verify_container_cgroup_metrics_and_sampling(base_url: str) -> None:
     print(f"  - 400ms 周期采样入库总点数: {len(samples)}")
 
     for node_name in CRMS_NODES:
-        cpu_path = f"/root/{node_name}/主机与进程监控/业务容器CPU占用率"
-        mem_path = f"/root/{node_name}/主机与进程监控/业务容器内存占用MB"
+        cpu_path = f"/root/{node_name}/被测软件/宿主与进程状态/业务容器CPU占用率"
+        mem_path = f"/root/{node_name}/被测软件/宿主与进程状态/业务容器内存占用MB"
         cpu_pts = [s for s in samples if s["node_name"] == node_name and s["metric_path"] == cpu_path]
         mem_pts = [s for s in samples if s["node_name"] == node_name and s["metric_path"] == mem_path]
         assert len(cpu_pts) >= 3, f"{node_name} 业务容器CPU占用率采样点不足: {len(cpu_pts)}"

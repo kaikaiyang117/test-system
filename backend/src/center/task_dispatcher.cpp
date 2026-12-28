@@ -123,6 +123,21 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
         }
         clean_step["args"].erase("_plan_revision_override");
     }
+    for (const char* ok : {"local_ops", "operations"}) {
+        if (clean_step.contains(ok) && clean_step[ok].is_array()) {
+            for (auto& op : clean_step[ok]) {
+                if (op.is_object() && op.contains("args") && op["args"].is_object() &&
+                    op["args"].contains("_plan_revision_override")) {
+                    const auto& ov = op["args"]["_plan_revision_override"];
+                    if (ov.is_number_integer() || ov.is_number_unsigned()) {
+                        int64_t r = ov.get<int64_t>();
+                        rev = r > 0 ? static_cast<uint64_t>(r) : 0;
+                    }
+                    op["args"].erase("_plan_revision_override");
+                }
+            }
+        }
+    }
 
     auto resp = tcp_server_.sendRequestAndWait(
         node_name, proto::MSG_EXEC_STEPS,

@@ -218,7 +218,11 @@ int64_t findHostPidByCmdlineMatch(const std::string& match_pattern) {
 ProcessHostDriver::ProcessHostDriver(nlohmann::json node_config, ResourceTree& tree)
     : cfg_(std::move(node_config)), tree_(tree) {
     node_name_ = cfg_.value("name", "node");
-    base_path_ = "/root/" + node_name_ + "/主机与进程监控";
+    const bool is_sim = (cfg_.value("type", "") == "SIM");
+    base_path_ = is_sim
+        ? ("/root/" + node_name_ + "/测试站组件/宿主运行状态")
+        : ("/root/" + node_name_ + "/被测软件/宿主与进程状态");
+    cmd_base_path_ = "/root/" + node_name_ + "/测试站组件/软件运行控制";
 
     const bool has_legacy_crms_key = cfg_.contains("crms_container") && cfg_["crms_container"].is_string();
     const std::string legacy_crms = cfg_.value("crms_container", "");
@@ -1013,7 +1017,7 @@ void ProcessHostDriver::initialize() {
             });
 
         tree_.registerCommand(
-            base_path_ + "/启动业务容器", {},
+            cmd_base_path_ + "/启动业务容器", {},
             [this](const nlohmann::json&) -> CommandResult {
                 auto [rc, out] = runShellCapture("docker start " + crms_container_);
                 invalidateContainerCache();
@@ -1023,10 +1027,10 @@ void ProcessHostDriver::initialize() {
                 refreshContainerMetrics(0);
                 return {rc == 0, rc == 0 ? ("已启动容器 " + crms_container_) : out, {{"state", st}}};
             },
-            "启动当前节点对应的业务容器");
+            "启动当前节点对应的业务容器", {base_path_}, 30000, "idempotent");
 
         tree_.registerCommand(
-            base_path_ + "/停止业务容器", {},
+            cmd_base_path_ + "/停止业务容器", {},
             [this](const nlohmann::json&) -> CommandResult {
                 auto [rc, out] = runShellCapture("docker stop -t 2 " + crms_container_);
                 invalidateContainerCache();
@@ -1037,10 +1041,10 @@ void ProcessHostDriver::initialize() {
                 tree_.setAttributeValue(base_path_ + "/业务容器内存占用MB", 0.0);
                 return {rc == 0, rc == 0 ? ("已停止容器 " + crms_container_) : out, {{"state", st}}};
             },
-            "停止当前节点对应的业务容器");
+            "停止当前节点对应的业务容器", {base_path_}, 30000, "idempotent");
 
         tree_.registerCommand(
-            base_path_ + "/重启业务容器", {},
+            cmd_base_path_ + "/重启业务容器", {},
             [this](const nlohmann::json&) -> CommandResult {
                 auto [rc, out] = runShellCapture("docker restart -t 2 " + crms_container_);
                 invalidateContainerCache();
@@ -1050,19 +1054,19 @@ void ProcessHostDriver::initialize() {
                 refreshContainerMetrics(0);
                 return {rc == 0, rc == 0 ? ("已重启容器 " + crms_container_) : out, {{"state", st}}};
             },
-            "重启当前节点对应的业务容器");
+            "重启当前节点对应的业务容器", {base_path_}, 30000, "idempotent");
 
         if (!redis_container_.empty() && isValidIdentifier(redis_container_)) {
             tree_.registerAttribute(base_path_ + "/Redis容器运行状态", "String",
                                     inspectContainerState(redis_container_), true);
 
             tree_.registerCommand(
-                base_path_ + "/清空节点Redis缓存", {},
+                cmd_base_path_ + "/清空节点Redis缓存", {},
                 [this](const nlohmann::json&) -> CommandResult {
                     auto [rc, out] = runShellCapture("docker exec " + redis_container_ + " redis-cli FLUSHALL");
                     return {rc == 0, rc == 0 ? ("已清空 " + redis_container_ + " 缓存: " + out) : out, {{"output", out}}};
                 },
-                "在测试准备或清理阶段清空当前节点 Redis 容器缓存");
+                "在测试准备或清理阶段清空当前节点 Redis 容器缓存", {base_path_}, 30000, "idempotent");
         }
     } else if (runtime_mode_ == RuntimeMode::Systemd || runtime_mode_ == RuntimeMode::Process) {
         refreshContainerMetrics(0);
@@ -1120,7 +1124,7 @@ void ProcessHostDriver::initialize() {
         };
 
         tree_.registerCommand(
-            base_path_ + "/启动业务进程", {},
+            cmd_base_path_ + "/启动业务进程", {},
             [this, syncProcAttrs](const nlohmann::json&) -> CommandResult {
                 int rc = 0;
                 std::string out;
@@ -1151,10 +1155,10 @@ void ProcessHostDriver::initialize() {
                         (rc == 0 && st == "running") ? ("已启动业务进程 " + node_name_) : (out.empty() ? "进程未运行" : out),
                         {{"state", st}}};
             },
-            "启动当前节点托管的业务进程或 systemd 服务");
+            "启动当前节点托管的业务进程或 systemd 服务", {base_path_}, 30000, "idempotent");
 
         tree_.registerCommand(
-            base_path_ + "/停止业务进程", {},
+            cmd_base_path_ + "/停止业务进程", {},
             [this, syncProcAttrs](const nlohmann::json&) -> CommandResult {
                 int rc = 0;
                 std::string out;
@@ -1195,10 +1199,10 @@ void ProcessHostDriver::initialize() {
                 tree_.setAttributeValue(base_path_ + "/业务容器内存占用MB", 0.0);
                 return {rc == 0, rc == 0 ? ("已停止业务进程 " + node_name_) : out, {{"state", st}}};
             },
-            "停止当前节点托管的业务进程或 systemd 服务");
+            "停止当前节点托管的业务进程或 systemd 服务", {base_path_}, 30000, "idempotent");
 
         tree_.registerCommand(
-            base_path_ + "/重启业务进程", {},
+            cmd_base_path_ + "/重启业务进程", {},
             [this, syncProcAttrs](const nlohmann::json&) -> CommandResult {
                 int rc = 0;
                 std::string out;
@@ -1247,7 +1251,7 @@ void ProcessHostDriver::initialize() {
                         (rc == 0 && st == "running") ? ("已重启业务进程 " + node_name_) : out,
                         {{"state", st}}};
             },
-            "重启当前节点托管的业务进程或 systemd 服务");
+            "重启当前节点托管的业务进程或 systemd 服务", {base_path_}, 30000, "idempotent");
     }
 
     const int64_t init_core_pid = getCoreProcessPidThrottled(0);
@@ -1262,7 +1266,7 @@ void ProcessHostDriver::initialize() {
             base_path_ + "/外围附属服务PID", "Int", init_aux_pid, true);
 
         tree_.registerCommand(
-            base_path_ + "/重启外围附属服务", {},
+            cmd_base_path_ + "/重启外围附属服务", {},
             [this](const nlohmann::json&) -> CommandResult {
                 const int64_t pid_before = getCoreProcessPidThrottled(0);
                 const int64_t aux_pid_before = getAuxProcessPidThrottled(0);

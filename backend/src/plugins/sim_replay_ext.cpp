@@ -135,8 +135,8 @@ public:
         sim_root_ = cfg_.value("simulator_root", "");
         bridge_bin_ = cfg_.value("crms_bridge_bin",
                                  sim_root_.empty() ? "" : (sim_root_ + "/connector/control-bridge/build/crms-control-bridge"));
-        const std::string ctrl_subtree = cfg_.value("control_subtree", "仿真引擎控制");
-        const std::string truth_subtree = cfg_.value("truth_subtree", "客观真值态势");
+        const std::string ctrl_subtree = cfg_.value("control_subtree", "测试站组件/仿真运行控制");
+        const std::string truth_subtree = cfg_.value("truth_subtree", "测试站组件/客观真值态势");
         ctrl_path_ = "/root/" + node_name_ + "/" + ctrl_subtree;
         truth_path_ = "/root/" + node_name_ + "/" + truth_subtree;
         tree_ptr_ = &tree;
@@ -943,13 +943,17 @@ private:
                 const std::string ok_msg = fc.value("success_message", "已向仿真环境注入故障条件");
                 if (fname.empty() || cmd_type.empty()) continue;
 
+                const std::string f_se = fc.value("side_effect", "non_idempotent");
                 tree.registerCommand(
                     ctrl_path_ + "/" + fname, {},
                     [this, cmd_type, ok_msg](const nlohmann::json&) -> CommandResult {
                         bool ok = sendSimCommand(cmd_type);
                         return {ok, ok ? ok_msg : "仿真进程未启动", {}};
                     },
-                    fdesc);
+                    fdesc,
+                    {ctrl_path_ + "/" + fname},
+                    30000,
+                    f_se);
             }
         }
 

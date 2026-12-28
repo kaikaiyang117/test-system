@@ -480,7 +480,19 @@ export function buildRunReportMarkdown(payload: ReportExportPayload): string {
   lines.push(`## 3. 分阶段业务断言核查汇总（共 ${assertions.length} 项）`)
   lines.push('')
   if (assertions.length > 0) {
-    const canonicalStages = ['环境准备', '测试执行', '环境清理']
+    const defaultStages = ['环境准备', '测试执行', '环境清理']
+    const discoveredStages: string[] = []
+    for (const a of assertions) {
+      const st = a.stage || '测试执行'
+      if (!discoveredStages.includes(st)) discoveredStages.push(st)
+    }
+    const canonicalStages = discoveredStages.some(s => !defaultStages.includes(s))
+      ? [
+          '环境准备',
+          ...discoveredStages.filter(s => s !== '环境准备' && s !== '环境清理'),
+          '环境清理'
+        ]
+      : defaultStages
     const stageSummaryParts: string[] = []
     for (const stg of canonicalStages) {
       const list = assertions.filter(a => (a.stage || '测试执行') === stg)

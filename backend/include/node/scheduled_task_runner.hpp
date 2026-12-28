@@ -83,6 +83,7 @@ private:
         std::string category = "command";
         std::string side_effect;
         std::string test_item;
+        bool optional_flag = false;
         std::string target_path;
         std::vector<std::string> lock_prefixes;
         std::vector<std::string> wait_deps;
@@ -101,6 +102,7 @@ private:
 
     struct ReadyEventInfo {
         bool ok = true;
+        bool gate_blocked = false;
         int64_t source_epoch_ms = 0;
         std::string detail;
     };
@@ -133,7 +135,8 @@ private:
                                    const std::string& step_id,
                                    bool ok,
                                    int64_t source_epoch_ms,
-                                   const std::string& detail);
+                                   const std::string& detail,
+                                   bool gate_blocked = false);
     bool lookupReadyEventLocked(const std::string& run_id,
                                 const std::string& dep_id,
                                 ReadyEventInfo& out_info) const;

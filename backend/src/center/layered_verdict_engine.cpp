@@ -14,6 +14,7 @@ namespace thesis {
 namespace {
 
 std::string extractOwnerNodeFromPathLocal(const std::string& path) {
+    if (path.empty()) return "";
     if (path.rfind("/root/", 0) == 0) {
         std::string rest = path.substr(6);
         auto slash = rest.find('/');
@@ -24,7 +25,48 @@ std::string extractOwnerNodeFromPathLocal(const std::string& path) {
         if (cut != std::string::npos) seg = seg.substr(0, cut);
         return seg;
     }
+    if (path.front() == '/') {
+        std::string rest = path.substr(1);
+        auto slash = rest.find('/');
+        std::string seg = (slash == std::string::npos) ? rest : rest.substr(0, slash);
+        auto dot = seg.find('.');
+        auto brk = seg.find('[');
+        std::size_t cut = std::min(dot, brk);
+        if (cut != std::string::npos) seg = seg.substr(0, cut);
+        return seg;
+    }
     return "";
+}
+
+bool isBusinessStageName(const std::string& stg) {
+    return !stg.empty() && stg != "环境准备" && stg != "环境清理";
+}
+
+std::vector<std::string> resolveBusinessStageOrder(const nlohmann::json& spec) {
+    std::vector<std::string> out;
+    if (spec.is_object() && spec.contains("phase_order") && spec["phase_order"].is_array()) {
+        for (const auto& p : spec["phase_order"]) {
+            if (p.is_string() && isBusinessStageName(p.get<std::string>())) {
+                if (std::find(out.begin(), out.end(), p.get<std::string>()) == out.end()) {
+                    out.push_back(p.get<std::string>());
+                }
+            }
+        }
+    }
+    if (!out.empty()) return out;
+    if (spec.is_object() && spec.contains("stages") && spec["stages"].is_object()) {
+        if (spec["stages"].contains("测试执行")) {
+            out.push_back("测试执行");
+        }
+        for (auto it = spec["stages"].begin(); it != spec["stages"].end(); ++it) {
+            if (isBusinessStageName(it.key()) &&
+                std::find(out.begin(), out.end(), it.key()) == out.end()) {
+                out.push_back(it.key());
+            }
+        }
+    }
+    if (out.empty()) out.push_back("测试执行");
+    return out;
 }
 
 void collectReferencedNodesLocal(const nlohmann::json& spec_or_tree,
@@ -479,9 +521,9 @@ bool isAssertionSpecItem(const nlohmann::json& st) {
 bool isStimulusSpecItem(const nlohmann::json& st) {
     if (!st.is_object() || isAssertionSpecItem(st)) return false;
     const std::string itype = st.value("type", "step");
-    if (itype != "step") return false;
+    if (itype != "step" && itype != "task") return false;
     const std::string act = st.value("action", "command");
-    return act != "wait" && act != "branch";
+    return act != "wait" && act != "wait_until" && act != "branch" && act != "retrieve";
 }
 
 }  // namespace
@@ -967,19 +1009,19 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             ParsedStepLog p = parseStepLogEntry(row);
             if (p.step_id.empty()) continue;
             any_step_by_id[p.step_id] = p;
-            if (row.value("stage", "") == "测试执行") {
+            if (isBusinessStageName(row.value("stage", ""))) {
                 exec_step_idx_by_id[p.step_id] = exec_stage_steps.size();
                 exec_stage_steps.push_back(std::move(p));
             }
         }
     }
 
-    // Index assertion results in 测试执行 stage
+    // Index assertion results across all business execution phases
     std::vector<nlohmann::json> exec_assertions;
     std::unordered_map<std::string, nlohmann::json> exec_assertion_by_id;
     if (raw_assertions.is_array()) {
         for (const auto& a : raw_assertions) {
-            if (!a.is_object() || a.value("stage", "") != "测试执行") continue;
+            if (!a.is_object() || !isBusinessStageName(a.value("stage", ""))) continue;
             const std::string aid = a.value("assertion_id", "");
             exec_assertions.push_back(a);
             if (!aid.empty()) {
@@ -1117,6 +1159,24 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
     std::string rolling_stimulus_step_id;
     std::unordered_map<std::string, nlohmann::json> untagged_assertion_specs;
     std::unordered_map<std::string, std::string> untagged_assertion_prev_stim;
+    std::unordered_set<std::string> stages_with_activity;
+    if (raw_steps.is_array()) {
+        for (const auto& row : raw_steps) {
+            if (row.is_object() && !row.value("stage", "").empty()) {
+                stages_with_activity.insert(row.value("stage", ""));
+            }
+        }
+    }
+    if (raw_assertions.is_array()) {
+        for (const auto& row : raw_assertions) {
+            if (row.is_object() && !row.value("stage", "").empty()) {
+                stages_with_activity.insert(row.value("stage", ""));
+            }
+        }
+    }
+
+    std::string current_walk_stage;
+    std::unordered_map<std::string, std::string> group_declared_stage;
 
     std::function<void(const nlohmann::json&, bool)> walkExecItems =
         [&](const nlohmann::json& arr, bool inside_branch) {
@@ -1153,6 +1213,9 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
                         g.preceding_stimulus_step_id = rolling_stimulus_step_id;
                         gidx = item_groups.size();
                         group_idx_by_tag[tag] = gidx;
+                        if (!current_walk_stage.empty()) {
+                            group_declared_stage[tag] = current_walk_stage;
+                        }
                         item_groups.push_back(std::move(g));
                     } else {
                         gidx = git->second;
@@ -1189,13 +1252,20 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             }
         };
 
-    if (spec.is_object() && spec.contains("stages") && spec["stages"].is_object() &&
-        spec["stages"].contains("测试执行")) {
-        walkExecItems(spec["stages"]["测试执行"], false);
+    if (spec.is_object() && spec.contains("stages") && spec["stages"].is_object()) {
+        for (const auto& bstg : resolveBusinessStageOrder(spec)) {
+            if (spec["stages"].contains(bstg)) {
+                current_walk_stage = bstg;
+                walkExecItems(spec["stages"][bstg], false);
+            }
+        }
     }
     if (spec.is_object() && spec.contains("event_watchers") && spec["event_watchers"].is_array()) {
         for (const auto& ew : spec["event_watchers"]) {
-            if (ew.is_object() && ew.value("stage", "") == "测试执行" && ew.contains("then_steps")) {
+            if (!ew.is_object() || !isBusinessStageName(ew.value("stage", ""))) continue;
+            if (ew.contains("actions") && ew["actions"].is_array()) {
+                walkExecItems(ew["actions"], true);
+            } else if (ew.contains("then_steps") && ew["then_steps"].is_array()) {
                 walkExecItems(ew["then_steps"], true);
             }
         }
@@ -1377,8 +1447,17 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
         }
 
         if (!any_step_executed && matched_assertions.empty()) {
+            const auto stg_it = group_declared_stage.find(g.group_key);
+            const bool declared_stage_skipped =
+                (stg_it != group_declared_stage.end() && !stg_it->second.empty() &&
+                 stages_with_activity.count(stg_it->second) == 0);
             if (!non_exec_status.empty()) {
                 exec_status = non_exec_status;
+            } else if (declared_stage_skipped) {
+                exec_status = EXEC_STATUS_PRECOND_UNMET;
+                if (non_exec_msg.empty()) {
+                    non_exec_msg = "前置业务阶段未通过或中止，所属阶段 [" + stg_it->second + "] 已跳过 [ITEM_NOT_EXECUTED]";
+                }
             } else if (g.in_conditional_branch) {
                 exec_status = EXEC_STATUS_PRECOND_UNMET;
                 if (non_exec_msg.empty()) {
@@ -1514,12 +1593,13 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             if (!p.empty()) out_paths.push_back(p);
 
             const std::string mode = aspec.value("mode", ares.value("mode", "immediate"));
-            if (mode == "within") {
+            if (mode == "within" || mode == "within_hold") {
                 const double w = std::max(0.0, readDoubleField(aspec, "within_ms", 5000.0));
                 if (biz_dl_ms <= 0.0 || w > biz_dl_ms) biz_dl_ms = w;
                 const double ext = std::max(0.0, readDoubleField(aspec, "extended_observe_ms", 0.0));
                 if (ext > ext_obs_ms) ext_obs_ms = ext;
-            } else if (mode == "hold") {
+            }
+            if (mode == "hold" || mode == "within_hold") {
                 const double h = std::max(0.0, readDoubleField(aspec, "hold_ms", 2000.0));
                 if (h > hold_req_ms) hold_req_ms = h;
             }
@@ -1536,8 +1616,12 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
 
             const double el = std::max(0.0, readDoubleField(ares, "elapsed_ms", 0.0));
             if (el > max_elapsed_ms) max_elapsed_ms = el;
-            if (mode == "hold") {
-                hold_ach_ms = apass ? hold_req_ms : std::min(el, std::max(0.0, hold_req_ms - 1.0));
+            if (mode == "hold" || mode == "within_hold") {
+                if (ares.contains("hold_achieved_ms") && ares["hold_achieved_ms"].is_number()) {
+                    hold_ach_ms = std::max(0.0, ares["hold_achieved_ms"].get<double>());
+                } else {
+                    hold_ach_ms = apass ? hold_req_ms : std::min(el, std::max(0.0, hold_req_ms - 1.0));
+                }
             }
 
             const int64_t ats = readInt64Field(ares, "timestamp_ms", 0);

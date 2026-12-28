@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <ctime>
@@ -39,9 +40,9 @@ inline std::string nowIso8601() {
 }
 
 inline std::string generateUniqueId(const std::string& prefix) {
-    static thread_local std::mt19937_64 rng{std::random_device{}()};
-    std::uniform_int_distribution<uint32_t> dist(1000, 9999);
-    return prefix + "_" + std::to_string(nowEpochMs()) + "_" + std::to_string(dist(rng));
+    static std::atomic<uint64_t> seq{1000};
+    const uint64_t cur = seq.fetch_add(1, std::memory_order_relaxed);
+    return prefix + "_" + std::to_string(nowEpochMs()) + "_" + std::to_string(cur);
 }
 
 }  // namespace thesis

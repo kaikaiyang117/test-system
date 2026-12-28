@@ -19,14 +19,23 @@ namespace thesis {
 
 namespace {
 
-bool isPureNodeActionStep(const nlohmann::json& item) {
-    if (!item.is_object()) return false;
-    const std::string itype = item.value("type", "step");
-    if (itype != "step") return false;
-    const std::string act = item.value("action", "command");
-    if (act == "assert" || act == "branch") return false;
-    return (act == "command" || act == "fault" || act == "drms" ||
-            act == "wait" || act == "wait_until");
+bool isBusinessStage(const std::string& stage_name) {
+    return !stage_name.empty() && stage_name != "环境准备" && stage_name != "环境清理";
+}
+
+std::vector<std::string> resolveRunPhaseOrder(const nlohmann::json& spec) {
+    std::vector<std::string> order;
+    if (spec.is_object() && spec.contains("phase_order") && spec["phase_order"].is_array()) {
+        for (const auto& p : spec["phase_order"]) {
+            if (p.is_string() && !p.get<std::string>().empty()) {
+                if (std::find(order.begin(), order.end(), p.get<std::string>()) == order.end()) {
+                    order.push_back(p.get<std::string>());
+                }
+            }
+        }
+    }
+    if (!order.empty()) return order;
+    return {"环境准备", "测试执行", "环境清理"};
 }
 
 std::string resolveStepNodeName(const nlohmann::json& item) {
@@ -35,6 +44,33 @@ std::string resolveStepNodeName(const nlohmann::json& item) {
         nn = AssertionEvaluator::extractOwnerNodeFromPath(item.value("path", ""));
     }
     return nn;
+}
+
+bool isPureNodeActionStep(const nlohmann::json& item) {
+    if (!item.is_object()) return false;
+    const std::string itype = item.value("type", "step");
+    if (itype != "step" && itype != "task") return false;
+    const std::string act = item.value("action", "command");
+    if (act == "assert" || act == "branch" || act == "retrieve") return false;
+    if ((act == "wait" || act == "wait_until") && resolveStepNodeName(item).empty()) {
+        return false;
+    }
+    if (item.contains("args") && item["args"].is_object() &&
+        item["args"].contains("_plan_revision_override")) {
+        return false;
+    }
+    for (const char* ok : {"local_ops", "operations"}) {
+        if (item.contains(ok) && item[ok].is_array()) {
+            for (const auto& op : item[ok]) {
+                if (op.is_object() && op.contains("args") && op["args"].is_object() &&
+                    op["args"].contains("_plan_revision_override")) {
+                    return false;
+                }
+            }
+        }
+    }
+    return (act == "command" || act == "exec" || act == "fault" || act == "drms" ||
+            act == "wait" || act == "wait_until");
 }
 
 std::string inferStepSideEffect(const nlohmann::json& step) {
@@ -240,6 +276,18 @@ std::unordered_map<std::string, int64_t> computeFallbackStageSchedule(
         if (st.value("action", "") == "wait") {
             return std::max<int64_t>(0, st.value("duration_ms", int64_t{0}));
         }
+        if (st.contains("operations") && st["operations"].is_array()) {
+            int64_t sum = 0;
+            for (const auto& op : st["operations"]) {
+                if (!op.is_object()) continue;
+                if (op.value("action", "exec") == "wait") {
+                    sum += std::max<int64_t>(0, op.value("duration_ms", int64_t{0}));
+                } else if (op.contains("est_duration_ms") && op["est_duration_ms"].is_number()) {
+                    sum += std::max<int64_t>(0, op["est_duration_ms"].get<int64_t>());
+                }
+            }
+            return sum;
+        }
         return 0;
     };
 
@@ -257,9 +305,25 @@ std::unordered_map<std::string, int64_t> computeFallbackStageSchedule(
         }
     };
 
+    auto itemHasUpperTw = [](const nlohmann::json& obj) -> bool {
+        if (!obj.is_object()) return false;
+        auto hasHi = [](const nlohmann::json& x) {
+            return x.contains("time_window") && x["time_window"].is_object() &&
+                   x["time_window"].value("at_most_ms", x["time_window"].value("max_ms", int64_t{0})) > 0;
+        };
+        if (hasHi(obj)) return true;
+        if (obj.value("type", "") == "parallel" && obj.contains("branches") && obj["branches"].is_array()) {
+            for (const auto& br : obj["branches"]) {
+                if (br.is_object() && hasHi(br)) return true;
+            }
+        }
+        return false;
+    };
+
     std::string prev_end = "X0";
     if (items.is_array()) {
-        for (const auto& item : items) {
+        for (std::size_t idx = 0; idx < items.size(); ++idx) {
+            const auto& item = items[idx];
             if (!item.is_object()) continue;
             const std::string sid = item.value("step_id", "");
             if (sid.empty()) continue;
@@ -267,7 +331,20 @@ std::unordered_map<std::string, int64_t> computeFallbackStageSchedule(
             if (itype == "parallel" && item.contains("branches") && item["branches"].is_array()) {
                 const std::string p_start = sid + ".start";
                 const std::string p_end = sid + ".end";
-                addLb(prev_end, p_start, 0);
+                int64_t sync_barrier_cushion_ms = 0;
+                if (prev_end != "X0" && item.contains("sync_tolerance_ms")) {
+                    bool any_downstream_hi = false;
+                    for (std::size_t j = idx; j < items.size(); ++j) {
+                        if (itemHasUpperTw(items[j])) {
+                            any_downstream_hi = true;
+                            break;
+                        }
+                    }
+                    if (!any_downstream_hi) {
+                        sync_barrier_cushion_ms = 50;
+                    }
+                }
+                addLb(prev_end, p_start, sync_barrier_cushion_ms);
                 applyTw(item, p_start);
                 addLb(p_start, p_end, 0);
                 for (const auto& br : item["branches"]) {
@@ -470,7 +547,8 @@ void collectDirectItemBoundParams(const nlohmann::json& item, std::set<std::stri
                           "_raw_drms_statement", "_raw_condition_tree", "_raw_condition_text",
                           "_raw_gate_condition_tree", "_raw_gate_condition_text",
                           "_raw_stop_condition_tree", "_raw_stop_condition_text",
-                          "_raw_nodes", "_raw_paths", "raw_nodes", "raw_table_path"}) {
+                          "_raw_nodes", "_raw_paths", "raw_nodes", "raw_table_path",
+                          "operations"}) {
         if (item.contains(k)) {
             collectPlaceholderTokensInJson(item[k], out_params);
         }
@@ -537,13 +615,26 @@ int64_t computeControllableDurationMsLocal(const nlohmann::json& item) {
     const std::string itype = item.value("type", "step");
     const std::string action = item.value("action", "command");
     if (itype == "assertion" || action == "assert") {
-        if (item.value("mode", "immediate") == "hold") {
+        const std::string mode = item.value("mode", "immediate");
+        if (mode == "hold" || mode == "within_hold") {
             return std::max<int64_t>(0, item.value("hold_ms", int64_t{0}));
         }
         return 0;
     }
-    if (action == "wait") {
+    if (action == "wait" || (itype == "wait" && action != "wait_until")) {
         return std::max<int64_t>(0, item.value("duration_ms", int64_t{0}));
+    }
+    if (item.contains("operations") && item["operations"].is_array()) {
+        int64_t sum = 0;
+        for (const auto& op : item["operations"]) {
+            if (!op.is_object()) continue;
+            if (op.value("action", "exec") == "wait") {
+                sum += std::max<int64_t>(0, op.value("duration_ms", int64_t{0}));
+            } else if (op.contains("est_duration_ms") && op["est_duration_ms"].is_number()) {
+                sum += std::max<int64_t>(0, op["est_duration_ms"].get<int64_t>());
+            }
+        }
+        return sum;
     }
     return 0;
 }
@@ -693,6 +784,11 @@ StageScheduler::StageScheduler(TaskDispatcher& dispatcher,
         }
         recordAssertionOutcome(stg, assert_spec, assert_res);
     });
+    event_watcher_.setCustomItemCallback([this](const std::string& rid,
+                                                const std::string& stg,
+                                                const nlohmann::json& act) -> bool {
+        return executeRetrieveAssignItem(rid, stg, act, false);
+    });
 }
 
 StageScheduler::~StageScheduler() {
@@ -700,7 +796,7 @@ StageScheduler::~StageScheduler() {
     stopStageRebindMonitor();
     if (worker_.joinable()) worker_.join();
     stopStageRebindMonitor();
-    awaitAndStopStageTableSubscriptions(false);
+    awaitAndStopStageTableSubscriptions(false, true);
 }
 
 nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
@@ -708,11 +804,18 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
                                         bool single_step_mode,
                                         const std::set<std::string>& breakpoints) {
     if (running_.load()) {
-        return {{"ok", false}, {"error", "当前已有正在执行的测试任务，请等待完成或先取消"}};
+        bool state_running = true;
+        {
+            std::lock_guard<std::mutex> lk(state_mtx_);
+            state_running = active_state_.value("running", false);
+        }
+        if (state_running) {
+            return {{"ok", false}, {"error", "当前已有正在执行的测试任务，请等待完成或先取消"}};
+        }
     }
     if (worker_.joinable()) worker_.join();
     stopStageRebindMonitor();
-    awaitAndStopStageTableSubscriptions(false);
+    awaitAndStopStageTableSubscriptions(false, true);
 
     const std::string run_id = generateUniqueId("run");
     const std::string case_name = spec.value("case_name", "未命名测试用例");
@@ -774,6 +877,11 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
     dynamic_coord_.resetForRun(run_id, start_epoch_ms, plan_rev, init_params);
 
     {
+        const auto p_order = resolveRunPhaseOrder(spec);
+        nlohmann::json stg_statuses = nlohmann::json::object();
+        for (const auto& ph : p_order) {
+            stg_statuses[ph] = "pending";
+        }
         std::lock_guard<std::mutex> lk(state_mtx_);
         active_state_ = {
             {"run_id", run_id},
@@ -782,7 +890,8 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
             {"plan_revision", plan_rev},
             {"snapshot_seq", 1},
             {"running", true},
-            {"current_stage", "环境准备"},
+            {"phase_order", p_order},
+            {"current_stage", p_order.empty() ? "环境准备" : p_order.front()},
             {"current_step_id", ""},
             {"verdict", "RUNNING"},
             {"verdict_category", "SUT_VERDICT"},
@@ -790,11 +899,7 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
             {"start_epoch_ms", start_epoch_ms},
             {"step_statuses", nlohmann::json::object()},
             {"branch_decisions", nlohmann::json::object()},
-            {"stage_statuses", {
-                {"环境准备", "pending"},
-                {"测试执行", "pending"},
-                {"环境清理", "pending"}
-            }}
+            {"stage_statuses", std::move(stg_statuses)}
         };
     }
 
@@ -1019,17 +1124,25 @@ void StageScheduler::onPredispatchStepResult(const std::string& node_name, const
     }
 
     if (need_log) {
-        store_.insertStepLog(norm_res);
-
         const bool skipped = payload.value("skipped", false) ||
                              norm_res["output"].value("skipped", false);
         const bool gate_blocked = payload.value("gate_blocked", false) ||
                                   norm_res["output"].value("gate_blocked", false);
         const std::string exec_status = payload.value(
             "exec_status", norm_res["output"].value("exec_status", ""));
+        const bool is_precond_skip =
+            (skipped || gate_blocked) && (exec_status == "CANCELLED_PRECOND_UNMET" || gate_blocked);
 
-        if ((skipped || gate_blocked) &&
-            (exec_status == "CANCELLED_PRECOND_UNMET" || gate_blocked)) {
+        if (!is_precond_skip && norm_res.value("ok", false) &&
+            step_spec.value("_adjusted_by_rebind", false)) {
+            norm_res["output"]["adjusted_by_rebind"] = true;
+            norm_res["output"]["exec_status"] = "EXECUTED_AFTER_ADJUST";
+            std::lock_guard<std::mutex> lk(predispatch_mtx_);
+            predispatch_results_[shard_id] = norm_res;
+        }
+        store_.insertStepLog(norm_res);
+
+        if (is_precond_skip) {
             std::string item_name = step_spec.value("test_item", "");
             if (item_name.empty()) {
                 item_name = payload.value("test_item", "");
@@ -1059,6 +1172,18 @@ void StageScheduler::onPredispatchStepResult(const std::string& node_name, const
             recordStepOutcome(stage_name, step_spec, non_fail_res);
         } else {
             const bool ok = norm_res.value("ok", false);
+            if (ok && step_spec.value("_adjusted_by_rebind", false)) {
+                const std::string t_item = step_spec.value("test_item", "");
+                if (isBusinessStage(stage_name) && !t_item.empty()) {
+                    recordPresetItemOutcome({
+                        {"run_id", norm_res.value("run_id", active_rid)},
+                        {"item_id", t_item},
+                        {"item_name", t_item},
+                        {"optional_flag", step_spec.value("optional", false)},
+                        {"exec_status", "EXECUTED_AFTER_ADJUST"}
+                    }, false);
+                }
+            }
             updateStepState(shard_id, ok ? "passed" : "failed", norm_res.value("message", ""));
             recordStepOutcome(stage_name, step_spec, norm_res);
         }
@@ -1300,6 +1425,36 @@ nlohmann::json StageScheduler::materializeItemWithRuntimeParams(const nlohmann::
             expandParamPlaceholdersLocal(out["_raw_gate_condition_text"].get<std::string>(), eff_params);
     }
 
+    if (out.contains("operations") && out["operations"].is_array()) {
+        for (auto& op : out["operations"]) {
+            if (!op.is_object()) continue;
+            if (op.contains("_raw_path") && op["_raw_path"].is_string()) {
+                op["path"] = expandParamPlaceholdersLocal(op["_raw_path"].get<std::string>(), eff_params);
+            } else if (!orig_item.value("node_name", "").empty() &&
+                       out.value("node_name", "") != orig_item.value("node_name", "") &&
+                       op.contains("path") && op["path"].is_string()) {
+                const std::string old_pfx = "/root/" + orig_item.value("node_name", "") + "/";
+                const std::string cur_p = op["path"].get<std::string>();
+                if (cur_p.rfind(old_pfx, 0) == 0) {
+                    op["path"] = "/root/" + out.value("node_name", "") + "/" + cur_p.substr(old_pfx.size());
+                }
+            }
+            if (op.contains("_raw_args")) {
+                op["args"] = expandJsonStringsLocal(op["_raw_args"], eff_params);
+            }
+            if (op.contains("_raw_guard_condition_tree") && op["_raw_guard_condition_tree"].is_object() &&
+                !op["_raw_guard_condition_tree"].empty()) {
+                op["guard_condition_tree"] = expandJsonStringsLocal(op["_raw_guard_condition_tree"], eff_params);
+            }
+        }
+        if (out["operations"].size() == 1 && out["operations"][0].is_object()) {
+            const auto& op0 = out["operations"][0];
+            if (op0.contains("path")) out["path"] = op0["path"];
+            if (op0.contains("args")) out["args"] = op0["args"];
+            if (op0.contains("guard_condition_tree")) out["gate_condition_tree"] = op0["guard_condition_tree"];
+        }
+    }
+
     out["_adjusted_by_rebind"] = true;
     return out;
 }
@@ -1426,9 +1581,12 @@ nlohmann::json StageScheduler::materializeSpecForVerdict(const nlohmann::json& s
         };
 
     nlohmann::json out_spec = spec;
-    if (out_spec.contains("stages") && out_spec["stages"].is_object() &&
-        out_spec["stages"].contains("测试执行")) {
-        out_spec["stages"]["测试执行"] = rewriteItems(out_spec["stages"]["测试执行"]);
+    if (out_spec.contains("stages") && out_spec["stages"].is_object()) {
+        for (const auto& ph : resolveRunPhaseOrder(out_spec)) {
+            if (isBusinessStage(ph) && out_spec["stages"].contains(ph)) {
+                out_spec["stages"][ph] = rewriteItems(out_spec["stages"][ph]);
+            }
+        }
     }
     return out_spec;
 }
@@ -1456,7 +1614,9 @@ void StageScheduler::reconfigureStageSamplingForRebind(const std::string& run_id
     std::unordered_map<std::string, NodeSampleBucket> per_node_samples;
 
     for (const auto& sr : sampling_rules) {
-        if (!sr.is_object() || sr.value("stage", "") != stage_name) continue;
+        if (!sr.is_object()) continue;
+        const std::string sr_stg = sr.value("stage", "");
+        if (sr_stg != stage_name && !(isBusinessStage(stage_name) && sr_stg == "*")) continue;
         std::set<std::string> sr_bound;
         collectDirectItemBoundParams(sr, sr_bound);
         if (sr_bound.count(target_param) > 0) {
@@ -2276,7 +2436,7 @@ void StageScheduler::recordStepOutcome(const std::string& stage_name,
 
     if (stage_name == "环境准备") {
         ++run_ctx_.setup_failures;
-    } else if (stage_name == "测试执行") {
+    } else if (isBusinessStage(stage_name)) {
         if (offline) {
             run_ctx_.exec_node_offline = true;
         } else if (isNodeGatekeeperRejected(step_res)) {
@@ -2311,7 +2471,7 @@ void StageScheduler::recordAssertionOutcome(const std::string& stage_name,
 
     if (stage_name == "环境准备") {
         ++run_ctx_.setup_failures;
-    } else if (stage_name == "测试执行") {
+    } else if (isBusinessStage(stage_name)) {
         if (offline) {
             run_ctx_.exec_node_offline = true;
         }
@@ -2427,148 +2587,12 @@ bool StageScheduler::canPredispatchEntireStage(const std::string& stage_name,
     return has_temporal_or_shard_feature;
 }
 
-bool StageScheduler::startStageTableSubscriptions(const std::string& run_id,
-                                                  const std::string& stage_name,
-                                                  const nlohmann::json& stage_table_subs,
-                                                  bool defer_unanchored_lead) {
-    awaitAndStopStageTableSubscriptions(false);
-    if (!stage_table_subs.is_array() || stage_table_subs.empty()) {
-        return true;
-    }
-
-    const int snap_seq = current_snapshot_seq_.load();
-    std::vector<ActiveTableSubState> started_subs;
-
-    for (const auto& sub : stage_table_subs) {
-        if (!sub.is_object()) continue;
-        const std::string sub_id = sub.value("sub_id", generateUniqueId("sub"));
-        const std::string ready_evt_id = sub_id + ".ready";
-        auto targets = resolveSubscriptionTargets(sub);
-        if (targets.empty()) continue;
-
-        {
-            std::lock_guard<std::mutex> lk(event_mtx_);
-            std::set<std::string> target_nodes;
-            for (const auto& [nn, _] : targets) target_nodes.insert(nn);
-            expected_event_nodes_[ready_evt_id] = std::move(target_nodes);
-            ready_events_.erase(ready_evt_id);
-            ready_events_by_node_.erase(ready_evt_id);
+void StageScheduler::ensureTableSubMonitorRunning() {
+    if (table_sub_monitor_thread_.joinable()) {
+        if (!table_sub_monitor_stop_.load()) {
+            return;
         }
-
-        ActiveTableSubState st;
-        st.run_id = run_id;
-        st.stage = stage_name;
-        st.sub_id = sub_id;
-        st.snapshot_seq = snap_seq;
-        st.targets = targets;
-        st.anchor_step_id = sub.value("anchor_step_id", "");
-        st.lead_ms = std::max<int64_t>(0, sub.value("lead_ms", int64_t{0}));
-        st.cover_ms = std::max<int64_t>(0, sub.value("cover_ms", int64_t{0}));
-        st.poll_interval_ms = std::max(20, sub.value("poll_interval_ms", 100));
-        if (sub.contains("stop_condition_tree") && sub["stop_condition_tree"].is_object()) {
-            st.stop_condition_tree = sub["stop_condition_tree"];
-        }
-
-        bool ctrl_ok = true;
-        std::string err_msg;
-        bool node_offline = false;
-
-        for (const auto& [nn, tpath] : targets) {
-            auto ack = dispatcher_.controlNodeTableWindow(nn, {
-                {"run_id", run_id},
-                {"sub_id", sub_id},
-                {"snapshot_seq", snap_seq},
-                {"table_path", tpath},
-                {"enable", true},
-                {"from_cursor", sub.value("from_cursor", int64_t{-1})},
-                {"poll_interval_ms", st.poll_interval_ms}
-            });
-            if (!ack.value("ok", false)) {
-                ctrl_ok = false;
-                err_msg = ack.value("message", "启动数据表窗口订阅失败: " + sub_id + " (" + nn + ")");
-                node_offline = isStepNodeOffline(nn, ack);
-                break;
-            }
-        }
-
-        if (ctrl_ok) {
-            const int64_t wait_budget_ms =
-                std::max<int64_t>(2000, sub.value("setup_budget_ms", int64_t{2000}));
-            std::unique_lock<std::mutex> lk(event_mtx_);
-            const bool got_ready = event_cv_.wait_for(
-                lk, std::chrono::milliseconds(wait_budget_ms), [&]() {
-                    return cancel_flag_.load() || (ready_events_.find(ready_evt_id) != ready_events_.end());
-                });
-            if (cancel_flag_.load()) {
-                ctrl_ok = false;
-                err_msg = "等待数据表订阅就绪期间任务已取消";
-            } else if (got_ready) {
-                const auto& r = ready_events_[ready_evt_id];
-                if (!r.ok) {
-                    ctrl_ok = false;
-                    err_msg = r.detail.empty() ? ("数据表订阅未就绪: " + sub_id) : r.detail;
-                }
-            }
-        }
-
-        if (!ctrl_ok) {
-            // Stop any targets opened so far
-            for (const auto& [nn, tpath] : targets) {
-                (void)dispatcher_.controlNodeTableWindow(nn, {
-                    {"run_id", run_id},
-                    {"sub_id", sub_id},
-                    {"snapshot_seq", snap_seq},
-                    {"table_path", tpath},
-                    {"enable", false}
-                });
-            }
-            for (const auto& prev_st : started_subs) {
-                for (const auto& [nn, tpath] : prev_st.targets) {
-                    (void)dispatcher_.controlNodeTableWindow(nn, {
-                        {"run_id", run_id},
-                        {"sub_id", prev_st.sub_id},
-                        {"snapshot_seq", prev_st.snapshot_seq},
-                        {"table_path", tpath},
-                        {"enable", false}
-                    });
-                }
-            }
-            {
-                std::lock_guard<std::mutex> lk(run_ctx_mtx_);
-                if (stage_name == "环境准备") {
-                    ++run_ctx_.setup_failures;
-                } else if (stage_name == "测试执行") {
-                    if (node_offline) run_ctx_.exec_node_offline = true;
-                    else run_ctx_.exec_hard_step_failed = true;
-                }
-                if (run_ctx_.failure_msg.empty()) {
-                    run_ctx_.failure_msg = err_msg;
-                }
-            }
-            return false;
-        }
-
-        st.ready_steady_ms = nowSteadyMs();
-        if (st.anchor_step_id.empty()) {
-            if (!defer_unanchored_lead && st.lead_ms > 0) {
-                int64_t waited = 0;
-                while (waited < st.lead_ms && !cancel_flag_.load()) {
-                    const int64_t slice = std::min<int64_t>(20, st.lead_ms - waited);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(slice));
-                    waited += slice;
-                }
-            }
-            st.anchor_started = true;
-            st.anchor_steady_ms = nowSteadyMs();
-        }
-        started_subs.push_back(std::move(st));
-    }
-
-    if (started_subs.empty()) return true;
-
-    {
-        std::lock_guard<std::mutex> lk(table_sub_mtx_);
-        active_table_subs_ = std::move(started_subs);
+        table_sub_monitor_thread_.join();
     }
     table_sub_monitor_stop_.store(false);
     table_sub_monitor_thread_ = std::thread([this]() {
@@ -2630,7 +2654,157 @@ bool StageScheduler::startStageTableSubscriptions(const std::string& run_id,
             }
         }
     });
+}
 
+bool StageScheduler::startStageTableSubscriptions(const std::string& run_id,
+                                                  const std::string& stage_name,
+                                                  const nlohmann::json& stage_table_subs,
+                                                  bool defer_unanchored_lead,
+                                                  bool is_cross_phase) {
+    if (!is_cross_phase) {
+        awaitAndStopStageTableSubscriptions(false, false);
+    }
+    if (!stage_table_subs.is_array() || stage_table_subs.empty()) {
+        return true;
+    }
+
+    const int snap_seq = current_snapshot_seq_.load();
+    std::vector<ActiveTableSubState> started_subs;
+
+    for (const auto& sub : stage_table_subs) {
+        if (!sub.is_object()) continue;
+        const std::string sub_id = sub.value("sub_id", generateUniqueId("sub"));
+        const std::string ready_evt_id = sub_id + ".ready";
+        auto targets = resolveSubscriptionTargets(sub);
+        if (targets.empty()) continue;
+
+        {
+            std::lock_guard<std::mutex> lk(event_mtx_);
+            std::set<std::string> target_nodes;
+            for (const auto& [nn, _] : targets) target_nodes.insert(nn);
+            expected_event_nodes_[ready_evt_id] = std::move(target_nodes);
+            ready_events_.erase(ready_evt_id);
+            ready_events_by_node_.erase(ready_evt_id);
+        }
+
+        ActiveTableSubState st;
+        st.run_id = run_id;
+        st.stage = stage_name;
+        st.sub_id = sub_id;
+        st.snapshot_seq = snap_seq;
+        st.targets = targets;
+        st.anchor_step_id = sub.value("anchor_step_id", "");
+        st.lead_ms = std::max<int64_t>(0, sub.value("lead_ms", int64_t{0}));
+        st.cover_ms = std::max<int64_t>(0, sub.value("cover_ms", int64_t{0}));
+        st.poll_interval_ms = std::max(20, sub.value("poll_interval_ms", 100));
+        st.is_cross_phase = is_cross_phase || sub.value("cross_phase", false) || (stage_name == "*");
+        if (sub.contains("stop_condition_tree") && sub["stop_condition_tree"].is_object()) {
+            st.stop_condition_tree = sub["stop_condition_tree"];
+        }
+
+        bool ctrl_ok = true;
+        std::string err_msg;
+        bool node_offline = false;
+
+        for (const auto& [nn, tpath] : targets) {
+            auto ack = dispatcher_.controlNodeTableWindow(nn, {
+                {"run_id", run_id},
+                {"sub_id", sub_id},
+                {"snapshot_seq", snap_seq},
+                {"table_path", tpath},
+                {"enable", true},
+                {"from_cursor", sub.value("from_cursor", int64_t{-1})},
+                {"poll_interval_ms", st.poll_interval_ms}
+            });
+            if (!ack.value("ok", false)) {
+                ctrl_ok = false;
+                err_msg = ack.value("message", "启动数据表窗口订阅失败: " + sub_id + " (" + nn + ")");
+                node_offline = isStepNodeOffline(nn, ack);
+                break;
+            }
+        }
+
+        if (ctrl_ok) {
+            const int64_t wait_budget_ms =
+                std::max<int64_t>(2000, sub.value("setup_budget_ms", int64_t{2000}));
+            std::unique_lock<std::mutex> lk(event_mtx_);
+            const bool got_ready = event_cv_.wait_for(
+                lk, std::chrono::milliseconds(wait_budget_ms), [&]() {
+                    return cancel_flag_.load() || (ready_events_.find(ready_evt_id) != ready_events_.end());
+                });
+            if (cancel_flag_.load()) {
+                ctrl_ok = false;
+                err_msg = "等待数据表订阅就绪期间任务已取消";
+            } else if (got_ready) {
+                const auto& r = ready_events_[ready_evt_id];
+                if (!r.ok) {
+                    ctrl_ok = false;
+                    err_msg = r.detail.empty() ? ("数据表订阅未就绪: " + sub_id) : r.detail;
+                }
+            }
+        }
+
+        if (!ctrl_ok) {
+            for (const auto& [nn, tpath] : targets) {
+                (void)dispatcher_.controlNodeTableWindow(nn, {
+                    {"run_id", run_id},
+                    {"sub_id", sub_id},
+                    {"snapshot_seq", snap_seq},
+                    {"table_path", tpath},
+                    {"enable", false}
+                });
+            }
+            for (const auto& prev_st : started_subs) {
+                for (const auto& [nn, tpath] : prev_st.targets) {
+                    (void)dispatcher_.controlNodeTableWindow(nn, {
+                        {"run_id", run_id},
+                        {"sub_id", prev_st.sub_id},
+                        {"snapshot_seq", prev_st.snapshot_seq},
+                        {"table_path", tpath},
+                        {"enable", false}
+                    });
+                }
+            }
+            {
+                std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+                if (stage_name == "环境准备") {
+                    ++run_ctx_.setup_failures;
+                } else if (stage_name != "环境清理") {
+                    if (node_offline) run_ctx_.exec_node_offline = true;
+                    else run_ctx_.exec_hard_step_failed = true;
+                }
+                if (run_ctx_.failure_msg.empty()) {
+                    run_ctx_.failure_msg = err_msg;
+                }
+            }
+            return false;
+        }
+
+        st.ready_steady_ms = nowSteadyMs();
+        if (st.anchor_step_id.empty()) {
+            if (!defer_unanchored_lead && st.lead_ms > 0) {
+                int64_t waited = 0;
+                while (waited < st.lead_ms && !cancel_flag_.load()) {
+                    const int64_t slice = std::min<int64_t>(20, st.lead_ms - waited);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(slice));
+                    waited += slice;
+                }
+            }
+            st.anchor_started = true;
+            st.anchor_steady_ms = nowSteadyMs();
+        }
+        started_subs.push_back(std::move(st));
+    }
+
+    if (started_subs.empty()) return true;
+
+    {
+        std::lock_guard<std::mutex> lk(table_sub_mtx_);
+        for (auto& s : started_subs) {
+            active_table_subs_.push_back(std::move(s));
+        }
+    }
+    ensureTableSubMonitorRunning();
     return true;
 }
 
@@ -2714,7 +2888,8 @@ void StageScheduler::bindPredispatchSubscriptionAnchors(
     }
 }
 
-void StageScheduler::awaitAndStopStageTableSubscriptions(bool wait_for_coverage) {
+void StageScheduler::awaitAndStopStageTableSubscriptions(bool wait_for_coverage,
+                                                         bool include_cross_phase) {
     if (wait_for_coverage && !cancel_flag_.load() && !timeline_conflict_.load()) {
         while (!cancel_flag_.load() && !timeline_conflict_.load()) {
             bool any_remaining_window = false;
@@ -2722,6 +2897,7 @@ void StageScheduler::awaitAndStopStageTableSubscriptions(bool wait_for_coverage)
                 std::lock_guard<std::mutex> lk(table_sub_mtx_);
                 const int64_t now_ms = nowSteadyMs();
                 for (const auto& s : active_table_subs_) {
+                    if (!include_cross_phase && s.is_cross_phase) continue;
                     if (!s.stopped && s.anchor_started && s.cover_ms > 0 &&
                         now_ms < s.anchor_steady_ms + s.cover_ms) {
                         any_remaining_window = true;
@@ -2734,21 +2910,30 @@ void StageScheduler::awaitAndStopStageTableSubscriptions(bool wait_for_coverage)
         }
     }
 
-    table_sub_monitor_stop_.store(true);
-    if (table_sub_monitor_thread_.joinable()) {
-        table_sub_monitor_thread_.join();
-    }
-
     std::vector<ActiveTableSubState> to_flush;
+    bool all_empty_after = false;
     {
         std::lock_guard<std::mutex> lk(table_sub_mtx_);
+        std::vector<ActiveTableSubState> kept;
         for (auto& s : active_table_subs_) {
-            if (!s.stopped) {
-                s.stopped = true;
-                to_flush.push_back(s);
+            if (!include_cross_phase && s.is_cross_phase) {
+                kept.push_back(std::move(s));
+            } else {
+                if (!s.stopped) {
+                    s.stopped = true;
+                    to_flush.push_back(s);
+                }
             }
         }
-        active_table_subs_.clear();
+        active_table_subs_ = std::move(kept);
+        all_empty_after = active_table_subs_.empty();
+    }
+
+    if (all_empty_after || include_cross_phase) {
+        table_sub_monitor_stop_.store(true);
+        if (table_sub_monitor_thread_.joinable()) {
+            table_sub_monitor_thread_.join();
+        }
     }
 
     for (const auto& s : to_flush) {
@@ -2836,7 +3021,13 @@ bool StageScheduler::dispatchAndAwaitShardBatch(const std::string& run_id,
         int64_t cmd_tmo = dispatcher_.globalTree().getCommandTimeoutMs(step_spec.value("path", "")).value_or(30000);
         cmd_tmo = std::max<int64_t>(cmd_tmo, step_spec.value("duration_ms", int64_t{0}) + 15000);
         cmd_tmo = std::max<int64_t>(cmd_tmo, step_spec.value("timeout_ms", int64_t{0}) + 15000);
-        max_expected_span_ms = std::max<int64_t>(max_expected_span_ms, target_ref_ms + cmd_tmo);
+        if (step_spec.contains("args") && step_spec["args"].is_object()) {
+            cmd_tmo = std::max<int64_t>(cmd_tmo, step_spec["args"].value("wait_timeout_ms", int64_t{0}) + 15000);
+            cmd_tmo = std::max<int64_t>(cmd_tmo, step_spec["args"].value("timeout_ms", int64_t{0}) + 15000);
+            cmd_tmo = std::max<int64_t>(cmd_tmo, step_spec["args"].value("duration_ms", int64_t{0}) + 15000);
+        }
+        max_expected_span_ms = std::max<int64_t>(max_expected_span_ms + std::min<int64_t>(cmd_tmo, int64_t{45000}),
+                                                 target_ref_ms + cmd_tmo);
     }
 
     if (spec_copy.contains("stage_budgets") && spec_copy["stage_budgets"].is_object() &&
@@ -2847,8 +3038,16 @@ bool StageScheduler::dispatchAndAwaitShardBatch(const std::string& run_id,
             spec_copy["stage_budgets"][stage_name].get<int64_t>() + 15000);
     }
 
+    const int64_t batch_dep_wait_tmo_ms = std::max<int64_t>(30000, max_expected_span_ms);
     std::unordered_map<std::string, nlohmann::json> per_node_payloads;
     for (auto& [node_name, shard_arr] : per_node_shards) {
+        if (shard_arr.is_array()) {
+            for (auto& sh_desc : shard_arr) {
+                if (sh_desc.is_object() && !sh_desc.contains("dep_wait_timeout_ms")) {
+                    sh_desc["dep_wait_timeout_ms"] = batch_dep_wait_tmo_ms;
+                }
+            }
+        }
         per_node_payloads[node_name] = {
             {"run_id", run_id},
             {"stage", stage_name},
@@ -3214,9 +3413,15 @@ bool StageScheduler::executeFullStagePredispatch(const std::string& run_id,
 
     auto stn_starts = extractStnPlannedStartMap(spec_copy, stage_name);
     const auto fallback_starts = computeFallbackStageSchedule(items, stage_table_subs);
+    const bool has_stage_budget = spec_copy.contains("stage_budgets") &&
+                                  spec_copy["stage_budgets"].is_object() &&
+                                  spec_copy["stage_budgets"].value(stage_name, int64_t{0}) > 0;
     for (const auto& [k, v] : fallback_starts) {
-        if (stn_starts.find(k) == stn_starts.end()) {
+        auto it = stn_starts.find(k);
+        if (it == stn_starts.end()) {
             stn_starts[k] = v;
+        } else if (!has_stage_budget && v > it->second) {
+            it->second = v;
         }
     }
 
@@ -3435,6 +3640,693 @@ bool StageScheduler::checkAndRecordTimelineWindow(const std::string& run_id,
     return false;
 }
 
+bool StageScheduler::executeRetrieveAssignItem(const std::string& run_id,
+                                               const std::string& stage_name,
+                                               const nlohmann::json& raw_item,
+                                               bool is_teardown) {
+    bool dummy_adj = false;
+    nlohmann::json item = materializeItemWithRuntimeParams(raw_item, dummy_adj);
+    const std::string sid = item.value("step_id", generateUniqueId("ret"));
+    const std::string tvar = item.value("target_var", "");
+    const std::string spath = item.value("path", "");
+    const bool is_role = item.value("is_role", false);
+    const std::string target_mode = item.value("target_mode", "role");
+
+    updateStepState(sid, "running", "正在读取实时资源路径并更新变量/角色绑定");
+    const int64_t t0 = nowEpochMs();
+    const int64_t s0 = nowSteadyUs();
+
+    const std::string src_owner = AssertionEvaluator::extractOwnerNodeFromPath(spath);
+    if (!src_owner.empty() && dispatcher_.globalTree().isNodeOnline(src_owner)) {
+        dispatcher_.refreshNodeSnapshot(src_owner);
+    }
+
+    auto val_opt = assertion_eval_.globalTree().readGlobalValue(spath);
+    if (!val_opt.has_value() || val_opt->is_null()) {
+        const std::string emsg = "retrieve 读取路径无有效返回值: " + spath;
+        nlohmann::json flog = {
+            {"run_id", run_id},
+            {"stage", stage_name},
+            {"step_id", sid},
+            {"name", item.value("name", sid)},
+            {"node_name", src_owner.empty() ? "中心控制端" : src_owner},
+            {"action", "retrieve"},
+            {"path", spath},
+            {"ok", false},
+            {"message", emsg},
+            {"start_epoch_ms", t0},
+            {"end_epoch_ms", nowEpochMs()},
+            {"duration_ms", static_cast<double>(nowSteadyUs() - s0) / 1000.0}
+        };
+        store_.insertStepLog(flog);
+        updateStepState(sid, "failed", emsg);
+        recordStepOutcome(stage_name, item, flog);
+        return false;
+    }
+
+    const nlohmann::json live_val = *val_opt;
+    const std::string new_val_str = trimWhitespace(jsonScalarToPlainStrLocal(live_val));
+    std::string old_val_str;
+    nlohmann::json subs_specs;
+    {
+        std::lock_guard<std::mutex> lk(rebind_state_mtx_);
+        if (runtime_params_.contains(tvar)) {
+            old_val_str = trimWhitespace(jsonScalarToPlainStrLocal(runtime_params_[tvar]));
+        }
+        subs_specs = stage_table_subs_specs_;
+    }
+
+    nlohmann::json takeover_out = nlohmann::json::object();
+    if (!is_teardown && is_role && target_mode != "host") {
+        if (new_val_str.empty() || !dispatcher_.globalTree().hasNodeConfigured(new_val_str) ||
+            !dispatcher_.globalTree().isNodeOnline(new_val_str)) {
+            const std::string emsg =
+                "retrieve 角色 [" + tvar + "] 接替节点 [" + new_val_str + "] 未在集群配置或当前离线";
+            nlohmann::json flog = {
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"step_id", sid},
+                {"name", item.value("name", sid)},
+                {"node_name", new_val_str.empty() ? "中心控制端" : new_val_str},
+                {"action", "retrieve"},
+                {"path", spath},
+                {"ok", false},
+                {"message", emsg},
+                {"start_epoch_ms", t0},
+                {"end_epoch_ms", nowEpochMs()},
+                {"duration_ms", static_cast<double>(nowSteadyUs() - s0) / 1000.0}
+            };
+            store_.insertStepLog(flog);
+            updateStepState(sid, "failed", emsg);
+            recordStepOutcome(stage_name, item, flog);
+            return false;
+        }
+
+        dispatcher_.refreshNodeSnapshot(new_val_str);
+        const nlohmann::json new_tree = dispatcher_.globalTree().getNodeTreeJson(new_val_str);
+        const nlohmann::json* node_root = &new_tree;
+        if (new_tree.value("path", "") == "/root" &&
+            new_tree.contains("children") && new_tree["children"].is_array() &&
+            !new_tree["children"].empty()) {
+            for (const auto& rch : new_tree["children"]) {
+                const std::string rname = rch.value("resourceName", rch.value("name", ""));
+                if (rname == new_val_str) {
+                    node_root = &rch;
+                    break;
+                }
+            }
+            if (node_root == &new_tree) {
+                node_root = &new_tree["children"][0];
+            }
+        }
+        bool has_sut_dir = false;
+        bool has_station_dir = false;
+        if (node_root->contains("children") && (*node_root)["children"].is_array()) {
+            for (const auto& ch : (*node_root)["children"]) {
+                const std::string rn = ch.value("resourceName", ch.value("name", ""));
+                if (rn == "被测软件") has_sut_dir = true;
+                if (rn == "测试站组件") has_station_dir = true;
+            }
+        }
+        if (!has_sut_dir || !has_station_dir) {
+            const std::string emsg =
+                "retrieve 接替节点 [" + new_val_str + "] 同构双一级目录 (/被测软件, /测试站组件) 未就绪";
+            nlohmann::json flog = {
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"step_id", sid},
+                {"name", item.value("name", sid)},
+                {"node_name", new_val_str},
+                {"action", "retrieve"},
+                {"path", spath},
+                {"ok", false},
+                {"message", emsg},
+                {"start_epoch_ms", t0},
+                {"end_epoch_ms", nowEpochMs()},
+                {"duration_ms", static_cast<double>(nowSteadyUs() - s0) / 1000.0}
+            };
+            store_.insertStepLog(flog);
+            updateStepState(sid, "failed", emsg);
+            recordStepOutcome(stage_name, item, flog);
+            return false;
+        }
+
+        if (new_val_str != old_val_str) {
+            std::lock_guard<std::mutex> eval_lk(rebind_eval_mtx_);
+            nlohmann::json old_node_shards = nlohmann::json::array();
+            if (!old_val_str.empty()) {
+                std::lock_guard<std::mutex> lk(predispatch_mtx_);
+                for (const auto& [sh_id, info] : expected_shards_) {
+                    if (info.run_id == run_id && !info.logged && info.node_name == old_val_str) {
+                        old_node_shards.push_back({
+                            {"shard_id", sh_id},
+                            {"step_id", sh_id},
+                            {"node_name", old_val_str},
+                            {"optional", info.step_spec.value("optional", false)},
+                            {"pair_id", info.step_spec.value("pair_id", "")},
+                            {"test_item", info.step_spec.value("test_item", "")},
+                            {"side_effect", inferStepSideEffect(info.step_spec)},
+                            {"guard_window_ms", info.step_spec.value("guard_window_ms", 80)}
+                        });
+                    }
+                }
+            }
+
+            const int64_t stg_ref_ms = stage_start_epoch_ms_.load();
+            nlohmann::json subgraph = buildRemainingStageSubgraph(stage_name, stg_ref_ms);
+            nlohmann::json replan_req = {
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"ref_epoch_ms", stg_ref_ms > 0 ? stg_ref_ms : run_start_epoch_ms_.load()},
+                {"execute_dispatch", true},
+                {"fault_node", old_val_str},
+                {"takeover_node", new_val_str},
+                {"target_param", tvar},
+                {"revoke_old_node_pending", true},
+                {"readiness_checks", nlohmann::json::array()},
+                {"subgraph", std::move(subgraph)}
+            };
+            if (!old_node_shards.empty()) {
+                replan_req["old_node_shards"] = std::move(old_node_shards);
+            }
+
+            takeover_out = dynamic_coord_.applyDynamicTakeover(replan_req);
+            if (!takeover_out.value("ok", false)) {
+                const std::string emsg = "retrieve 动态角色切换在线STN重解失败: " +
+                                         takeover_out.value("stage", "replan_failed");
+                nlohmann::json flog = {
+                    {"run_id", run_id},
+                    {"stage", stage_name},
+                    {"step_id", sid},
+                    {"name", item.value("name", sid)},
+                    {"node_name", new_val_str},
+                    {"action", "retrieve"},
+                    {"path", spath},
+                    {"ok", false},
+                    {"message", emsg},
+                    {"start_epoch_ms", t0},
+                    {"end_epoch_ms", nowEpochMs()},
+                    {"duration_ms", static_cast<double>(nowSteadyUs() - s0) / 1000.0},
+                    {"output", takeover_out}
+                };
+                store_.insertStepLog(flog);
+                updateStepState(sid, "failed", emsg);
+                recordStepOutcome(stage_name, item, flog);
+                return false;
+            }
+
+            const int new_snap = takeover_out.value("snapshot_seq", dynamic_coord_.currentSnapshotSeq());
+            current_snapshot_seq_.store(new_snap);
+            {
+                std::lock_guard<std::mutex> lk(state_mtx_);
+                active_state_["snapshot_seq"] = new_snap;
+                active_state_["plan_revision"] = dispatcher_.currentPlanRevision();
+            }
+            {
+                std::lock_guard<std::mutex> lk(rebind_state_mtx_);
+                runtime_params_[tvar] = live_val;
+                adjusted_rebind_params_.insert(tvar);
+                auto absorbPrunedVertexId = [&](const std::string& raw_vid) {
+                    if (raw_vid.empty()) return;
+                    pruned_rebind_steps_.insert(raw_vid);
+                    const std::string start_suf = ".start";
+                    const std::string end_suf = ".end";
+                    if (raw_vid.size() > start_suf.size() &&
+                        raw_vid.compare(raw_vid.size() - start_suf.size(), start_suf.size(), start_suf) == 0) {
+                        pruned_rebind_steps_.insert(raw_vid.substr(0, raw_vid.size() - start_suf.size()));
+                    } else if (raw_vid.size() > end_suf.size() &&
+                               raw_vid.compare(raw_vid.size() - end_suf.size(), end_suf.size(), end_suf) == 0) {
+                        pruned_rebind_steps_.insert(raw_vid.substr(0, raw_vid.size() - end_suf.size()));
+                    }
+                };
+                if (takeover_out.contains("pruned_optional_groups") &&
+                    takeover_out["pruned_optional_groups"].is_array()) {
+                    for (const auto& grp : takeover_out["pruned_optional_groups"]) {
+                        if (!grp.is_object()) continue;
+                        const std::string pid = grp.value("pair_id", "");
+                        const std::string titem = grp.value("test_item", "");
+                        if (!pid.empty()) pruned_rebind_pairs_.insert(pid);
+                        if (!titem.empty()) pruned_rebind_items_.insert(titem);
+                        if (grp.contains("vertex_ids") && grp["vertex_ids"].is_array()) {
+                            for (const auto& v : grp["vertex_ids"]) {
+                                if (v.is_string()) absorbPrunedVertexId(v.get<std::string>());
+                            }
+                        }
+                    }
+                }
+                if (takeover_out.contains("stn_plan") && takeover_out["stn_plan"].is_object() &&
+                    takeover_out["stn_plan"].contains("pruned_vertex_ids") &&
+                    takeover_out["stn_plan"]["pruned_vertex_ids"].is_array()) {
+                    for (const auto& v : takeover_out["stn_plan"]["pruned_vertex_ids"]) {
+                        if (v.is_string()) absorbPrunedVertexId(v.get<std::string>());
+                    }
+                }
+            }
+
+            reconfigureStageSamplingForRebind(run_id, stage_name, tvar, old_val_str, new_val_str);
+            ws_server_.broadcastEvent("rebind_triggered", {
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"rule_id", sid},
+                {"target_param", tvar},
+                {"old_node", old_val_str},
+                {"takeover_node", new_val_str},
+                {"snapshot_seq", new_snap},
+                {"plan_revision", takeover_out.value("plan_revision", dispatcher_.currentPlanRevision())},
+                {"pruned_optional_groups", takeover_out.value("pruned_optional_groups", nlohmann::json::array())}
+            });
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(rebind_state_mtx_);
+        runtime_params_[tvar] = live_val;
+        if (new_val_str != old_val_str || !old_val_str.empty()) {
+            adjusted_rebind_params_.insert(tvar);
+        }
+    }
+
+    const int cur_snap = current_snapshot_seq_.load();
+    std::string ok_msg = is_role && new_val_str != old_val_str
+        ? ("角色 " + tvar + " 已通过 retrieve 切换: " + old_val_str + " -> " + new_val_str +
+           " (snapshot_seq=" + std::to_string(cur_snap) + ")")
+        : ("retrieve 读取 " + tvar + " = " + new_val_str);
+
+    nlohmann::json rlog = {
+        {"run_id", run_id},
+        {"stage", stage_name},
+        {"step_id", sid},
+        {"name", item.value("name", sid)},
+        {"node_name", is_role && !new_val_str.empty() ? new_val_str : (src_owner.empty() ? "中心控制端" : src_owner)},
+        {"action", "retrieve"},
+        {"path", spath},
+        {"ok", true},
+        {"message", ok_msg},
+        {"start_epoch_ms", t0},
+        {"end_epoch_ms", nowEpochMs()},
+        {"duration_ms", static_cast<double>(nowSteadyUs() - s0) / 1000.0},
+        {"output", takeover_out.empty() ? nlohmann::json{{"value", live_val}} : takeover_out}
+    };
+    store_.insertStepLog(rlog);
+    updateStepState(sid, "passed", ok_msg);
+    recordStepOutcome(stage_name, item, rlog);
+    return true;
+}
+
+bool StageScheduler::executeControllableSegmentPredispatch(
+    const std::string& run_id,
+    const std::string& stage_name,
+    const std::vector<nlohmann::json>& raw_seg_items) {
+    if (raw_seg_items.empty()) return true;
+
+    nlohmann::json spec_copy;
+    {
+        std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+        spec_copy = active_spec_;
+    }
+
+    int64_t est_lead_ms = spec_copy.value("predispatch_lead_ms", int64_t{250});
+    est_lead_ms = std::max<int64_t>(est_lead_ms, static_cast<int64_t>(dispatcher_.simulatedJitterMaxMs()) + 120);
+    est_lead_ms = std::max<int64_t>(est_lead_ms, int64_t{50});
+
+    // Materialize items and validate any external anchors already completed before this segment
+    std::vector<nlohmann::json> seg_items;
+    seg_items.reserve(raw_seg_items.size());
+    std::unordered_set<std::string> seg_defined_ids;
+
+    for (const auto& raw_it : raw_seg_items) {
+        bool was_adj = false;
+        nlohmann::json mat_it = materializeItemWithRuntimeParams(raw_it, was_adj);
+        if (was_adj) {
+            std::lock_guard<std::mutex> lk(rebind_state_mtx_);
+            const std::string sid = mat_it.value("step_id", "");
+            if (!sid.empty()) adjusted_executed_step_ids_.insert(sid);
+            if (mat_it.value("type", "") == "parallel" && mat_it.contains("branches") && mat_it["branches"].is_array()) {
+                for (const auto& br : mat_it["branches"]) {
+                    if (br.is_object() && br.value("_adjusted_by_rebind", false) && !br.value("step_id", "").empty()) {
+                        adjusted_executed_step_ids_.insert(br.value("step_id", ""));
+                    }
+                }
+            }
+        }
+        const std::string sid = mat_it.value("step_id", "");
+        if (!sid.empty()) seg_defined_ids.insert(sid);
+        if (mat_it.value("type", "") == "parallel" && mat_it.contains("branches") && mat_it["branches"].is_array()) {
+            for (const auto& br : mat_it["branches"]) {
+                if (br.is_object() && !br.value("step_id", "").empty()) {
+                    seg_defined_ids.insert(br.value("step_id", ""));
+                }
+            }
+        }
+        seg_items.push_back(std::move(mat_it));
+    }
+
+    // Honor any active table subscription lead_ms anchored to an item inside this segment
+    for (const auto& it : seg_items) {
+        std::vector<std::string> bids;
+        if (it.value("type", "") == "parallel" && it.contains("branches") && it["branches"].is_array()) {
+            for (const auto& br : it["branches"]) {
+                if (br.is_object()) bids.push_back(br.value("step_id", ""));
+            }
+        }
+        beforeAnchorStepInWalker(it.value("step_id", ""), bids);
+    }
+
+    // Build segment-local lower-bound graph rooted at segment T_ref ("SEG_0")
+    struct SegLbEdge {
+        std::string from;
+        std::string to;
+        int64_t min_delay = 0;
+    };
+    std::set<std::string> verts = {"SEG_0"};
+    std::vector<SegLbEdge> edges;
+    auto addLb = [&](const std::string& u, const std::string& v, int64_t d) {
+        verts.insert(u);
+        verts.insert(v);
+        edges.push_back({u, v, d});
+    };
+
+    const int64_t est_tref_steady = nowSteadyMs() + est_lead_ms;
+
+    // Validate external time windows (anchored to steps completed prior to this segment)
+    std::vector<nlohmann::json> filtered_seg_items;
+    filtered_seg_items.reserve(seg_items.size());
+
+    auto resolveExternalTwLowerBound = [&](const nlohmann::json& st,
+                                           int64_t& out_lb_from_tref,
+                                           bool& out_skip_opt,
+                                           bool& out_hard_fail) {
+        out_lb_from_tref = 0;
+        out_skip_opt = false;
+        out_hard_fail = false;
+        if (!st.contains("time_window") || !st["time_window"].is_object()) return;
+        const auto& tw = st["time_window"];
+        const std::string ref_id = tw.value("after_step_id", tw.value("after_step", std::string{}));
+        if (!ref_id.empty() && seg_defined_ids.count(ref_id) > 0) {
+            return;  // Intra-segment anchor handled by STN edge below
+        }
+        const int64_t lo = std::max<int64_t>(0, tw.value("at_least_ms", tw.value("min_ms", int64_t{0})));
+        const int64_t hi = tw.value("at_most_ms", tw.value("max_ms", int64_t{0}));
+        int64_t anchor_steady = timeline_.stageStartSteadyMs();
+        if (!ref_id.empty() && ref_id != "X0" && ref_id != "STAGE_START") {
+            auto end_opt = timeline_.getStepEndSteadyMs(ref_id);
+            if (!end_opt.has_value()) {
+                if (!checkAndRecordTimelineWindow(run_id, stage_name, st, out_skip_opt)) {
+                    out_hard_fail = true;
+                }
+                return;
+            }
+            anchor_steady = *end_opt;
+        }
+        const int64_t now_elapsed = std::max<int64_t>(0, nowSteadyMs() - anchor_steady);
+        const int64_t elapsed_at_tref = std::max<int64_t>(0, est_tref_steady - anchor_steady);
+        if (hi > 0 && hi >= lo && (now_elapsed > hi || elapsed_at_tref > hi)) {
+            if (!checkAndRecordTimelineWindow(run_id, stage_name, st, out_skip_opt)) {
+                out_hard_fail = true;
+            }
+            return;
+        }
+        out_lb_from_tref = std::max<int64_t>(0, lo - elapsed_at_tref);
+    };
+
+    std::unordered_map<std::string, int64_t> ext_lb_by_id;
+    for (const auto& it : seg_items) {
+        int64_t lb = 0;
+        bool skip_opt = false;
+        bool hard_fail = false;
+        resolveExternalTwLowerBound(it, lb, skip_opt, hard_fail);
+        if (hard_fail) return false;
+        if (skip_opt) continue;
+        ext_lb_by_id[it.value("step_id", "")] = lb;
+        filtered_seg_items.push_back(it);
+    }
+
+    if (filtered_seg_items.empty()) return true;
+
+    std::unordered_map<std::string, std::vector<std::string>> parallel_branch_map;
+    std::string prev_end_v = "SEG_0";
+
+    const auto stn_starts = extractStnPlannedStartMap(spec_copy, stage_name);
+    int64_t seg_stn_base = std::numeric_limits<int64_t>::max();
+    for (const auto& it : filtered_seg_items) {
+        const std::string sid = it.value("step_id", "");
+        if (!sid.empty() && stn_starts.count(sid)) {
+            seg_stn_base = std::min(seg_stn_base, stn_starts.at(sid));
+        }
+        if (it.value("type", "") == "parallel" && it.contains("branches") && it["branches"].is_array()) {
+            for (const auto& br : it["branches"]) {
+                if (!br.is_object()) continue;
+                const std::string bid = br.value("step_id", "");
+                if (!bid.empty() && stn_starts.count(bid)) {
+                    seg_stn_base = std::min(seg_stn_base, stn_starts.at(bid));
+                }
+            }
+        }
+    }
+    const bool has_seg_stn_base = (seg_stn_base != std::numeric_limits<int64_t>::max());
+
+    auto segItemHasUpperTw = [](const nlohmann::json& obj) -> bool {
+        if (!obj.is_object()) return false;
+        auto hasHi = [](const nlohmann::json& x) {
+            return x.contains("time_window") && x["time_window"].is_object() &&
+                   x["time_window"].value("at_most_ms", x["time_window"].value("max_ms", int64_t{0})) > 0;
+        };
+        if (hasHi(obj)) return true;
+        if (obj.value("type", "") == "parallel" && obj.contains("branches") && obj["branches"].is_array()) {
+            for (const auto& br : obj["branches"]) {
+                if (br.is_object() && hasHi(br)) return true;
+            }
+        }
+        return false;
+    };
+    const bool has_seg_stage_budget = spec_copy.contains("stage_budgets") &&
+                                      spec_copy["stage_budgets"].is_object() &&
+                                      spec_copy["stage_budgets"].value(stage_name, int64_t{0}) > 0;
+
+    for (std::size_t sidx = 0; sidx < filtered_seg_items.size(); ++sidx) {
+        const auto& it = filtered_seg_items[sidx];
+        const std::string sid = it.value("step_id", "");
+        if (sid.empty()) continue;
+        if (it.value("type", "") == "parallel" && it.contains("branches") && it["branches"].is_array()) {
+            const std::string ps = sid + ".start";
+            const std::string pe = sid + ".end";
+            int64_t sync_cushion_ms = 0;
+            if (!has_seg_stage_budget && prev_end_v != "SEG_0" && it.contains("sync_tolerance_ms")) {
+                bool any_hi = false;
+                for (std::size_t j = sidx; j < filtered_seg_items.size(); ++j) {
+                    if (segItemHasUpperTw(filtered_seg_items[j])) {
+                        any_hi = true;
+                        break;
+                    }
+                }
+                if (!any_hi) sync_cushion_ms = 50;
+            }
+            addLb(prev_end_v, ps, sync_cushion_ms);
+            addLb("SEG_0", ps, ext_lb_by_id[sid]);
+            if (has_seg_stn_base && stn_starts.count(sid)) {
+                addLb("SEG_0", ps, std::max<int64_t>(0, stn_starts.at(sid) - seg_stn_base));
+            }
+            if (it.contains("time_window") && it["time_window"].is_object()) {
+                const std::string ref = it["time_window"].value("after_step_id", "");
+                if (!ref.empty() && seg_defined_ids.count(ref) > 0) {
+                    addLb(ref + ".end", ps, std::max<int64_t>(0, it["time_window"].value("at_least_ms", int64_t{0})));
+                }
+            }
+            addLb(ps, pe, 0);
+            for (const auto& br : it["branches"]) {
+                if (!br.is_object()) continue;
+                const std::string bid = br.value("step_id", "");
+                if (bid.empty()) continue;
+                parallel_branch_map[sid].push_back(bid);
+                const std::string bs = bid + ".start";
+                const std::string be = bid + ".end";
+                addLb(ps, bs, 0);
+                if (has_seg_stn_base && stn_starts.count(bid)) {
+                    addLb("SEG_0", bs, std::max<int64_t>(0, stn_starts.at(bid) - seg_stn_base));
+                }
+                if (br.contains("time_window") && br["time_window"].is_object()) {
+                    const std::string ref = br["time_window"].value("after_step_id", "");
+                    const int64_t lo = std::max<int64_t>(0, br["time_window"].value("at_least_ms", int64_t{0}));
+                    if (!ref.empty() && seg_defined_ids.count(ref) > 0) {
+                        addLb(ref + ".end", bs, lo);
+                    }
+                }
+                addLb(bs, be, computeControllableDurationMsLocal(br));
+                addLb(be, pe, 0);
+            }
+            prev_end_v = pe;
+        } else {
+            const std::string ss = sid + ".start";
+            const std::string se = sid + ".end";
+            addLb(prev_end_v, ss, 0);
+            addLb("SEG_0", ss, ext_lb_by_id[sid]);
+            if (has_seg_stn_base && stn_starts.count(sid)) {
+                addLb("SEG_0", ss, std::max<int64_t>(0, stn_starts.at(sid) - seg_stn_base));
+            }
+            if (it.contains("time_window") && it["time_window"].is_object()) {
+                const std::string ref = it["time_window"].value("after_step_id", "");
+                if (!ref.empty() && seg_defined_ids.count(ref) > 0) {
+                    addLb(ref + ".end", ss, std::max<int64_t>(0, it["time_window"].value("at_least_ms", int64_t{0})));
+                }
+            }
+            addLb(ss, se, computeControllableDurationMsLocal(it));
+            prev_end_v = se;
+        }
+    }
+
+    std::unordered_map<std::string, int64_t> seg_dist;
+    for (const auto& v : verts) seg_dist[v] = 0;
+    for (std::size_t iter = 0; iter < verts.size(); ++iter) {
+        bool changed = false;
+        for (const auto& e : edges) {
+            if (seg_dist[e.from] + e.min_delay > seg_dist[e.to]) {
+                seg_dist[e.to] = seg_dist[e.from] + e.min_delay;
+                changed = true;
+            }
+        }
+        if (!changed) break;
+    }
+
+    auto appendDoneDeps = [&](const std::string& ref_id, std::vector<std::string>& deps_out) {
+        if (ref_id.empty()) return;
+        auto pit = parallel_branch_map.find(ref_id);
+        if (pit != parallel_branch_map.end()) {
+            for (const auto& bid : pit->second) deps_out.push_back(bid + ".done");
+        } else {
+            deps_out.push_back(ref_id + ".done");
+        }
+    };
+
+    const uint64_t rev = dispatcher_.bumpPlanRevision();
+    std::vector<nlohmann::json> descriptors;
+    std::string prev_seg_item_id;
+
+    auto buildSegDescriptor = [&](const nlohmann::json& st,
+                                  const std::string& parent_pid,
+                                  const nlohmann::json* parent_par_obj) {
+        const std::string sid = st.value("step_id", generateUniqueId("shard"));
+        const std::string node_name = resolveStepNodeName(st);
+        const int64_t target_ms = seg_dist.count(sid + ".start")
+            ? seg_dist[sid + ".start"]
+            : ((!parent_pid.empty() && seg_dist.count(parent_pid + ".start")) ? seg_dist[parent_pid + ".start"] : 0);
+
+        std::vector<std::string> deps;
+        if (st.contains("wait_deps") && st["wait_deps"].is_array()) {
+            for (const auto& d : st["wait_deps"]) {
+                if (d.is_string() && !d.get<std::string>().empty()) deps.push_back(d.get<std::string>());
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lk(table_sub_mtx_);
+            for (const auto& s : active_table_subs_) {
+                if (!s.stopped && !s.anchor_step_id.empty() &&
+                    (s.anchor_step_id == sid || (!parent_pid.empty() && s.anchor_step_id == parent_pid))) {
+                    deps.push_back(s.sub_id + ".ready");
+                }
+            }
+        }
+
+        std::string intra_ref;
+        if (st.contains("time_window") && st["time_window"].is_object()) {
+            const std::string r = st["time_window"].value("after_step_id", "");
+            if (!r.empty() && seg_defined_ids.count(r) > 0) intra_ref = r;
+        }
+        if (intra_ref.empty() && parent_par_obj != nullptr &&
+            parent_par_obj->contains("time_window") && (*parent_par_obj)["time_window"].is_object()) {
+            const std::string r = (*parent_par_obj)["time_window"].value("after_step_id", "");
+            if (!r.empty() && seg_defined_ids.count(r) > 0) intra_ref = r;
+        }
+        if (!intra_ref.empty()) {
+            appendDoneDeps(intra_ref, deps);
+        } else if (!prev_seg_item_id.empty()) {
+            appendDoneDeps(prev_seg_item_id, deps);
+        }
+
+        std::vector<std::string> uniq_deps;
+        std::set<std::string> seen_deps;
+        for (const auto& d : deps) {
+            if (!d.empty() && seen_deps.insert(d).second) uniq_deps.push_back(d);
+        }
+
+        std::vector<std::string> lock_prefixes;
+        std::string resolved_se = st.value("side_effect", "");
+        auto absorbCmdMeta = [&](const std::string& p) {
+            if (p.empty()) return;
+            auto meta = dispatcher_.globalTree().getCommandMetadata(p);
+            if (!meta.empty()) {
+                if (resolved_se.empty() && !meta.value("sideEffect", "").empty()) {
+                    resolved_se = meta.value("sideEffect", "");
+                }
+                if (meta.contains("lockPrefixes") && meta["lockPrefixes"].is_array()) {
+                    for (const auto& lp : meta["lockPrefixes"]) {
+                        if (lp.is_string() && !lp.get<std::string>().empty() &&
+                            std::find(lock_prefixes.begin(), lock_prefixes.end(), lp.get<std::string>()) == lock_prefixes.end()) {
+                            lock_prefixes.push_back(lp.get<std::string>());
+                        }
+                    }
+                }
+            }
+        };
+        if (st.contains("operations") && st["operations"].is_array() && !st["operations"].empty()) {
+            for (const auto& op : st["operations"]) {
+                if (op.is_object() && op.value("action", "exec") != "wait") {
+                    absorbCmdMeta(op.value("path", ""));
+                }
+            }
+        } else {
+            absorbCmdMeta(st.value("path", ""));
+        }
+        if (resolved_se.empty()) resolved_se = inferStepSideEffect(st);
+
+        nlohmann::json desc = {
+            {"shard_id", sid},
+            {"step_id", sid},
+            {"run_id", run_id},
+            {"stage", stage_name},
+            {"node_name", node_name},
+            {"plan_revision", rev},
+            {"target_ref_ms", target_ms},
+            {"t_plan_ms", target_ms},
+            {"guard_window_ms", st.value("guard_window_ms", spec_copy.value("guard_window_ms", 80))},
+            {"lease_freeze_ms", st.value("lease_freeze_ms", spec_copy.value("lease_freeze_ms", 10000))},
+            {"optional", st.value("optional", false)},
+            {"pair_id", st.value("pair_id", "")},
+            {"test_item", st.value("test_item", "")},
+            {"side_effect", resolved_se},
+            {"lock_prefixes", std::move(lock_prefixes)},
+            {"gate_condition_tree", st.value("gate_condition_tree", nlohmann::json::object())},
+            {"wait_deps", std::move(uniq_deps)},
+            {"step", st}
+        };
+        if (!parent_pid.empty()) {
+            desc["parent_parallel_id"] = parent_pid;
+        }
+        descriptors.push_back(std::move(desc));
+    };
+
+    for (const auto& it : filtered_seg_items) {
+        const std::string sid = it.value("step_id", "");
+        if (it.value("type", "") == "parallel" && it.contains("branches") && it["branches"].is_array()) {
+            for (const auto& br : it["branches"]) {
+                if (br.is_object()) buildSegDescriptor(br, sid, &it);
+            }
+        } else {
+            buildSegDescriptor(it, "", nullptr);
+        }
+        if (!sid.empty()) prev_seg_item_id = sid;
+    }
+
+    const bool ok = dispatchAndAwaitShardBatch(run_id, stage_name, rev, descriptors);
+    if (ok) {
+        for (const auto& it : filtered_seg_items) {
+            if (it.value("type", "") == "parallel" && !it.value("step_id", "").empty()) {
+                timeline_.recordStepCompleted(it.value("step_id", ""));
+            }
+        }
+    }
+    return ok;
+}
+
 bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                                            const std::string& stage_name,
                                            const nlohmann::json& items,
@@ -3499,7 +4391,73 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
         }
     };
 
-    for (const auto& raw_item : items) {
+    auto isSegmentPredispatchCandidate = [&](const nlohmann::json& cand_raw) -> bool {
+        if (!cand_raw.is_object()) return false;
+        if (isItemPrunedByRebind(cand_raw) || isCompanionOptionalSkipped(cand_raw)) return false;
+
+        // Do not predispatch across an active background legacy rebind_rule targeting this item
+        {
+            std::set<std::string> item_params;
+            collectRecursiveItemBoundParams(cand_raw, item_params);
+            std::lock_guard<std::mutex> lk(rebind_state_mtx_);
+            for (const auto& r : active_rebind_rules_) {
+                if (!r.triggered && item_params.count(r.target_param) > 0) {
+                    return false;
+                }
+            }
+        }
+
+        bool dummy_adj = false;
+        nlohmann::json mat = materializeItemWithRuntimeParams(cand_raw, dummy_adj);
+        const std::string t = mat.value("type", "step");
+        if (t == "parallel") {
+            if (!mat.contains("branches") || !mat["branches"].is_array() || mat["branches"].empty()) {
+                return false;
+            }
+            for (const auto& br : mat["branches"]) {
+                if (!isPureNodeActionStep(br) || resolveStepNodeName(br).empty()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return isPureNodeActionStep(mat) && !resolveStepNodeName(mat).empty();
+    };
+
+    auto hasRelativeUpperBoundWindow = [](const nlohmann::json& it) -> bool {
+        if (!it.is_object() || !it.contains("time_window") || !it["time_window"].is_object()) {
+            return false;
+        }
+        const auto& tw = it["time_window"];
+        const std::string ref_id = tw.value("after_step_id", tw.value("after_step", std::string{}));
+        const int64_t hi = tw.value("at_most_ms", tw.value("max_ms", int64_t{0}));
+        return !ref_id.empty() && ref_id != "X0" && ref_id != "STAGE_START" && hi > 0;
+    };
+
+    auto fitsPredispatchLeadBeforeUpperBound = [&](const nlohmann::json& raw_it) -> bool {
+        if (!hasRelativeUpperBoundWindow(raw_it)) return true;
+        bool dummy_adj = false;
+        nlohmann::json mat = materializeItemWithRuntimeParams(raw_it, dummy_adj);
+        const auto& tw = mat["time_window"];
+        const std::string ref_id = tw.value("after_step_id", tw.value("after_step", std::string{}));
+        const int64_t hi = tw.value("at_most_ms", tw.value("max_ms", int64_t{0}));
+        auto end_opt = timeline_.getStepEndSteadyMs(ref_id);
+        if (!end_opt.has_value()) return true;  // Missing anchor handled by timeline violation path
+        const int64_t now_elapsed = std::max<int64_t>(0, nowSteadyMs() - *end_opt);
+        if (now_elapsed > hi) return true;  // Already exceeded -> let resolveExternalTwLowerBound record violation
+        nlohmann::json spec_copy;
+        {
+            std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+            spec_copy = active_spec_;
+        }
+        int64_t est_lead = spec_copy.value("predispatch_lead_ms", int64_t{250});
+        est_lead = std::max<int64_t>(est_lead, static_cast<int64_t>(dispatcher_.simulatedJitterMaxMs()) + 120);
+        est_lead = std::max<int64_t>(est_lead, int64_t{50});
+        return (now_elapsed + est_lead + 25) <= hi;
+    };
+
+    for (std::size_t idx = 0; idx < items.size(); ++idx) {
+        const auto& raw_item = items[idx];
         if (!raw_item.is_object()) continue;
         if (!is_teardown && cancel_flag_.load()) {
             block_ok = false;
@@ -3509,6 +4467,34 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
         if (!is_teardown && timeline_conflict_.load()) {
             block_ok = false;
             break;
+        }
+
+        // Segment-level monotonic-clock predispatch for contiguous controllable tasks & parallel blocks
+        if (canUsePredispatchNow(is_teardown)) {
+            syncRebindBeforeItem(run_id, stage_name, raw_item);
+            if (isSegmentPredispatchCandidate(raw_item) && fitsPredispatchLeadBeforeUpperBound(raw_item)) {
+                std::vector<nlohmann::json> seg_batch;
+                std::size_t end_idx = idx;
+                const bool head_has_rel_upper = hasRelativeUpperBoundWindow(raw_item);
+                while (end_idx < items.size()) {
+                    const auto& next_raw = items[end_idx];
+                    if (end_idx > idx && (head_has_rel_upper || hasRelativeUpperBoundWindow(next_raw))) {
+                        break;
+                    }
+                    syncRebindBeforeItem(run_id, stage_name, next_raw);
+                    if (!isSegmentPredispatchCandidate(next_raw)) break;
+                    markItemStarted(next_raw);
+                    seg_batch.push_back(next_raw);
+                    ++end_idx;
+                }
+                const bool seg_ok = executeControllableSegmentPredispatch(run_id, stage_name, seg_batch);
+                idx = end_idx - 1;
+                if (!seg_ok) {
+                    block_ok = false;
+                    if (stage_name == "环境准备" || !is_teardown) break;
+                }
+                continue;
+            }
         }
 
         const std::string sid = raw_item.value("step_id", "S");
@@ -3828,7 +4814,7 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                             sres["output"]["adjusted_by_rebind"] = true;
                             sres["output"]["exec_status"] = "EXECUTED_AFTER_ADJUST";
                             const std::string t_item = br.value("test_item", "");
-                            if (stage_name == "测试执行" && !t_item.empty()) {
+                            if (isBusinessStage(stage_name) && !t_item.empty()) {
                                 recordPresetItemOutcome({
                                     {"run_id", run_id},
                                     {"item_id", t_item},
@@ -3858,6 +4844,84 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
 
         beforeAnchorStepInWalker(sid);
 
+        if (itype == "retrieve_assign") {
+            bool rok = executeRetrieveAssignItem(run_id, stage_name, raw_item, is_teardown);
+            if (!rok) {
+                block_ok = false;
+                if (stage_name == "环境准备") break;
+            }
+            continue;
+        }
+
+        // Center wait / wait_until synchronization barrier (non-scoring)
+        if (itype == "wait" ||
+            (resolveStepNodeName(item).empty() &&
+             (item.value("action", "") == "wait" || item.value("action", "") == "wait_until"))) {
+            updateStepState(sid, "running", "中心控制端同步等待中");
+            const int64_t wt0 = nowEpochMs();
+            const int64_t ws0 = nowSteadyUs();
+            bool wok = true;
+            std::string wmsg;
+            if (item.value("action", "wait") == "wait_until") {
+                const int64_t tmo = std::max<int64_t>(100, item.value("timeout_ms", int64_t{30000}));
+                const int64_t poll_ms = std::max<int64_t>(80, item.value("poll_ms", int64_t{200}));
+                const int64_t dl = nowSteadyMs() + tmo;
+                wok = false;
+                while (!cancel_flag_.load()) {
+                    if (assertion_eval_.evaluateConditionNow(item, wmsg, true)) {
+                        wok = true;
+                        wmsg = "同步等待条件满足: " + wmsg;
+                        break;
+                    }
+                    const int64_t cur = nowSteadyMs();
+                    if (cur >= dl) break;
+                    const int64_t sl = std::min<int64_t>(poll_ms, dl - cur);
+                    int64_t waited = 0;
+                    while (waited < sl && !cancel_flag_.load()) {
+                        const int64_t chunk = std::min<int64_t>(25, sl - waited);
+                        std::this_thread::sleep_for(std::chrono::milliseconds(chunk));
+                        waited += chunk;
+                    }
+                }
+                if (!wok) {
+                    wmsg = cancel_flag_.load() ? "同步等待被取消" : ("同步等待条件超时 (" + std::to_string(tmo) + "ms): " + wmsg);
+                }
+            } else {
+                const int64_t dur = std::max<int64_t>(0, item.value("duration_ms", int64_t{0}));
+                int64_t waited = 0;
+                while (waited < dur && !(cancel_flag_.load() && !is_teardown)) {
+                    const int64_t chunk = std::min<int64_t>(25, dur - waited);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(chunk));
+                    waited += chunk;
+                }
+                wok = is_teardown || !cancel_flag_.load();
+                wmsg = wok ? ("固定等待完成 (" + std::to_string(dur) + "ms)") : "固定等待被取消";
+            }
+
+            nlohmann::json wres = {
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"step_id", sid},
+                {"name", sname},
+                {"node_name", "中心控制端"},
+                {"action", item.value("action", "wait")},
+                {"path", item.value("path", "")},
+                {"ok", wok},
+                {"message", wmsg},
+                {"start_epoch_ms", wt0},
+                {"end_epoch_ms", nowEpochMs()},
+                {"duration_ms", static_cast<double>(nowSteadyUs() - ws0) / 1000.0}
+            };
+            store_.insertStepLog(wres);
+            updateStepState(sid, wok ? "passed" : "failed", wmsg);
+            recordStepOutcome(stage_name, item, wres);
+            if (!wok) {
+                block_ok = false;
+                if (!is_teardown) break;
+            }
+            continue;
+        }
+
         if (itype == "assertion") {
             if (!is_teardown && was_adjusted_by_rebind) {
                 std::lock_guard<std::mutex> lk(rebind_state_mtx_);
@@ -3867,7 +4931,7 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
             auto ares = assertion_eval_.evaluate(run_id, stage_name, item, cancel_flag_);
             store_.insertAssertionResult(ares);
             ws_server_.broadcastEvent("assertion_result", ares);
-            if (!is_teardown && was_adjusted_by_rebind && stage_name == "测试执行") {
+            if (!is_teardown && was_adjusted_by_rebind && isBusinessStage(stage_name)) {
                 const std::string t_item = item.value("test_item", "");
                 const std::string preset_key = !t_item.empty() ? t_item : sid;
                 recordPresetItemOutcome({
@@ -3953,7 +5017,7 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
             sres["output"]["adjusted_by_rebind"] = true;
             sres["output"]["exec_status"] = "EXECUTED_AFTER_ADJUST";
             const std::string t_item = item.value("test_item", "");
-            if (stage_name == "测试执行" && !t_item.empty()) {
+            if (isBusinessStage(stage_name) && !t_item.empty()) {
                 recordPresetItemOutcome({
                     {"run_id", run_id},
                     {"item_id", t_item},
@@ -4043,7 +5107,9 @@ bool StageScheduler::runStageItems(const std::string& run_id,
     };
     std::unordered_map<std::string, NodeSampleSpec> per_node_samples;
     for (const auto& sr : sampling_rules) {
-        if (!sr.is_object() || sr.value("stage", "") != stage_name) continue;
+        if (!sr.is_object()) continue;
+        const std::string sr_stg = sr.value("stage", "");
+        if (sr_stg != stage_name && !(isBusinessStage(stage_name) && sr_stg == "*")) continue;
         int iv = sr.value("interval_ms", 500);
         int bs = (sr.contains("batch_size") && sr["batch_size"].is_number_integer())
             ? sr["batch_size"].get<int>()
@@ -4137,17 +5203,16 @@ bool StageScheduler::runStageItems(const std::string& run_id,
     // Gracefully wait for already-triggered in-flight watcher actions and unregister stage watchers
     event_watcher_.stopStageWatchers();
 
-    // Wait out remaining table coverage window (if stage succeeded and not cancelled) and flush/stop all subscriptions
-    awaitAndStopStageTableSubscriptions(stage_ok && !is_teardown);
+    // Wait out remaining phase-scoped table coverage window (leaving cross-phase "*" subscriptions active)
+    awaitAndStopStageTableSubscriptions(stage_ok && !is_teardown, false);
 
     {
         std::lock_guard<std::mutex> lk(run_ctx_mtx_);
         if (stage_name == "环境准备" && (run_ctx_.setup_failures > 0 || run_ctx_.timeline_conflict)) {
             stage_ok = false;
-        } else if (stage_name == "测试执行" &&
-                   (run_ctx_.exec_hard_step_failed || run_ctx_.exec_gatekeeper_rejected ||
-                    run_ctx_.exec_failed_assertions > 0 ||
-                    run_ctx_.exec_node_offline || run_ctx_.timeline_conflict)) {
+        } else if (isBusinessStage(stage_name) && !stage_ok) {
+            stage_ok = false;
+        } else if (isBusinessStage(stage_name) && run_ctx_.timeline_conflict) {
             stage_ok = false;
         }
     }
@@ -4183,50 +5248,96 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
     const auto stages = spec.value("stages", nlohmann::json::object());
     const auto sampling_rules = spec.value("sampling_rules", nlohmann::json::array());
     const auto event_watchers = spec.value("event_watchers", nlohmann::json::array());
+    const auto phase_order = resolveRunPhaseOrder(spec);
 
-    // Stage 1: 环境准备
-    bool setup_ok = runStageItems(
-        run_id, "环境准备",
-        stages.value("环境准备", nlohmann::json::array()),
-        sampling_rules,
-        event_watchers,
-        extractStageTableSubscriptions(spec, "环境准备"),
-        extractStageRebindRules(spec, "环境准备"));
+    bool has_setup = false;
+    bool has_cleanup = false;
+    std::vector<std::string> business_phases;
+    for (const auto& ph : phase_order) {
+        if (ph == "环境准备") has_setup = true;
+        else if (ph == "环境清理") has_cleanup = true;
+        else business_phases.push_back(ph);
+    }
+
+    bool setup_ok = true;
+    if (has_setup) {
+        setup_ok = runStageItems(
+            run_id, "环境准备",
+            stages.value("环境准备", nlohmann::json::array()),
+            sampling_rules,
+            event_watchers,
+            extractStageTableSubscriptions(spec, "环境准备"),
+            extractStageRebindRules(spec, "环境准备"));
+    }
 
     bool exec_ok = true;
     if (!setup_ok) {
         {
             std::lock_guard<std::mutex> lk(state_mtx_);
-            active_state_["stage_statuses"]["测试执行"] = "skipped";
+            for (const auto& bph : business_phases) {
+                active_state_["stage_statuses"][bph] = "skipped";
+            }
         }
         std::string fmsg;
         {
             std::lock_guard<std::mutex> lk(run_ctx_mtx_);
             fmsg = run_ctx_.failure_msg;
         }
-        LOG_WARN("StageScheduler", "环境准备未通过，跳过测试执行阶段并直接进入环境清理: " + fmsg);
+        LOG_WARN("StageScheduler", "环境准备未通过，跳过全部业务阶段并直接进入环境清理: " + fmsg);
     } else if (!cancel_flag_.load() && !timeline_conflict_.load()) {
-        // Stage 2: 测试执行
-        exec_ok = runStageItems(
-            run_id, "测试执行",
-            stages.value("测试执行", nlohmann::json::array()),
-            sampling_rules,
-            event_watchers,
-            extractStageTableSubscriptions(spec, "测试执行"),
-            extractStageRebindRules(spec, "测试执行"));
+        // Start top-level cross-phase ("*") DataTable subscriptions before the first business phase
+        const nlohmann::json cross_subs =
+            materializeTableSubscriptionsWithRuntimeParams(extractStageTableSubscriptions(spec, "*"));
+        if (!cross_subs.empty()) {
+            const std::string anchor_phase = business_phases.empty() ? "测试执行" : business_phases.front();
+            if (!startStageTableSubscriptions(run_id, anchor_phase, cross_subs, false, true)) {
+                exec_ok = false;
+            }
+        }
+
+        if (exec_ok) {
+            for (std::size_t pi = 0; pi < business_phases.size(); ++pi) {
+                const std::string& bph = business_phases[pi];
+                if (cancel_flag_.load() || timeline_conflict_.load()) {
+                    exec_ok = false;
+                }
+                if (!exec_ok) {
+                    std::lock_guard<std::mutex> lk(state_mtx_);
+                    active_state_["stage_statuses"][bph] = "skipped";
+                    continue;
+                }
+                const bool ph_ok = runStageItems(
+                    run_id, bph,
+                    stages.value(bph, nlohmann::json::array()),
+                    sampling_rules,
+                    event_watchers,
+                    extractStageTableSubscriptions(spec, bph),
+                    extractStageRebindRules(spec, bph));
+                if (!ph_ok) {
+                    exec_ok = false;
+                }
+            }
+        }
+
+        // Wait out remaining coverage on cross-phase ("*") subscriptions and close them before cleanup
+        awaitAndStopStageTableSubscriptions(exec_ok && !cancel_flag_.load() && !timeline_conflict_.load(), true);
     }
 
     // Synchronously stop & flush active stage sampling before teardown
     dispatcher_.stopAllNodesSampling();
 
-    // Stage 3: 环境清理 (ALWAYS runs even on setup error, timeline conflict, test failure, or cancellation!)
-    bool td_ok = runStageItems(
-        run_id, "环境清理",
-        stages.value("环境清理", nlohmann::json::array()),
-        sampling_rules,
-        nlohmann::json::array(),
-        extractStageTableSubscriptions(spec, "环境清理"),
-        nlohmann::json::array());
+    // Teardown / cleanup phase (ALWAYS runs even on setup error, timeline conflict, test failure, or cancellation!)
+    bool td_ok = true;
+    if (has_cleanup || stages.contains("环境清理")) {
+        td_ok = runStageItems(
+            run_id, "环境清理",
+            stages.value("环境清理", nlohmann::json::array()),
+            sampling_rules,
+            nlohmann::json::array(),
+            extractStageTableSubscriptions(spec, "环境清理"),
+            nlohmann::json::array());
+        awaitAndStopStageTableSubscriptions(false, true);
+    }
 
     // Ensure any sampling configured during teardown is also synchronously stopped & persisted before clearActiveRun
     dispatcher_.stopAllNodesSampling();

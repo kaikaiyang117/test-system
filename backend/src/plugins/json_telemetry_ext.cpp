@@ -108,9 +108,9 @@ public:
         cfg_ = node_config;
         tree_ptr_ = &tree;
         node_name_ = cfg_.value("name", "node");
-        business_subtree_ = cfg_.value("business_subtree", "协同业务状态");
-        if (business_subtree_.empty()) business_subtree_ = "协同业务状态";
-        base_path_ = "/root/" + node_name_ + "/" + business_subtree_;
+        support_path_ = "/root/" + node_name_ + "/被测软件/基础支撑软件";
+        base_path_ = "/root/" + node_name_ + "/被测软件/业务功能服务";
+        input_ctrl_path_ = "/root/" + node_name_ + "/测试站组件/测试输入控制";
 
         state_file_ = cfg_.value("state_file", "");
         command_file_ = cfg_.value("command_file", "");
@@ -118,7 +118,9 @@ public:
         control_port_ = cfg_.value("control_http_port", 0);
         control_path_ = cfg_.value("control_http_path", "/command");
 
+        tree.ensureObject(support_path_);
         tree.ensureObject(base_path_);
+        tree.ensureObject(input_ctrl_path_);
 
         if (cfg_.contains("watched_attributes") && cfg_["watched_attributes"].is_array()) {
             for (const auto& item : cfg_["watched_attributes"]) {
@@ -140,7 +142,7 @@ public:
                 }
                 if (spec.local_name.empty()) continue;
                 tree.registerAttribute(
-                    base_path_ + "/" + spec.local_name,
+                    ((spec.local_name == "业务服务在线") ? support_path_ : base_path_) + "/" + spec.local_name,
                     spec.data_type,
                     spec.default_value,
                     true);
@@ -200,8 +202,11 @@ public:
                     }
                 }
 
+                const std::string cmd_se = cmd.value(
+                    "side_effect",
+                    (action_type == "preset_assemble") ? "idempotent" : "non_idempotent");
                 tree.registerCommand(
-                    base_path_ + "/" + cmd_name,
+                    input_ctrl_path_ + "/" + cmd_name,
                     param_defs,
                     [this, cmd_name, action_type, default_args, success_tpl, timeout_ms, cmd_host, cmd_port, cmd_path](
                         const nlohmann::json& args) -> CommandResult {
@@ -276,8 +281,9 @@ public:
                         return {false, "未配置 control_http_port 或 command_file", {}};
                     },
                     desc,
-                    {},
-                    timeout_ms);
+                    {input_ctrl_path_ + "/" + cmd_name},
+                    timeout_ms,
+                    cmd_se);
             }
         }
 
@@ -305,7 +311,7 @@ public:
             const nlohmann::json* val_ptr = resolveJsonSubPath(state_doc, attr.source_path);
             if (!val_ptr) continue;
             tree.setAttributeValue(
-                base_path_ + "/" + attr.local_name,
+                ((attr.local_name == "业务服务在线") ? support_path_ : base_path_) + "/" + attr.local_name,
                 coerceJsonValue(*val_ptr, attr.data_type, attr.default_value));
         }
 
@@ -364,7 +370,9 @@ private:
     ResourceTree* tree_ptr_ = nullptr;
     std::string node_name_;
     std::string business_subtree_;
+    std::string support_path_;
     std::string base_path_;
+    std::string input_ctrl_path_;
     std::string state_file_;
     std::string command_file_;
     std::string control_host_ = "127.0.0.1";

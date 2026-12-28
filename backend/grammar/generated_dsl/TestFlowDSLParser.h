@@ -13,37 +13,35 @@ namespace thesis_dsl {
 class  TestFlowDSLParser : public antlr4::Parser {
 public:
   enum {
-    CASE_KW = 1, PARAM_KW = 2, STAGE_KW = 3, STAGE_SETUP = 4, STAGE_EXEC = 5, 
-    STAGE_CLEANUP = 6, SAMPLE_KW = 7, PERIOD_KW = 8, STEP_KW = 9, CALL_KW = 10, 
-    FAULT_KW = 11, WAIT_UNTIL_KW = 12, WAIT_KW = 13, TIMEOUT_KW = 14, DRMS_RAW_STMT = 15, 
-    DRMS_KW = 16, ASSERT_KW = 17, WITHIN_KW = 18, HOLD_KW = 19, OBSERVE_KW = 20, 
-    WINDOW_KW = 21, AFTER_KW = 22, WHEN_KW = 23, DELAY_KW = 24, PARALLEL_KW = 25, 
-    IF_KW = 26, ELSE_KW = 27, BUDGET_KW = 28, SYNC_TOL_KW = 29, SUBSCRIBE_KW = 30, 
-    LEAD_KW = 31, COVER_KW = 32, UNTIL_COND_KW = 33, TEST_ITEM_KW = 34, 
-    OPTIONAL_KW = 35, SIDE_EFFECT_KW = 36, PAIR_KW = 37, GATE_KW = 38, REBIND_KW = 39, 
-    READINESS_KW = 40, CONTAINS_KW = 41, ERR_LE_KW = 42, TRUE_KW = 43, FALSE_KW = 44, 
-    NULL_KW = 45, ARROW = 46, AND = 47, OR = 48, EQEQ = 49, NEQ = 50, GTE = 51, 
-    LTE = 52, EQ = 53, GT = 54, LT = 55, LBRACE = 56, RBRACE = 57, LBRACKET = 58, 
-    RBRACKET = 59, LPAREN = 60, RPAREN = 61, COMMA = 62, COLON = 63, SEMI = 64, 
-    RESOURCE_PATH = 65, PARAM_DURATION_MS = 66, PARAM_REF = 67, DURATION_MS = 68, 
-    FLOAT = 69, INTEGER = 70, STRING = 71, IDENT = 72, WS = 73, HASH_COMMENT = 74, 
-    SLASH_COMMENT = 75, DASH_COMMENT = 76, BLOCK_COMMENT = 77
+    CASE_KW = 1, ROLE_KW = 2, PARAM_KW = 3, SETUP_KW = 4, PHASE_KW = 5, 
+    CLEANUP_KW = 6, BUDGET_KW = 7, TARGET_KW = 8, HOST_KW = 9, SUBSCRIBE_KW = 10, 
+    FROM_KW = 11, PERIOD_KW = 12, START_KW = 13, BEFORE_KW = 14, DURATION_KW = 15, 
+    SETUP_BUDGET_KW = 16, UNTIL_KW = 17, WHEN_KW = 18, DELAY_KW = 19, RETRIEVE_KW = 20, 
+    TASK_KW = 21, ON_KW = 22, WINDOW_KW = 23, AFTER_KW = 24, SYNC_KW = 25, 
+    ITEM_KW = 26, EXEC_KW = 27, WITH_KW = 28, GUARD_KW = 29, WAIT_KW = 30, 
+    TIMEOUT_KW = 31, ASSERT_KW = 32, WITHIN_KW = 33, HOLD_KW = 34, OBSERVE_KW = 35, 
+    PARALLEL_KW = 36, IF_KW = 37, ELSE_KW = 38, OPTIONAL_KW = 39, ABS_DIFF_KW = 40, 
+    CONTAINS_KW = 41, TRUE_KW = 42, FALSE_KW = 43, NULL_KW = 44, AND = 45, 
+    OR = 46, EQEQ = 47, NEQ = 48, GTE = 49, LTE = 50, EQ = 51, GT = 52, 
+    LT = 53, LBRACE = 54, RBRACE = 55, LBRACKET = 56, RBRACKET = 57, LPAREN = 58, 
+    RPAREN = 59, COMMA = 60, COLON = 61, SEMI = 62, RESOURCE_PATH = 63, 
+    PARAM_DURATION_LIT = 64, PARAM_REF = 65, DURATION_LIT = 66, FLOAT = 67, 
+    INTEGER = 68, STRING = 69, IDENT = 70, WS = 71, DASH_COMMENT = 72, HASH_COMMENT = 73, 
+    SLASH_COMMENT = 74, BLOCK_COMMENT = 75
   };
 
   enum {
-    RuleScript = 0, RuleCaseHeader = 1, RuleParamDecl = 2, RuleStageBlock = 3, 
-    RuleStageName = 4, RuleStageElement = 5, RuleSampleDecl = 6, RuleTableSubscribeClause = 7, 
-    RuleTableSubscribeDecl = 8, RuleRebindDecl = 9, RuleEventWatcherDecl = 10, 
-    RuleStageItem = 11, RuleTimeWindowClause = 12, RuleStepModifier = 13, 
-    RuleStepStmt = 14, RuleLegacyBranchStmt = 15, RuleParallelBlock = 16, 
-    RuleParallelItem = 17, RuleIfBlock = 18, RuleElseClause = 19, RuleActionBody = 20, 
-    RuleCallAction = 21, RuleFaultAction = 22, RuleWaitAction = 23, RuleWaitUntilAction = 24, 
-    RuleDrmsAction = 25, RuleAssertAction = 26, RuleAssertTiming = 27, RuleObserveClause = 28, 
-    RuleConditionExpr = 29, RuleAtomicCondition = 30, RuleCompareOp = 31, 
-    RuleNodeList = 32, RuleBracketTarget = 33, RuleNodeRef = 34, RuleStepId = 35, 
-    RulePathExpr = 36, RuleDurationVal = 37, RuleScalarNumber = 38, RuleTextValue = 39, 
-    RuleJsonObject = 40, RuleJsonPair = 41, RuleJsonKey = 42, RuleJsonValue = 43, 
-    RuleJsonArray = 44, RuleLiteralValue = 45
+    RuleScript = 0, RuleCaseHeader = 1, RuleTopElement = 2, RuleRoleDecl = 3, 
+    RuleParamDecl = 4, RuleSetupBlock = 5, RulePhaseBlock = 6, RuleCleanupBlock = 7, 
+    RulePhaseClause = 8, RulePhaseElement = 9, RuleSubscribeDecl = 10, RuleSubscribeTargets = 11, 
+    RuleSubClause = 12, RuleWhenDecl = 13, RuleFlowStmt = 14, RuleRetrieveAssignStmt = 15, 
+    RuleTaskBlock = 16, RuleTaskClause = 17, RuleNodeTarget = 18, RuleNodeRef = 19, 
+    RuleLocalOp = 20, RuleWaitStmt = 21, RuleAssertStmt = 22, RuleAssertClause = 23, 
+    RuleParallelBlock = 24, RuleParallelClause = 25, RuleIfBlock = 26, RuleElseClause = 27, 
+    RuleOptionalBlock = 28, RuleConditionExpr = 29, RuleAtomicCondition = 30, 
+    RuleExprOperand = 31, RuleCompareOp = 32, RuleStepId = 33, RulePathExpr = 34, 
+    RuleDurationVal = 35, RuleScalarNumber = 36, RuleJsonObject = 37, RuleJsonPair = 38, 
+    RuleJsonKey = 39, RuleJsonValue = 40, RuleJsonArray = 41, RuleLiteralValue = 42
   };
 
   explicit TestFlowDSLParser(antlr4::TokenStream *input);
@@ -65,44 +63,41 @@ public:
 
   class ScriptContext;
   class CaseHeaderContext;
+  class TopElementContext;
+  class RoleDeclContext;
   class ParamDeclContext;
-  class StageBlockContext;
-  class StageNameContext;
-  class StageElementContext;
-  class SampleDeclContext;
-  class TableSubscribeClauseContext;
-  class TableSubscribeDeclContext;
-  class RebindDeclContext;
-  class EventWatcherDeclContext;
-  class StageItemContext;
-  class TimeWindowClauseContext;
-  class StepModifierContext;
-  class StepStmtContext;
-  class LegacyBranchStmtContext;
+  class SetupBlockContext;
+  class PhaseBlockContext;
+  class CleanupBlockContext;
+  class PhaseClauseContext;
+  class PhaseElementContext;
+  class SubscribeDeclContext;
+  class SubscribeTargetsContext;
+  class SubClauseContext;
+  class WhenDeclContext;
+  class FlowStmtContext;
+  class RetrieveAssignStmtContext;
+  class TaskBlockContext;
+  class TaskClauseContext;
+  class NodeTargetContext;
+  class NodeRefContext;
+  class LocalOpContext;
+  class WaitStmtContext;
+  class AssertStmtContext;
+  class AssertClauseContext;
   class ParallelBlockContext;
-  class ParallelItemContext;
+  class ParallelClauseContext;
   class IfBlockContext;
   class ElseClauseContext;
-  class ActionBodyContext;
-  class CallActionContext;
-  class FaultActionContext;
-  class WaitActionContext;
-  class WaitUntilActionContext;
-  class DrmsActionContext;
-  class AssertActionContext;
-  class AssertTimingContext;
-  class ObserveClauseContext;
+  class OptionalBlockContext;
   class ConditionExprContext;
   class AtomicConditionContext;
+  class ExprOperandContext;
   class CompareOpContext;
-  class NodeListContext;
-  class BracketTargetContext;
-  class NodeRefContext;
   class StepIdContext;
   class PathExprContext;
   class DurationValContext;
   class ScalarNumberContext;
-  class TextValueContext;
   class JsonObjectContext;
   class JsonPairContext;
   class JsonKeyContext;
@@ -116,10 +111,8 @@ public:
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *EOF();
     CaseHeaderContext *caseHeader();
-    std::vector<ParamDeclContext *> paramDecl();
-    ParamDeclContext* paramDecl(size_t i);
-    std::vector<StageBlockContext *> stageBlock();
-    StageBlockContext* stageBlock(size_t i);
+    std::vector<TopElementContext *> topElement();
+    TopElementContext* topElement(size_t i);
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -133,7 +126,7 @@ public:
     CaseHeaderContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *CASE_KW();
-    TextValueContext *textValue();
+    antlr4::tree::TerminalNode *STRING();
     antlr4::tree::TerminalNode *SEMI();
 
 
@@ -142,6 +135,42 @@ public:
   };
 
   CaseHeaderContext* caseHeader();
+
+  class  TopElementContext : public antlr4::ParserRuleContext {
+  public:
+    TopElementContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    RoleDeclContext *roleDecl();
+    ParamDeclContext *paramDecl();
+    SubscribeDeclContext *subscribeDecl();
+    SetupBlockContext *setupBlock();
+    PhaseBlockContext *phaseBlock();
+    CleanupBlockContext *cleanupBlock();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  TopElementContext* topElement();
+
+  class  RoleDeclContext : public antlr4::ParserRuleContext {
+  public:
+    RoleDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *ROLE_KW();
+    antlr4::tree::TerminalNode *IDENT();
+    antlr4::tree::TerminalNode *EQ();
+    antlr4::tree::TerminalNode *STRING();
+    JsonArrayContext *jsonArray();
+    antlr4::tree::TerminalNode *SEMI();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  RoleDeclContext* roleDecl();
 
   class  ParamDeclContext : public antlr4::ParserRuleContext {
   public:
@@ -161,141 +190,112 @@ public:
 
   ParamDeclContext* paramDecl();
 
-  class  StageBlockContext : public antlr4::ParserRuleContext {
+  class  SetupBlockContext : public antlr4::ParserRuleContext {
   public:
-    StageBlockContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    SetupBlockContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *STAGE_KW();
-    StageNameContext *stageName();
+    antlr4::tree::TerminalNode *SETUP_KW();
     antlr4::tree::TerminalNode *LBRACE();
     antlr4::tree::TerminalNode *RBRACE();
-    antlr4::tree::TerminalNode *BUDGET_KW();
-    DurationValContext *durationVal();
-    std::vector<StageElementContext *> stageElement();
-    StageElementContext* stageElement(size_t i);
-    antlr4::tree::TerminalNode *COLON();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  StageBlockContext* stageBlock();
-
-  class  StageNameContext : public antlr4::ParserRuleContext {
-  public:
-    StageNameContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *STAGE_SETUP();
-    antlr4::tree::TerminalNode *STAGE_EXEC();
-    antlr4::tree::TerminalNode *STAGE_CLEANUP();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  StageNameContext* stageName();
-
-  class  StageElementContext : public antlr4::ParserRuleContext {
-  public:
-    StageElementContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    SampleDeclContext *sampleDecl();
-    TableSubscribeDeclContext *tableSubscribeDecl();
-    RebindDeclContext *rebindDecl();
-    EventWatcherDeclContext *eventWatcherDecl();
-    StageItemContext *stageItem();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  StageElementContext* stageElement();
-
-  class  SampleDeclContext : public antlr4::ParserRuleContext {
-  public:
-    SampleDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *SAMPLE_KW();
-    NodeListContext *nodeList();
-    antlr4::tree::TerminalNode *PERIOD_KW();
-    DurationValContext *durationVal();
-    antlr4::tree::TerminalNode *LBRACE();
-    std::vector<antlr4::tree::TerminalNode *> RESOURCE_PATH();
-    antlr4::tree::TerminalNode* RESOURCE_PATH(size_t i);
-    antlr4::tree::TerminalNode *RBRACE();
+    std::vector<PhaseClauseContext *> phaseClause();
+    PhaseClauseContext* phaseClause(size_t i);
+    std::vector<PhaseElementContext *> phaseElement();
+    PhaseElementContext* phaseElement(size_t i);
     std::vector<antlr4::tree::TerminalNode *> COMMA();
     antlr4::tree::TerminalNode* COMMA(size_t i);
-    antlr4::tree::TerminalNode *COLON();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  SampleDeclContext* sampleDecl();
+  SetupBlockContext* setupBlock();
 
-  class  TableSubscribeClauseContext : public antlr4::ParserRuleContext {
+  class  PhaseBlockContext : public antlr4::ParserRuleContext {
   public:
-    TableSubscribeClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    PhaseBlockContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    TimeWindowClauseContext *timeWindowClause();
-    antlr4::tree::TerminalNode *LEAD_KW();
-    DurationValContext *durationVal();
-    antlr4::tree::TerminalNode *AFTER_KW();
-    StepIdContext *stepId();
-    antlr4::tree::TerminalNode *COVER_KW();
-    antlr4::tree::TerminalNode *PERIOD_KW();
-    antlr4::tree::TerminalNode *BUDGET_KW();
-    antlr4::tree::TerminalNode *UNTIL_COND_KW();
-    ConditionExprContext *conditionExpr();
+    antlr4::tree::TerminalNode *PHASE_KW();
+    antlr4::tree::TerminalNode *STRING();
+    antlr4::tree::TerminalNode *LBRACE();
+    antlr4::tree::TerminalNode *RBRACE();
+    std::vector<PhaseClauseContext *> phaseClause();
+    PhaseClauseContext* phaseClause(size_t i);
+    std::vector<PhaseElementContext *> phaseElement();
+    PhaseElementContext* phaseElement(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  TableSubscribeClauseContext* tableSubscribeClause();
+  PhaseBlockContext* phaseBlock();
 
-  class  TableSubscribeDeclContext : public antlr4::ParserRuleContext {
+  class  CleanupBlockContext : public antlr4::ParserRuleContext {
   public:
-    TableSubscribeDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    CleanupBlockContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *CLEANUP_KW();
+    antlr4::tree::TerminalNode *LBRACE();
+    antlr4::tree::TerminalNode *RBRACE();
+    std::vector<PhaseClauseContext *> phaseClause();
+    PhaseClauseContext* phaseClause(size_t i);
+    std::vector<PhaseElementContext *> phaseElement();
+    PhaseElementContext* phaseElement(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  CleanupBlockContext* cleanupBlock();
+
+  class  PhaseClauseContext : public antlr4::ParserRuleContext {
+  public:
+    PhaseClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *BUDGET_KW();
+    DurationValContext *durationVal();
+    antlr4::tree::TerminalNode *TARGET_KW();
+    antlr4::tree::TerminalNode *ROLE_KW();
+    antlr4::tree::TerminalNode *HOST_KW();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  PhaseClauseContext* phaseClause();
+
+  class  PhaseElementContext : public antlr4::ParserRuleContext {
+  public:
+    PhaseElementContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    SubscribeDeclContext *subscribeDecl();
+    WhenDeclContext *whenDecl();
+    FlowStmtContext *flowStmt();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  PhaseElementContext* phaseElement();
+
+  class  SubscribeDeclContext : public antlr4::ParserRuleContext {
+  public:
+    SubscribeDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *SUBSCRIBE_KW();
+    antlr4::tree::TerminalNode *FROM_KW();
+    SubscribeTargetsContext *subscribeTargets();
     StepIdContext *stepId();
-    NodeListContext *nodeList();
-    PathExprContext *pathExpr();
-    std::vector<TableSubscribeClauseContext *> tableSubscribeClause();
-    TableSubscribeClauseContext* tableSubscribeClause(size_t i);
-    antlr4::tree::TerminalNode *SEMI();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  TableSubscribeDeclContext* tableSubscribeDecl();
-
-  class  RebindDeclContext : public antlr4::ParserRuleContext {
-  public:
-    RebindDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *REBIND_KW();
-    StepIdContext *stepId();
-    antlr4::tree::TerminalNode *WHEN_KW();
-    antlr4::tree::TerminalNode *LPAREN();
-    std::vector<ConditionExprContext *> conditionExpr();
-    ConditionExprContext* conditionExpr(size_t i);
-    antlr4::tree::TerminalNode *RPAREN();
-    antlr4::tree::TerminalNode *PARAM_KW();
-    antlr4::tree::TerminalNode *IDENT();
-    antlr4::tree::TerminalNode *EQ();
-    PathExprContext *pathExpr();
-    antlr4::tree::TerminalNode *READINESS_KW();
-    antlr4::tree::TerminalNode *LBRACE();
-    antlr4::tree::TerminalNode *RBRACE();
+    std::vector<SubClauseContext *> subClause();
+    SubClauseContext* subClause(size_t i);
     antlr4::tree::TerminalNode *SEMI();
     std::vector<antlr4::tree::TerminalNode *> COMMA();
     antlr4::tree::TerminalNode* COMMA(size_t i);
@@ -305,53 +305,142 @@ public:
    
   };
 
-  RebindDeclContext* rebindDecl();
+  SubscribeDeclContext* subscribeDecl();
 
-  class  EventWatcherDeclContext : public antlr4::ParserRuleContext {
+  class  SubscribeTargetsContext : public antlr4::ParserRuleContext {
   public:
-    EventWatcherDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    SubscribeTargetsContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *LBRACE();
+    std::vector<PathExprContext *> pathExpr();
+    PathExprContext* pathExpr(size_t i);
+    antlr4::tree::TerminalNode *RBRACE();
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  SubscribeTargetsContext* subscribeTargets();
+
+  class  SubClauseContext : public antlr4::ParserRuleContext {
+  public:
+    SubClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *PERIOD_KW();
+    std::vector<DurationValContext *> durationVal();
+    DurationValContext* durationVal(size_t i);
+    antlr4::tree::TerminalNode *START_KW();
+    antlr4::tree::TerminalNode *BEFORE_KW();
+    StepIdContext *stepId();
+    antlr4::tree::TerminalNode *DURATION_KW();
+    antlr4::tree::TerminalNode *SETUP_BUDGET_KW();
+    antlr4::tree::TerminalNode *WINDOW_KW();
+    antlr4::tree::TerminalNode *LBRACKET();
+    antlr4::tree::TerminalNode *COMMA();
+    antlr4::tree::TerminalNode *RBRACKET();
+    antlr4::tree::TerminalNode *AFTER_KW();
+    antlr4::tree::TerminalNode *UNTIL_KW();
+    antlr4::tree::TerminalNode *LPAREN();
+    ConditionExprContext *conditionExpr();
+    antlr4::tree::TerminalNode *RPAREN();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  SubClauseContext* subClause();
+
+  class  WhenDeclContext : public antlr4::ParserRuleContext {
+  public:
+    WhenDeclContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *WHEN_KW();
     antlr4::tree::TerminalNode *LPAREN();
     ConditionExprContext *conditionExpr();
     antlr4::tree::TerminalNode *RPAREN();
-    antlr4::tree::TerminalNode *ARROW();
-    ActionBodyContext *actionBody();
     antlr4::tree::TerminalNode *LBRACE();
     antlr4::tree::TerminalNode *RBRACE();
     StepIdContext *stepId();
     antlr4::tree::TerminalNode *DELAY_KW();
     DurationValContext *durationVal();
-    BracketTargetContext *bracketTarget();
-    antlr4::tree::TerminalNode *SEMI();
-    std::vector<StageItemContext *> stageItem();
-    StageItemContext* stageItem(size_t i);
+    std::vector<FlowStmtContext *> flowStmt();
+    FlowStmtContext* flowStmt(size_t i);
+    antlr4::tree::TerminalNode *COMMA();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  EventWatcherDeclContext* eventWatcherDecl();
+  WhenDeclContext* whenDecl();
 
-  class  StageItemContext : public antlr4::ParserRuleContext {
+  class  FlowStmtContext : public antlr4::ParserRuleContext {
   public:
-    StageItemContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    FlowStmtContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    StepStmtContext *stepStmt();
+    RetrieveAssignStmtContext *retrieveAssignStmt();
+    TaskBlockContext *taskBlock();
+    AssertStmtContext *assertStmt();
+    WaitStmtContext *waitStmt();
     ParallelBlockContext *parallelBlock();
     IfBlockContext *ifBlock();
+    OptionalBlockContext *optionalBlock();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  StageItemContext* stageItem();
+  FlowStmtContext* flowStmt();
 
-  class  TimeWindowClauseContext : public antlr4::ParserRuleContext {
+  class  RetrieveAssignStmtContext : public antlr4::ParserRuleContext {
   public:
-    TimeWindowClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    RetrieveAssignStmtContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *IDENT();
+    antlr4::tree::TerminalNode *EQ();
+    antlr4::tree::TerminalNode *RETRIEVE_KW();
+    PathExprContext *pathExpr();
+    antlr4::tree::TerminalNode *SEMI();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  RetrieveAssignStmtContext* retrieveAssignStmt();
+
+  class  TaskBlockContext : public antlr4::ParserRuleContext {
+  public:
+    TaskBlockContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *TASK_KW();
+    antlr4::tree::TerminalNode *ON_KW();
+    NodeTargetContext *nodeTarget();
+    antlr4::tree::TerminalNode *LBRACE();
+    antlr4::tree::TerminalNode *RBRACE();
+    StepIdContext *stepId();
+    std::vector<TaskClauseContext *> taskClause();
+    TaskClauseContext* taskClause(size_t i);
+    std::vector<LocalOpContext *> localOp();
+    LocalOpContext* localOp(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  TaskBlockContext* taskBlock();
+
+  class  TaskClauseContext : public antlr4::ParserRuleContext {
+  public:
+    TaskClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *WINDOW_KW();
     antlr4::tree::TerminalNode *LBRACKET();
@@ -361,95 +450,194 @@ public:
     antlr4::tree::TerminalNode *RBRACKET();
     antlr4::tree::TerminalNode *AFTER_KW();
     StepIdContext *stepId();
+    antlr4::tree::TerminalNode *SYNC_KW();
+    antlr4::tree::TerminalNode *LTE();
+    antlr4::tree::TerminalNode *ITEM_KW();
+    antlr4::tree::TerminalNode *STRING();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  TimeWindowClauseContext* timeWindowClause();
+  TaskClauseContext* taskClause();
 
-  class  StepModifierContext : public antlr4::ParserRuleContext {
+  class  NodeTargetContext : public antlr4::ParserRuleContext {
   public:
-    StepModifierContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    NodeTargetContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *TEST_ITEM_KW();
-    TextValueContext *textValue();
-    antlr4::tree::TerminalNode *OPTIONAL_KW();
-    antlr4::tree::TerminalNode *SIDE_EFFECT_KW();
-    antlr4::tree::TerminalNode *PAIR_KW();
-    antlr4::tree::TerminalNode *GATE_KW();
+    antlr4::tree::TerminalNode *LBRACKET();
+    std::vector<NodeRefContext *> nodeRef();
+    NodeRefContext* nodeRef(size_t i);
+    antlr4::tree::TerminalNode *RBRACKET();
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  NodeTargetContext* nodeTarget();
+
+  class  NodeRefContext : public antlr4::ParserRuleContext {
+  public:
+    NodeRefContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *IDENT();
+    antlr4::tree::TerminalNode *STRING();
+    antlr4::tree::TerminalNode *PARAM_REF();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  NodeRefContext* nodeRef();
+
+  class  LocalOpContext : public antlr4::ParserRuleContext {
+  public:
+    LocalOpContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+   
+    LocalOpContext() = default;
+    void copyFrom(LocalOpContext *context);
+    using antlr4::ParserRuleContext::copyFrom;
+
+    virtual size_t getRuleIndex() const override;
+
+   
+  };
+
+  class  LocalExecOpContext : public LocalOpContext {
+  public:
+    LocalExecOpContext(LocalOpContext *ctx);
+
+    antlr4::tree::TerminalNode *EXEC_KW();
+    PathExprContext *pathExpr();
+    antlr4::tree::TerminalNode *WITH_KW();
+    JsonObjectContext *jsonObject();
+    antlr4::tree::TerminalNode *GUARD_KW();
     antlr4::tree::TerminalNode *LPAREN();
     ConditionExprContext *conditionExpr();
     antlr4::tree::TerminalNode *RPAREN();
-
+    antlr4::tree::TerminalNode *SEMI();
+    antlr4::tree::TerminalNode *COMMA();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  class  LocalWaitOpContext : public LocalOpContext {
+  public:
+    LocalWaitOpContext(LocalOpContext *ctx);
+
+    antlr4::tree::TerminalNode *WAIT_KW();
+    DurationValContext *durationVal();
+    antlr4::tree::TerminalNode *SEMI();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  LocalOpContext* localOp();
+
+  class  WaitStmtContext : public antlr4::ParserRuleContext {
+  public:
+    WaitStmtContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+   
+    WaitStmtContext() = default;
+    void copyFrom(WaitStmtContext *context);
+    using antlr4::ParserRuleContext::copyFrom;
+
+    virtual size_t getRuleIndex() const override;
+
    
   };
 
-  StepModifierContext* stepModifier();
-
-  class  StepStmtContext : public antlr4::ParserRuleContext {
+  class  WaitCondStmtContext : public WaitStmtContext {
   public:
-    StepStmtContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *STEP_KW();
+    WaitCondStmtContext(WaitStmtContext *ctx);
+
+    antlr4::tree::TerminalNode *WAIT_KW();
+    antlr4::tree::TerminalNode *LPAREN();
+    ConditionExprContext *conditionExpr();
+    antlr4::tree::TerminalNode *RPAREN();
     StepIdContext *stepId();
-    BracketTargetContext *bracketTarget();
-    ActionBodyContext *actionBody();
-    std::vector<TimeWindowClauseContext *> timeWindowClause();
-    TimeWindowClauseContext* timeWindowClause(size_t i);
-    std::vector<StepModifierContext *> stepModifier();
-    StepModifierContext* stepModifier(size_t i);
+    antlr4::tree::TerminalNode *TIMEOUT_KW();
+    DurationValContext *durationVal();
     antlr4::tree::TerminalNode *SEMI();
-
+    antlr4::tree::TerminalNode *COMMA();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
   };
 
-  StepStmtContext* stepStmt();
-
-  class  LegacyBranchStmtContext : public antlr4::ParserRuleContext {
+  class  WaitFixedStmtContext : public WaitStmtContext {
   public:
-    LegacyBranchStmtContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    BracketTargetContext *bracketTarget();
-    ActionBodyContext *actionBody();
-    std::vector<TimeWindowClauseContext *> timeWindowClause();
-    TimeWindowClauseContext* timeWindowClause(size_t i);
-    std::vector<StepModifierContext *> stepModifier();
-    StepModifierContext* stepModifier(size_t i);
+    WaitFixedStmtContext(WaitStmtContext *ctx);
+
+    antlr4::tree::TerminalNode *WAIT_KW();
+    DurationValContext *durationVal();
+    StepIdContext *stepId();
     antlr4::tree::TerminalNode *SEMI();
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+  };
+
+  WaitStmtContext* waitStmt();
+
+  class  AssertStmtContext : public antlr4::ParserRuleContext {
+  public:
+    AssertStmtContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *ASSERT_KW();
+    antlr4::tree::TerminalNode *LPAREN();
+    ConditionExprContext *conditionExpr();
+    antlr4::tree::TerminalNode *RPAREN();
+    StepIdContext *stepId();
+    std::vector<AssertClauseContext *> assertClause();
+    AssertClauseContext* assertClause(size_t i);
+    antlr4::tree::TerminalNode *SEMI();
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  LegacyBranchStmtContext* legacyBranchStmt();
+  AssertStmtContext* assertStmt();
+
+  class  AssertClauseContext : public antlr4::ParserRuleContext {
+  public:
+    AssertClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *WITHIN_KW();
+    DurationValContext *durationVal();
+    antlr4::tree::TerminalNode *HOLD_KW();
+    antlr4::tree::TerminalNode *OBSERVE_KW();
+    antlr4::tree::TerminalNode *ITEM_KW();
+    antlr4::tree::TerminalNode *STRING();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  AssertClauseContext* assertClause();
 
   class  ParallelBlockContext : public antlr4::ParserRuleContext {
   public:
     ParallelBlockContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *PARALLEL_KW();
-    StepIdContext *stepId();
     antlr4::tree::TerminalNode *LBRACE();
     antlr4::tree::TerminalNode *RBRACE();
+    StepIdContext *stepId();
     antlr4::tree::TerminalNode *STRING();
-    std::vector<antlr4::tree::TerminalNode *> SYNC_TOL_KW();
-    antlr4::tree::TerminalNode* SYNC_TOL_KW(size_t i);
-    std::vector<DurationValContext *> durationVal();
-    DurationValContext* durationVal(size_t i);
-    std::vector<StepModifierContext *> stepModifier();
-    StepModifierContext* stepModifier(size_t i);
-    std::vector<ParallelItemContext *> parallelItem();
-    ParallelItemContext* parallelItem(size_t i);
-    antlr4::tree::TerminalNode *COLON();
-    std::vector<LegacyBranchStmtContext *> legacyBranchStmt();
-    LegacyBranchStmtContext* legacyBranchStmt(size_t i);
+    std::vector<ParallelClauseContext *> parallelClause();
+    ParallelClauseContext* parallelClause(size_t i);
+    std::vector<FlowStmtContext *> flowStmt();
+    FlowStmtContext* flowStmt(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> COMMA();
+    antlr4::tree::TerminalNode* COMMA(size_t i);
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -458,19 +646,29 @@ public:
 
   ParallelBlockContext* parallelBlock();
 
-  class  ParallelItemContext : public antlr4::ParserRuleContext {
+  class  ParallelClauseContext : public antlr4::ParserRuleContext {
   public:
-    ParallelItemContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    ParallelClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    StepStmtContext *stepStmt();
-    LegacyBranchStmtContext *legacyBranchStmt();
+    antlr4::tree::TerminalNode *SYNC_KW();
+    antlr4::tree::TerminalNode *LTE();
+    std::vector<DurationValContext *> durationVal();
+    DurationValContext* durationVal(size_t i);
+    antlr4::tree::TerminalNode *WINDOW_KW();
+    antlr4::tree::TerminalNode *LBRACKET();
+    antlr4::tree::TerminalNode *COMMA();
+    antlr4::tree::TerminalNode *RBRACKET();
+    antlr4::tree::TerminalNode *AFTER_KW();
+    StepIdContext *stepId();
+    antlr4::tree::TerminalNode *ITEM_KW();
+    antlr4::tree::TerminalNode *STRING();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  ParallelItemContext* parallelItem();
+  ParallelClauseContext* parallelClause();
 
   class  IfBlockContext : public antlr4::ParserRuleContext {
   public:
@@ -483,8 +681,8 @@ public:
     antlr4::tree::TerminalNode *LBRACE();
     antlr4::tree::TerminalNode *RBRACE();
     StepIdContext *stepId();
-    std::vector<StageItemContext *> stageItem();
-    StageItemContext* stageItem(size_t i);
+    std::vector<FlowStmtContext *> flowStmt();
+    FlowStmtContext* flowStmt(size_t i);
     ElseClauseContext *elseClause();
 
 
@@ -501,8 +699,8 @@ public:
     antlr4::tree::TerminalNode *ELSE_KW();
     antlr4::tree::TerminalNode *LBRACE();
     antlr4::tree::TerminalNode *RBRACE();
-    std::vector<StageItemContext *> stageItem();
-    StageItemContext* stageItem(size_t i);
+    std::vector<FlowStmtContext *> flowStmt();
+    FlowStmtContext* flowStmt(size_t i);
     IfBlockContext *ifBlock();
 
 
@@ -512,151 +710,24 @@ public:
 
   ElseClauseContext* elseClause();
 
-  class  ActionBodyContext : public antlr4::ParserRuleContext {
+  class  OptionalBlockContext : public antlr4::ParserRuleContext {
   public:
-    ActionBodyContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    OptionalBlockContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    CallActionContext *callAction();
-    FaultActionContext *faultAction();
-    WaitActionContext *waitAction();
-    WaitUntilActionContext *waitUntilAction();
-    DrmsActionContext *drmsAction();
-    AssertActionContext *assertAction();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  ActionBodyContext* actionBody();
-
-  class  CallActionContext : public antlr4::ParserRuleContext {
-  public:
-    CallActionContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *CALL_KW();
-    PathExprContext *pathExpr();
-    JsonObjectContext *jsonObject();
+    antlr4::tree::TerminalNode *OPTIONAL_KW();
     antlr4::tree::TerminalNode *STRING();
+    antlr4::tree::TerminalNode *LBRACE();
+    antlr4::tree::TerminalNode *RBRACE();
+    StepIdContext *stepId();
+    std::vector<FlowStmtContext *> flowStmt();
+    FlowStmtContext* flowStmt(size_t i);
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
    
   };
 
-  CallActionContext* callAction();
-
-  class  FaultActionContext : public antlr4::ParserRuleContext {
-  public:
-    FaultActionContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *FAULT_KW();
-    PathExprContext *pathExpr();
-    JsonObjectContext *jsonObject();
-    antlr4::tree::TerminalNode *STRING();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  FaultActionContext* faultAction();
-
-  class  WaitActionContext : public antlr4::ParserRuleContext {
-  public:
-    WaitActionContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *WAIT_KW();
-    DurationValContext *durationVal();
-    antlr4::tree::TerminalNode *STRING();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  WaitActionContext* waitAction();
-
-  class  WaitUntilActionContext : public antlr4::ParserRuleContext {
-  public:
-    WaitUntilActionContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *WAIT_UNTIL_KW();
-    PathExprContext *pathExpr();
-    CompareOpContext *compareOp();
-    LiteralValueContext *literalValue();
-    antlr4::tree::TerminalNode *TIMEOUT_KW();
-    DurationValContext *durationVal();
-    antlr4::tree::TerminalNode *STRING();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  WaitUntilActionContext* waitUntilAction();
-
-  class  DrmsActionContext : public antlr4::ParserRuleContext {
-  public:
-    DrmsActionContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *DRMS_RAW_STMT();
-    antlr4::tree::TerminalNode *DRMS_KW();
-    antlr4::tree::TerminalNode *STRING();
-    antlr4::tree::TerminalNode *COLON();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  DrmsActionContext* drmsAction();
-
-  class  AssertActionContext : public antlr4::ParserRuleContext {
-  public:
-    AssertActionContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *ASSERT_KW();
-    ConditionExprContext *conditionExpr();
-    AssertTimingContext *assertTiming();
-    ObserveClauseContext *observeClause();
-    antlr4::tree::TerminalNode *STRING();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  AssertActionContext* assertAction();
-
-  class  AssertTimingContext : public antlr4::ParserRuleContext {
-  public:
-    AssertTimingContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *WITHIN_KW();
-    DurationValContext *durationVal();
-    antlr4::tree::TerminalNode *HOLD_KW();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  AssertTimingContext* assertTiming();
-
-  class  ObserveClauseContext : public antlr4::ParserRuleContext {
-  public:
-    ObserveClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *OBSERVE_KW();
-    DurationValContext *durationVal();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  ObserveClauseContext* observeClause();
+  OptionalBlockContext* optionalBlock();
 
   class  ConditionExprContext : public antlr4::ParserRuleContext {
   public:
@@ -732,10 +803,13 @@ public:
   public:
     CondAbsDiffContext(AtomicConditionContext *ctx);
 
-    std::vector<PathExprContext *> pathExpr();
-    PathExprContext* pathExpr(size_t i);
-    antlr4::tree::TerminalNode *ERR_LE_KW();
-    antlr4::tree::TerminalNode *COLON();
+    antlr4::tree::TerminalNode *ABS_DIFF_KW();
+    antlr4::tree::TerminalNode *LPAREN();
+    std::vector<ExprOperandContext *> exprOperand();
+    ExprOperandContext* exprOperand(size_t i);
+    antlr4::tree::TerminalNode *COMMA();
+    antlr4::tree::TerminalNode *RPAREN();
+    antlr4::tree::TerminalNode *LTE();
     ScalarNumberContext *scalarNumber();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -747,12 +821,26 @@ public:
 
     PathExprContext *pathExpr();
     CompareOpContext *compareOp();
-    LiteralValueContext *literalValue();
+    ExprOperandContext *exprOperand();
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
   };
 
   AtomicConditionContext* atomicCondition();
+
+  class  ExprOperandContext : public antlr4::ParserRuleContext {
+  public:
+    ExprOperandContext(antlr4::ParserRuleContext *parent, size_t invokingState);
+    virtual size_t getRuleIndex() const override;
+    PathExprContext *pathExpr();
+    LiteralValueContext *literalValue();
+
+
+    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
+   
+  };
+
+  ExprOperandContext* exprOperand();
 
   class  CompareOpContext : public antlr4::ParserRuleContext {
   public:
@@ -774,63 +862,11 @@ public:
 
   CompareOpContext* compareOp();
 
-  class  NodeListContext : public antlr4::ParserRuleContext {
-  public:
-    NodeListContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *LBRACKET();
-    std::vector<NodeRefContext *> nodeRef();
-    NodeRefContext* nodeRef(size_t i);
-    antlr4::tree::TerminalNode *RBRACKET();
-    std::vector<antlr4::tree::TerminalNode *> COMMA();
-    antlr4::tree::TerminalNode* COMMA(size_t i);
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  NodeListContext* nodeList();
-
-  class  BracketTargetContext : public antlr4::ParserRuleContext {
-  public:
-    BracketTargetContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *LBRACKET();
-    std::vector<NodeRefContext *> nodeRef();
-    NodeRefContext* nodeRef(size_t i);
-    antlr4::tree::TerminalNode *RBRACKET();
-    std::vector<antlr4::tree::TerminalNode *> COMMA();
-    antlr4::tree::TerminalNode* COMMA(size_t i);
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  BracketTargetContext* bracketTarget();
-
-  class  NodeRefContext : public antlr4::ParserRuleContext {
-  public:
-    NodeRefContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *IDENT();
-    antlr4::tree::TerminalNode *STRING();
-    antlr4::tree::TerminalNode *PARAM_REF();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  NodeRefContext* nodeRef();
-
   class  StepIdContext : public antlr4::ParserRuleContext {
   public:
     StepIdContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *IDENT();
-    antlr4::tree::TerminalNode *INTEGER();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -845,7 +881,6 @@ public:
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *RESOURCE_PATH();
     antlr4::tree::TerminalNode *PARAM_REF();
-    antlr4::tree::TerminalNode *STRING();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -858,9 +893,10 @@ public:
   public:
     DurationValContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *DURATION_MS();
-    antlr4::tree::TerminalNode *PARAM_DURATION_MS();
+    antlr4::tree::TerminalNode *DURATION_LIT();
+    antlr4::tree::TerminalNode *PARAM_DURATION_LIT();
     antlr4::tree::TerminalNode *PARAM_REF();
+    antlr4::tree::TerminalNode *IDENT();
     antlr4::tree::TerminalNode *INTEGER();
 
 
@@ -877,6 +913,7 @@ public:
     antlr4::tree::TerminalNode *FLOAT();
     antlr4::tree::TerminalNode *INTEGER();
     antlr4::tree::TerminalNode *PARAM_REF();
+    antlr4::tree::TerminalNode *IDENT();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -884,21 +921,6 @@ public:
   };
 
   ScalarNumberContext* scalarNumber();
-
-  class  TextValueContext : public antlr4::ParserRuleContext {
-  public:
-    TextValueContext(antlr4::ParserRuleContext *parent, size_t invokingState);
-    virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *STRING();
-    antlr4::tree::TerminalNode *IDENT();
-    antlr4::tree::TerminalNode *PARAM_REF();
-
-
-    virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
-   
-  };
-
-  TextValueContext* textValue();
 
   class  JsonObjectContext : public antlr4::ParserRuleContext {
   public:
@@ -940,30 +962,46 @@ public:
     antlr4::tree::TerminalNode *STRING();
     antlr4::tree::TerminalNode *IDENT();
     antlr4::tree::TerminalNode *CASE_KW();
+    antlr4::tree::TerminalNode *ROLE_KW();
     antlr4::tree::TerminalNode *PARAM_KW();
-    antlr4::tree::TerminalNode *STAGE_KW();
-    antlr4::tree::TerminalNode *SAMPLE_KW();
+    antlr4::tree::TerminalNode *SETUP_KW();
+    antlr4::tree::TerminalNode *PHASE_KW();
+    antlr4::tree::TerminalNode *CLEANUP_KW();
+    antlr4::tree::TerminalNode *BUDGET_KW();
+    antlr4::tree::TerminalNode *TARGET_KW();
+    antlr4::tree::TerminalNode *HOST_KW();
+    antlr4::tree::TerminalNode *SUBSCRIBE_KW();
+    antlr4::tree::TerminalNode *FROM_KW();
     antlr4::tree::TerminalNode *PERIOD_KW();
-    antlr4::tree::TerminalNode *STEP_KW();
-    antlr4::tree::TerminalNode *TIMEOUT_KW();
+    antlr4::tree::TerminalNode *START_KW();
+    antlr4::tree::TerminalNode *BEFORE_KW();
+    antlr4::tree::TerminalNode *DURATION_KW();
+    antlr4::tree::TerminalNode *SETUP_BUDGET_KW();
+    antlr4::tree::TerminalNode *UNTIL_KW();
+    antlr4::tree::TerminalNode *WHEN_KW();
     antlr4::tree::TerminalNode *DELAY_KW();
-    antlr4::tree::TerminalNode *CONTAINS_KW();
-    antlr4::tree::TerminalNode *OBSERVE_KW();
+    antlr4::tree::TerminalNode *RETRIEVE_KW();
+    antlr4::tree::TerminalNode *TASK_KW();
+    antlr4::tree::TerminalNode *ON_KW();
     antlr4::tree::TerminalNode *WINDOW_KW();
     antlr4::tree::TerminalNode *AFTER_KW();
-    antlr4::tree::TerminalNode *BUDGET_KW();
-    antlr4::tree::TerminalNode *SYNC_TOL_KW();
-    antlr4::tree::TerminalNode *SUBSCRIBE_KW();
-    antlr4::tree::TerminalNode *LEAD_KW();
-    antlr4::tree::TerminalNode *COVER_KW();
-    antlr4::tree::TerminalNode *UNTIL_COND_KW();
-    antlr4::tree::TerminalNode *TEST_ITEM_KW();
+    antlr4::tree::TerminalNode *SYNC_KW();
+    antlr4::tree::TerminalNode *ITEM_KW();
+    antlr4::tree::TerminalNode *EXEC_KW();
+    antlr4::tree::TerminalNode *WITH_KW();
+    antlr4::tree::TerminalNode *GUARD_KW();
+    antlr4::tree::TerminalNode *WAIT_KW();
+    antlr4::tree::TerminalNode *TIMEOUT_KW();
+    antlr4::tree::TerminalNode *ASSERT_KW();
+    antlr4::tree::TerminalNode *WITHIN_KW();
+    antlr4::tree::TerminalNode *HOLD_KW();
+    antlr4::tree::TerminalNode *OBSERVE_KW();
+    antlr4::tree::TerminalNode *PARALLEL_KW();
+    antlr4::tree::TerminalNode *IF_KW();
+    antlr4::tree::TerminalNode *ELSE_KW();
     antlr4::tree::TerminalNode *OPTIONAL_KW();
-    antlr4::tree::TerminalNode *SIDE_EFFECT_KW();
-    antlr4::tree::TerminalNode *PAIR_KW();
-    antlr4::tree::TerminalNode *GATE_KW();
-    antlr4::tree::TerminalNode *REBIND_KW();
-    antlr4::tree::TerminalNode *READINESS_KW();
+    antlr4::tree::TerminalNode *ABS_DIFF_KW();
+    antlr4::tree::TerminalNode *CONTAINS_KW();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -977,15 +1015,16 @@ public:
     JsonValueContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *STRING();
+    antlr4::tree::TerminalNode *DURATION_LIT();
+    antlr4::tree::TerminalNode *PARAM_DURATION_LIT();
     antlr4::tree::TerminalNode *FLOAT();
     antlr4::tree::TerminalNode *INTEGER();
     antlr4::tree::TerminalNode *TRUE_KW();
     antlr4::tree::TerminalNode *FALSE_KW();
     antlr4::tree::TerminalNode *NULL_KW();
     antlr4::tree::TerminalNode *PARAM_REF();
-    antlr4::tree::TerminalNode *DURATION_MS();
-    antlr4::tree::TerminalNode *PARAM_DURATION_MS();
     antlr4::tree::TerminalNode *RESOURCE_PATH();
+    antlr4::tree::TerminalNode *IDENT();
     JsonObjectContext *jsonObject();
     JsonArrayContext *jsonArray();
 
@@ -1019,15 +1058,14 @@ public:
     LiteralValueContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *STRING();
+    antlr4::tree::TerminalNode *DURATION_LIT();
+    antlr4::tree::TerminalNode *PARAM_DURATION_LIT();
     antlr4::tree::TerminalNode *FLOAT();
     antlr4::tree::TerminalNode *INTEGER();
     antlr4::tree::TerminalNode *TRUE_KW();
     antlr4::tree::TerminalNode *FALSE_KW();
     antlr4::tree::TerminalNode *NULL_KW();
     antlr4::tree::TerminalNode *PARAM_REF();
-    antlr4::tree::TerminalNode *DURATION_MS();
-    antlr4::tree::TerminalNode *PARAM_DURATION_MS();
-    antlr4::tree::TerminalNode *RESOURCE_PATH();
     antlr4::tree::TerminalNode *IDENT();
 
 

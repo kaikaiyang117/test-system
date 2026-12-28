@@ -53,7 +53,11 @@ bool HttpPortDriver::probeTcpPort(const std::string& host, int port, int timeout
 HttpPortDriver::HttpPortDriver(nlohmann::json node_config, ResourceTree& tree)
     : cfg_(std::move(node_config)), tree_(tree) {
     node_name_ = cfg_.value("name", "node");
-    base_path_ = "/root/" + node_name_ + "/端口与接口状态";
+    const bool is_sim = (cfg_.value("type", "") == "SIM");
+    base_path_ = is_sim
+        ? ("/root/" + node_name_ + "/测试站组件/端口与接口状态")
+        : ("/root/" + node_name_ + "/被测软件/端口与接口状态");
+    cmd_base_path_ = "/root/" + node_name_ + "/测试站组件/测试输入控制";
     const std::string default_host = cfg_.value("host_ip", "127.0.0.1");
 
     auto addIfPresent = [this, &default_host](const std::string& key, const std::string& label, const std::string& attr) {
@@ -100,7 +104,7 @@ void HttpPortDriver::initialize() {
     const int def_port = ports_.empty() ? 8080 : ports_.front().port;
 
     tree_.registerCommand(
-        base_path_ + "/检测TCP端口",
+        cmd_base_path_ + "/检测TCP端口",
         {
             {"host", "String", def_host, "目标主机 IP"},
             {"port", "Int", def_port, "目标 TCP 端口号"},
@@ -119,10 +123,10 @@ void HttpPortDriver::initialize() {
                 {{"reachable", ok}, {"latency_ms", lat}, {"host", host}, {"port", port}}
             };
         },
-        "检测指定 TCP 端口是否处于监听可达状态");
+        "检测指定 TCP 端口是否处于监听可达状态", {cmd_base_path_ + "/检测TCP端口"}, 10000, "readonly");
 
     tree_.registerCommand(
-        base_path_ + "/请求HTTP状态接口",
+        cmd_base_path_ + "/请求HTTP状态接口",
         {
             {"host", "String", def_host, "HTTP 服务地址"},
             {"port", "Int", 8080, "HTTP 服务端口"},

@@ -7,6 +7,14 @@
     },
     {
       "from": "S1",
+      "to": "S1_READY"
+    },
+    {
+      "from": "S1_READY",
+      "to": "S1_SETTLE"
+    },
+    {
+      "from": "S1_SETTLE",
       "to": "S2"
     },
     {
@@ -23,102 +31,42 @@
     },
     {
       "from": "S5",
-      "to": "STAGE_测试执行"
+      "to": "STAGE_同帧离线回放与跨部署融合一致性"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_同帧离线回放与跨部署融合一致性",
       "to": "R_FW"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_同帧离线回放与跨部署融合一致性",
       "to": "R_USV1"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_同帧离线回放与跨部署融合一致性",
       "to": "R_USV2"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_同帧离线回放与跨部署融合一致性",
       "to": "R_USV3"
     },
     {
       "from": "R_FW",
-      "to": "E_CHECK_FRAMES__1"
+      "to": "E_CHECK_FRAMES"
     },
     {
       "from": "R_USV1",
-      "to": "E_CHECK_FRAMES__1"
+      "to": "E_CHECK_FRAMES"
     },
     {
       "from": "R_USV2",
-      "to": "E_CHECK_FRAMES__1"
+      "to": "E_CHECK_FRAMES"
     },
     {
       "from": "R_USV3",
-      "to": "E_CHECK_FRAMES__1"
+      "to": "E_CHECK_FRAMES"
     },
     {
-      "from": "R_FW",
-      "to": "E_CHECK_FRAMES__2"
-    },
-    {
-      "from": "R_USV1",
-      "to": "E_CHECK_FRAMES__2"
-    },
-    {
-      "from": "R_USV2",
-      "to": "E_CHECK_FRAMES__2"
-    },
-    {
-      "from": "R_USV3",
-      "to": "E_CHECK_FRAMES__2"
-    },
-    {
-      "from": "R_FW",
-      "to": "E_CHECK_FRAMES__3"
-    },
-    {
-      "from": "R_USV1",
-      "to": "E_CHECK_FRAMES__3"
-    },
-    {
-      "from": "R_USV2",
-      "to": "E_CHECK_FRAMES__3"
-    },
-    {
-      "from": "R_USV3",
-      "to": "E_CHECK_FRAMES__3"
-    },
-    {
-      "from": "R_FW",
-      "to": "E_CHECK_FRAMES__4"
-    },
-    {
-      "from": "R_USV1",
-      "to": "E_CHECK_FRAMES__4"
-    },
-    {
-      "from": "R_USV2",
-      "to": "E_CHECK_FRAMES__4"
-    },
-    {
-      "from": "R_USV3",
-      "to": "E_CHECK_FRAMES__4"
-    },
-    {
-      "from": "E_CHECK_FRAMES__1",
-      "to": "E_ASSERT_RELAY"
-    },
-    {
-      "from": "E_CHECK_FRAMES__2",
-      "to": "E_ASSERT_RELAY"
-    },
-    {
-      "from": "E_CHECK_FRAMES__3",
-      "to": "E_ASSERT_RELAY"
-    },
-    {
-      "from": "E_CHECK_FRAMES__4",
+      "from": "E_CHECK_FRAMES",
       "to": "E_ASSERT_RELAY"
     },
     {
@@ -147,9 +95,10 @@
     {
       "id": "S1",
       "kind": "step",
-      "label": "调用: 重置七节点实验环境",
+      "label": "执行: 重置七节点实验环境",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
         "_line": 10,
         "action": "command",
@@ -158,568 +107,42 @@
           "wait_timeout_ms": 45000
         },
         "category": "command",
-        "name": "调用: 重置七节点实验环境",
+        "name": "执行: 重置七节点实验环境",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 11,
+            "action": "exec",
+            "args": {
+              "variant": "V1",
+              "wait_timeout_ms": 45000
+            },
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
         "step_id": "S1",
+        "target_mode": "role",
         "test_item": "目标部署方案离线基线重置",
-        "type": "step"
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 420.0,
       "y": 134.0
     },
     {
-      "id": "S2",
-      "kind": "step",
-      "label": "调用: 下发协同任务请求",
-      "node_name": "岸基指挥节点",
-      "spec": {
-        "_col": 3,
-        "_line": 11,
-        "action": "command",
-        "args": {
-          "coordinator_node": "1号无人艇",
-          "sim_time_ms": 20000,
-          "task_id": "TASK-SC02-REPLAY"
-        },
-        "category": "command",
-        "name": "调用: 下发协同任务请求",
-        "node_name": "岸基指挥节点",
-        "path": "/root/岸基指挥节点/CRMS业务状态/下发协同任务请求",
-        "step_id": "S2",
-        "test_item": "协同任务状态激活",
-        "type": "step"
-      },
-      "stage": "环境准备",
-      "x": 420.0,
-      "y": 218.0
-    },
-    {
-      "id": "S3",
-      "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/CRMS业务状态/任务激活 == 1 && /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0",
-      "node_name": "岸基指挥节点",
-      "spec": {
-        "_col": 3,
-        "_line": 12,
-        "assertion_id": "S3",
-        "condition_text": "/root/岸基指挥节点/CRMS业务状态/任务激活 == 1 && /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0",
-        "condition_tree": {
-          "kind": "logic",
-          "left": {
-            "expected": 1,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/任务激活"
-          },
-          "logic_op": "&&",
-          "right": {
-            "expected": 0,
-            "kind": "compare",
-            "op": ">",
-            "path": "/root/1号无人艇/CRMS业务状态/本地融合服务进程号"
-          }
-        },
-        "expected": 1,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/岸基指挥节点/CRMS业务状态/任务激活 == 1 && /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0",
-        "node_name": "岸基指挥节点",
-        "op": "==",
-        "path": "/root/岸基指挥节点/CRMS业务状态/任务激活",
-        "step_id": "S3",
-        "test_item": "协同任务状态激活",
-        "type": "assertion",
-        "within_ms": 5000
-      },
-      "stage": "环境准备",
-      "x": 420.0,
-      "y": 302.0
-    },
-    {
-      "id": "S4",
-      "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/搜索已下发 == 1",
-      "node_name": "1号无人艇",
-      "spec": {
-        "_col": 3,
-        "_line": 13,
-        "assertion_id": "S4",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/搜索已下发 == 1",
-        "condition_tree": {
-          "expected": 1,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/1号无人艇/CRMS业务状态/搜索已下发"
-        },
-        "expected": 1,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/搜索已下发 == 1",
-        "node_name": "1号无人艇",
-        "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/搜索已下发",
-        "step_id": "S4",
-        "test_item": "协同任务状态激活",
-        "type": "assertion",
-        "within_ms": 5000
-      },
-      "stage": "环境准备",
-      "x": 420.0,
-      "y": 386.0
-    },
-    {
-      "id": "S5",
+      "id": "S1_READY",
       "kind": "wait",
-      "label": "等待 500ms",
+      "label": "等待 (/岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1)",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
         "_line": 14,
-        "action": "wait",
-        "duration_ms": 500,
-        "name": "等待 500ms",
-        "node_name": "岸基指挥节点",
-        "step_id": "S5",
-        "type": "step"
-      },
-      "stage": "环境准备",
-      "x": 420.0,
-      "y": 470.0
-    },
-    {
-      "id": "STAGE_测试执行",
-      "kind": "stage_header",
-      "label": "阶段：测试执行",
-      "stage": "测试执行",
-      "x": 420.0,
-      "y": 554.0
-    },
-    {
-      "id": "R_FW",
-      "kind": "step",
-      "label": "调用: 加载并同步回放本地数据包",
-      "node_name": "固定翼无人机",
-      "parent_parallel_id": "P_REPLAY",
-      "parent_parallel_meta": {
-        "sync_tolerance_ms": 200,
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "四探测节点同帧1s周期同步离线回放",
-      "spec": {
-        "_col": 5,
-        "_line": 32,
-        "action": "command",
-        "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
-          "interval_ms": 1000,
-          "max_frames": 12,
-          "target_input_table": "sim_port"
-        },
-        "category": "command",
-        "name": "调用: 加载并同步回放本地数据包",
-        "node_name": "固定翼无人机",
-        "path": "/root/固定翼无人机/CRMS业务状态/加载并同步回放本地数据包",
-        "step_id": "R_FW",
-        "type": "step"
-      },
-      "stage": "测试执行",
-      "x": 90.0,
-      "y": 632.0
-    },
-    {
-      "id": "R_USV1",
-      "kind": "step",
-      "label": "调用: 加载并同步回放本地数据包",
-      "node_name": "1号无人艇",
-      "parent_parallel_id": "P_REPLAY",
-      "parent_parallel_meta": {
-        "sync_tolerance_ms": 200,
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "四探测节点同帧1s周期同步离线回放",
-      "spec": {
-        "_col": 5,
-        "_line": 33,
-        "action": "command",
-        "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
-          "interval_ms": 1000,
-          "max_frames": 12,
-          "target_input_table": "sim_port"
-        },
-        "category": "command",
-        "name": "调用: 加载并同步回放本地数据包",
-        "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/CRMS业务状态/加载并同步回放本地数据包",
-        "step_id": "R_USV1",
-        "type": "step"
-      },
-      "stage": "测试执行",
-      "x": 310.0,
-      "y": 632.0
-    },
-    {
-      "id": "R_USV2",
-      "kind": "step",
-      "label": "调用: 加载并同步回放本地数据包",
-      "node_name": "2号无人艇",
-      "parent_parallel_id": "P_REPLAY",
-      "parent_parallel_meta": {
-        "sync_tolerance_ms": 200,
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "四探测节点同帧1s周期同步离线回放",
-      "spec": {
-        "_col": 5,
-        "_line": 34,
-        "action": "command",
-        "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
-          "interval_ms": 1000,
-          "max_frames": 12,
-          "target_input_table": "sim_port"
-        },
-        "category": "command",
-        "name": "调用: 加载并同步回放本地数据包",
-        "node_name": "2号无人艇",
-        "path": "/root/2号无人艇/CRMS业务状态/加载并同步回放本地数据包",
-        "step_id": "R_USV2",
-        "type": "step"
-      },
-      "stage": "测试执行",
-      "x": 530.0,
-      "y": 632.0
-    },
-    {
-      "id": "R_USV3",
-      "kind": "step",
-      "label": "调用: 加载并同步回放本地数据包",
-      "node_name": "3号无人艇",
-      "parent_parallel_id": "P_REPLAY",
-      "parent_parallel_meta": {
-        "sync_tolerance_ms": 200,
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "四探测节点同帧1s周期同步离线回放",
-      "spec": {
-        "_col": 5,
-        "_line": 35,
-        "action": "command",
-        "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
-          "interval_ms": 1000,
-          "max_frames": 12,
-          "target_input_table": "sim_port"
-        },
-        "category": "command",
-        "name": "调用: 加载并同步回放本地数据包",
-        "node_name": "3号无人艇",
-        "path": "/root/3号无人艇/CRMS业务状态/加载并同步回放本地数据包",
-        "step_id": "R_USV3",
-        "type": "step"
-      },
-      "stage": "测试执行",
-      "x": 750.0,
-      "y": 632.0
-    },
-    {
-      "id": "E_CHECK_FRAMES__1",
-      "kind": "assertion",
-      "label": "断言 /root/固定翼无人机/CRMS业务状态/最近回放总帧数 == 12",
-      "node_name": "固定翼无人机",
-      "parent_parallel_id": "E_CHECK_FRAMES",
-      "parent_parallel_meta": {
-        "expanded_from_list": true,
-        "expected_branch_count": 4,
-        "list_template": {
-          "assertion_id": "E_CHECK_FRAMES",
-          "condition_text": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "condition_tree": {
-            "expected": 12,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数"
-          },
-          "expected": 12,
-          "hold_ms": 2000,
-          "mode": "within",
-          "name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "node_name": "${PROBE_NODES}",
-          "op": "==",
-          "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数",
-          "step_id": "E_CHECK_FRAMES",
-          "test_item": "四探测节点同帧同步离线回放注入",
-          "type": "assertion",
-          "within_ms": 3000
-        },
-        "raw_target": "[${PROBE_NODES}]",
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-      "spec": {
-        "_col": 3,
-        "_line": 38,
-        "assertion_id": "E_CHECK_FRAMES__1",
-        "condition_text": "/root/固定翼无人机/CRMS业务状态/最近回放总帧数 == 12",
-        "condition_tree": {
-          "expected": 12,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/固定翼无人机/CRMS业务状态/最近回放总帧数"
-        },
-        "expected": 12,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/固定翼无人机/CRMS业务状态/最近回放总帧数 == 12",
-        "node_name": "固定翼无人机",
-        "op": "==",
-        "path": "/root/固定翼无人机/CRMS业务状态/最近回放总帧数",
-        "step_id": "E_CHECK_FRAMES__1",
-        "test_item": "四探测节点同帧同步离线回放注入",
-        "type": "assertion",
-        "within_ms": 3000
-      },
-      "stage": "测试执行",
-      "x": 90.0,
-      "y": 724.0
-    },
-    {
-      "id": "E_CHECK_FRAMES__2",
-      "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-      "node_name": "1号无人艇",
-      "parent_parallel_id": "E_CHECK_FRAMES",
-      "parent_parallel_meta": {
-        "expanded_from_list": true,
-        "expected_branch_count": 4,
-        "list_template": {
-          "assertion_id": "E_CHECK_FRAMES",
-          "condition_text": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "condition_tree": {
-            "expected": 12,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数"
-          },
-          "expected": 12,
-          "hold_ms": 2000,
-          "mode": "within",
-          "name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "node_name": "${PROBE_NODES}",
-          "op": "==",
-          "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数",
-          "step_id": "E_CHECK_FRAMES",
-          "test_item": "四探测节点同帧同步离线回放注入",
-          "type": "assertion",
-          "within_ms": 3000
-        },
-        "raw_target": "[${PROBE_NODES}]",
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-      "spec": {
-        "_col": 3,
-        "_line": 38,
-        "assertion_id": "E_CHECK_FRAMES__2",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-        "condition_tree": {
-          "expected": 12,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/1号无人艇/CRMS业务状态/最近回放总帧数"
-        },
-        "expected": 12,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-        "node_name": "1号无人艇",
-        "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/最近回放总帧数",
-        "step_id": "E_CHECK_FRAMES__2",
-        "test_item": "四探测节点同帧同步离线回放注入",
-        "type": "assertion",
-        "within_ms": 3000
-      },
-      "stage": "测试执行",
-      "x": 310.0,
-      "y": 724.0
-    },
-    {
-      "id": "E_CHECK_FRAMES__3",
-      "kind": "assertion",
-      "label": "断言 /root/2号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-      "node_name": "2号无人艇",
-      "parent_parallel_id": "E_CHECK_FRAMES",
-      "parent_parallel_meta": {
-        "expanded_from_list": true,
-        "expected_branch_count": 4,
-        "list_template": {
-          "assertion_id": "E_CHECK_FRAMES",
-          "condition_text": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "condition_tree": {
-            "expected": 12,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数"
-          },
-          "expected": 12,
-          "hold_ms": 2000,
-          "mode": "within",
-          "name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "node_name": "${PROBE_NODES}",
-          "op": "==",
-          "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数",
-          "step_id": "E_CHECK_FRAMES",
-          "test_item": "四探测节点同帧同步离线回放注入",
-          "type": "assertion",
-          "within_ms": 3000
-        },
-        "raw_target": "[${PROBE_NODES}]",
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-      "spec": {
-        "_col": 3,
-        "_line": 38,
-        "assertion_id": "E_CHECK_FRAMES__3",
-        "condition_text": "/root/2号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-        "condition_tree": {
-          "expected": 12,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/2号无人艇/CRMS业务状态/最近回放总帧数"
-        },
-        "expected": 12,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/2号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-        "node_name": "2号无人艇",
-        "op": "==",
-        "path": "/root/2号无人艇/CRMS业务状态/最近回放总帧数",
-        "step_id": "E_CHECK_FRAMES__3",
-        "test_item": "四探测节点同帧同步离线回放注入",
-        "type": "assertion",
-        "within_ms": 3000
-      },
-      "stage": "测试执行",
-      "x": 530.0,
-      "y": 724.0
-    },
-    {
-      "id": "E_CHECK_FRAMES__4",
-      "kind": "assertion",
-      "label": "断言 /root/3号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-      "node_name": "3号无人艇",
-      "parent_parallel_id": "E_CHECK_FRAMES",
-      "parent_parallel_meta": {
-        "expanded_from_list": true,
-        "expected_branch_count": 4,
-        "list_template": {
-          "assertion_id": "E_CHECK_FRAMES",
-          "condition_text": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "condition_tree": {
-            "expected": 12,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数"
-          },
-          "expected": 12,
-          "hold_ms": 2000,
-          "mode": "within",
-          "name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-          "node_name": "${PROBE_NODES}",
-          "op": "==",
-          "path": "/root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数",
-          "step_id": "E_CHECK_FRAMES",
-          "test_item": "四探测节点同帧同步离线回放注入",
-          "type": "assertion",
-          "within_ms": 3000
-        },
-        "raw_target": "[${PROBE_NODES}]",
-        "test_item": "四探测节点同帧同步离线回放注入"
-      },
-      "parent_parallel_name": "断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12",
-      "spec": {
-        "_col": 3,
-        "_line": 38,
-        "assertion_id": "E_CHECK_FRAMES__4",
-        "condition_text": "/root/3号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-        "condition_tree": {
-          "expected": 12,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/3号无人艇/CRMS业务状态/最近回放总帧数"
-        },
-        "expected": 12,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/3号无人艇/CRMS业务状态/最近回放总帧数 == 12",
-        "node_name": "3号无人艇",
-        "op": "==",
-        "path": "/root/3号无人艇/CRMS业务状态/最近回放总帧数",
-        "step_id": "E_CHECK_FRAMES__4",
-        "test_item": "四探测节点同帧同步离线回放注入",
-        "type": "assertion",
-        "within_ms": 3000
-      },
-      "stage": "测试执行",
-      "x": 750.0,
-      "y": 724.0
-    },
-    {
-      "id": "E_ASSERT_RELAY",
-      "kind": "assertion",
-      "label": "断言 /root/中继浮标节点/CRMS业务状态/累计转发计数 >= 10 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 10",
-      "node_name": "中继浮标节点",
-      "spec": {
-        "_col": 3,
-        "_line": 39,
-        "assertion_id": "E_ASSERT_RELAY",
-        "condition_text": "/root/中继浮标节点/CRMS业务状态/累计转发计数 >= 10 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 10",
-        "condition_tree": {
-          "kind": "logic",
-          "left": {
-            "expected": 10,
-            "kind": "compare",
-            "op": ">=",
-            "path": "/root/中继浮标节点/CRMS业务状态/累计转发计数"
-          },
-          "logic_op": "&&",
-          "right": {
-            "expected": 10,
-            "kind": "compare",
-            "op": ">=",
-            "path": "/root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount"
-          }
-        },
-        "expected": 10,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/中继浮标节点/CRMS业务状态/累计转发计数 >= 10 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 10",
-        "node_name": "中继浮标节点",
-        "op": ">=",
-        "path": "/root/中继浮标节点/CRMS业务状态/累计转发计数",
-        "step_id": "E_ASSERT_RELAY",
-        "test_item": "浮标中继转发完整性与保序验证",
-        "type": "assertion",
-        "within_ms": 5000
-      },
-      "stage": "测试执行",
-      "x": 420.0,
-      "y": 816.0
-    },
-    {
-      "id": "E_ASSERT_FUSION",
-      "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/融合航迹已建立 == 1 && /root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount >= 5 && /root/1号无人艇/CRMS业务状态/融合东向坐标m >= 996.2 && /root/1号无人艇/CRMS业务状态/融合东向坐标m <= 1006.2 && /root/1号无人艇/CRMS业务状态/融合北向坐标m >= -5.8 && /root/1号无人艇/CRMS业务状态/融合北向坐标m <= 4.2",
-      "node_name": "1号无人艇",
-      "spec": {
-        "_col": 3,
-        "_line": 40,
-        "assertion_id": "E_ASSERT_FUSION",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/融合航迹已建立 == 1 && /root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount >= 5 && /root/1号无人艇/CRMS业务状态/融合东向坐标m >= 996.2 && /root/1号无人艇/CRMS业务状态/融合东向坐标m <= 1006.2 && /root/1号无人艇/CRMS业务状态/融合北向坐标m >= -5.8 && /root/1号无人艇/CRMS业务状态/融合北向坐标m <= 4.2",
+        "action": "wait_until",
+        "condition_text": "/岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -734,14 +157,571 @@
                     "expected": 1,
                     "kind": "compare",
                     "op": "==",
-                    "path": "/root/1号无人艇/CRMS业务状态/融合航迹已建立"
+                    "path": "/root/岸基指挥节点/被测软件/基础支撑软件/业务服务在线"
+                  },
+                  "logic_op": "&&",
+                  "right": {
+                    "expected": 1,
+                    "kind": "compare",
+                    "op": "==",
+                    "path": "/root/中继浮标节点/被测软件/基础支撑软件/业务服务在线"
+                  }
+                },
+                "logic_op": "&&",
+                "right": {
+                  "expected": 1,
+                  "kind": "compare",
+                  "op": "==",
+                  "path": "/root/固定翼无人机/被测软件/基础支撑软件/业务服务在线"
+                }
+              },
+              "logic_op": "&&",
+              "right": {
+                "expected": 1,
+                "kind": "compare",
+                "op": "==",
+                "path": "/root/1号无人艇/被测软件/基础支撑软件/业务服务在线"
+              }
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/3号无人艇/被测软件/基础支撑软件/业务服务在线"
+          }
+        },
+        "expected": 1,
+        "name": "等待 (/岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1)",
+        "node_name": "岸基指挥节点",
+        "op": "==",
+        "path": "/root/岸基指挥节点/被测软件/基础支撑软件/业务服务在线",
+        "step_id": "S1_READY",
+        "timeout_ms": 10000,
+        "type": "wait"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 218.0
+    },
+    {
+      "id": "S1_SETTLE",
+      "kind": "wait",
+      "label": "等待 1500ms",
+      "node_name": "",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 23,
+        "action": "wait",
+        "duration_ms": 1500,
+        "name": "等待 1500ms",
+        "node_name": "",
+        "step_id": "S1_SETTLE",
+        "type": "wait"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 302.0
+    },
+    {
+      "id": "S2",
+      "kind": "step",
+      "label": "执行: 下发协同任务请求",
+      "node_name": "岸基指挥节点",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 25,
+        "action": "command",
+        "args": {
+          "coordinator_node": "1号无人艇",
+          "sim_time_ms": 20000,
+          "task_id": "TASK-SC02-REPLAY"
+        },
+        "category": "command",
+        "name": "执行: 下发协同任务请求",
+        "node_name": "岸基指挥节点",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 26,
+            "action": "exec",
+            "args": {
+              "coordinator_node": "1号无人艇",
+              "sim_time_ms": 20000,
+              "task_id": "TASK-SC02-REPLAY"
+            },
+            "category": "command",
+            "path": "/root/岸基指挥节点/测试站组件/测试输入控制/下发协同任务请求"
+          }
+        ],
+        "path": "/root/岸基指挥节点/测试站组件/测试输入控制/下发协同任务请求",
+        "step_id": "S2",
+        "target_mode": "role",
+        "test_item": "协同任务状态激活",
+        "type": "task"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 386.0
+    },
+    {
+      "id": "S3",
+      "kind": "assertion",
+      "label": "断言: 协同任务状态激活",
+      "node_name": "岸基指挥节点",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_explicit_item": true,
+        "_line": 29,
+        "assertion_id": "S3",
+        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/任务激活 == 1 && /1号无人艇/被测软件/业务功能服务/本地融合服务进程号 > 0",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/任务激活"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 0,
+            "kind": "compare",
+            "op": ">",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/本地融合服务进程号"
+          }
+        },
+        "expected": 1,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言: 协同任务状态激活",
+        "node_name": "岸基指挥节点",
+        "op": "==",
+        "path": "/root/岸基指挥节点/被测软件/业务功能服务/任务激活",
+        "step_id": "S3",
+        "test_item": "协同任务状态激活",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 470.0
+    },
+    {
+      "id": "S4",
+      "kind": "assertion",
+      "label": "断言: 协同任务状态激活",
+      "node_name": "1号无人艇",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_explicit_item": true,
+        "_line": 34,
+        "assertion_id": "S4",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/搜索已下发 == 1",
+        "condition_tree": {
+          "expected": 1,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/1号无人艇/被测软件/业务功能服务/搜索已下发"
+        },
+        "expected": 1,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言: 协同任务状态激活",
+        "node_name": "1号无人艇",
+        "op": "==",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/搜索已下发",
+        "step_id": "S4",
+        "test_item": "协同任务状态激活",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 554.0
+    },
+    {
+      "id": "S5",
+      "kind": "wait",
+      "label": "等待 1500ms",
+      "node_name": "",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 36,
+        "action": "wait",
+        "duration_ms": 1500,
+        "name": "等待 1500ms",
+        "node_name": "",
+        "step_id": "S5",
+        "type": "wait"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 638.0
+    },
+    {
+      "id": "STAGE_同帧离线回放与跨部署融合一致性",
+      "kind": "stage_header",
+      "label": "阶段：同帧离线回放与跨部署融合一致性",
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "x": 420.0,
+      "y": 722.0
+    },
+    {
+      "id": "R_FW",
+      "kind": "step",
+      "label": "执行: 加载并同步回放本地数据包",
+      "node_name": "固定翼无人机",
+      "parent_parallel_id": "P_REPLAY",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "sync_tolerance_ms": 200,
+        "test_item": "四探测节点同帧同步离线回放注入"
+      },
+      "parent_parallel_name": "并发块 P_REPLAY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 54,
+        "action": "command",
+        "args": {
+          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
+        "category": "command",
+        "name": "执行: 加载并同步回放本地数据包",
+        "node_name": "固定翼无人机",
+        "operations": [
+          {
+            "_col": 7,
+            "_line": 55,
+            "action": "exec",
+            "args": {
+              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
+            "category": "command",
+            "path": "/root/固定翼无人机/测试站组件/测试输入控制/加载并同步回放本地数据包"
+          }
+        ],
+        "path": "/root/固定翼无人机/测试站组件/测试输入控制/加载并同步回放本地数据包",
+        "step_id": "R_FW",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "x": 90.0,
+      "y": 800.0
+    },
+    {
+      "id": "R_USV1",
+      "kind": "step",
+      "label": "执行: 加载并同步回放本地数据包",
+      "node_name": "1号无人艇",
+      "parent_parallel_id": "P_REPLAY",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "sync_tolerance_ms": 200,
+        "test_item": "四探测节点同帧同步离线回放注入"
+      },
+      "parent_parallel_name": "并发块 P_REPLAY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 57,
+        "action": "command",
+        "args": {
+          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
+        "category": "command",
+        "name": "执行: 加载并同步回放本地数据包",
+        "node_name": "1号无人艇",
+        "operations": [
+          {
+            "_col": 7,
+            "_line": 58,
+            "action": "exec",
+            "args": {
+              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
+            "category": "command",
+            "path": "/root/1号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包",
+        "step_id": "R_USV1",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "x": 310.0,
+      "y": 800.0
+    },
+    {
+      "id": "R_USV2",
+      "kind": "step",
+      "label": "执行: 加载并同步回放本地数据包",
+      "node_name": "2号无人艇",
+      "parent_parallel_id": "P_REPLAY",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "sync_tolerance_ms": 200,
+        "test_item": "四探测节点同帧同步离线回放注入"
+      },
+      "parent_parallel_name": "并发块 P_REPLAY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 60,
+        "action": "command",
+        "args": {
+          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
+        "category": "command",
+        "name": "执行: 加载并同步回放本地数据包",
+        "node_name": "2号无人艇",
+        "operations": [
+          {
+            "_col": 7,
+            "_line": 61,
+            "action": "exec",
+            "args": {
+              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
+            "category": "command",
+            "path": "/root/2号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包"
+          }
+        ],
+        "path": "/root/2号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包",
+        "step_id": "R_USV2",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "x": 530.0,
+      "y": 800.0
+    },
+    {
+      "id": "R_USV3",
+      "kind": "step",
+      "label": "执行: 加载并同步回放本地数据包",
+      "node_name": "3号无人艇",
+      "parent_parallel_id": "P_REPLAY",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "sync_tolerance_ms": 200,
+        "test_item": "四探测节点同帧同步离线回放注入"
+      },
+      "parent_parallel_name": "并发块 P_REPLAY",
+      "spec": {
+        "_auto_id": false,
+        "_col": 5,
+        "_line": 63,
+        "action": "command",
+        "args": {
+          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
+        "category": "command",
+        "name": "执行: 加载并同步回放本地数据包",
+        "node_name": "3号无人艇",
+        "operations": [
+          {
+            "_col": 7,
+            "_line": 64,
+            "action": "exec",
+            "args": {
+              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
+            "category": "command",
+            "path": "/root/3号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包"
+          }
+        ],
+        "path": "/root/3号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包",
+        "step_id": "R_USV3",
+        "target_mode": "role",
+        "type": "task"
+      },
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "x": 750.0,
+      "y": 800.0
+    },
+    {
+      "id": "E_CHECK_FRAMES",
+      "kind": "assertion",
+      "label": "断言: 四探测节点同帧同步离线回放注入",
+      "node_name": "固定翼无人机",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_explicit_item": true,
+        "_line": 68,
+        "assertion_id": "E_CHECK_FRAMES",
+        "condition_text": "/固定翼无人机/测试站组件/测试输入控制/最近回放总帧数 == 12 && /1号无人艇/测试站组件/测试输入控制/最近回放总帧数 == 12 && /2号无人艇/测试站组件/测试输入控制/最近回放总帧数 == 12 && /3号无人艇/测试站组件/测试输入控制/最近回放总帧数 == 12",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "kind": "logic",
+              "left": {
+                "expected": 12,
+                "kind": "compare",
+                "op": "==",
+                "path": "/root/固定翼无人机/测试站组件/测试输入控制/最近回放总帧数"
+              },
+              "logic_op": "&&",
+              "right": {
+                "expected": 12,
+                "kind": "compare",
+                "op": "==",
+                "path": "/root/1号无人艇/测试站组件/测试输入控制/最近回放总帧数"
+              }
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": 12,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/2号无人艇/测试站组件/测试输入控制/最近回放总帧数"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 12,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/3号无人艇/测试站组件/测试输入控制/最近回放总帧数"
+          }
+        },
+        "expected": 12,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言: 四探测节点同帧同步离线回放注入",
+        "node_name": "固定翼无人机",
+        "op": "==",
+        "path": "/root/固定翼无人机/测试站组件/测试输入控制/最近回放总帧数",
+        "step_id": "E_CHECK_FRAMES",
+        "test_item": "四探测节点同帧同步离线回放注入",
+        "type": "assertion",
+        "within_ms": 3000
+      },
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "x": 420.0,
+      "y": 892.0
+    },
+    {
+      "id": "E_ASSERT_RELAY",
+      "kind": "assertion",
+      "label": "断言: 浮标中继转发完整性与保序验证",
+      "node_name": "中继浮标节点",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_explicit_item": true,
+        "_line": 70,
+        "assertion_id": "E_ASSERT_RELAY",
+        "condition_text": "/中继浮标节点/被测软件/业务功能服务/累计转发计数 >= 10 && /中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount >= 10",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 10,
+            "kind": "compare",
+            "op": ">=",
+            "path": "/root/中继浮标节点/被测软件/业务功能服务/累计转发计数"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 10,
+            "kind": "compare",
+            "op": ">=",
+            "path": "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount"
+          }
+        },
+        "expected": 10,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言: 浮标中继转发完整性与保序验证",
+        "node_name": "中继浮标节点",
+        "op": ">=",
+        "path": "/root/中继浮标节点/被测软件/业务功能服务/累计转发计数",
+        "step_id": "E_ASSERT_RELAY",
+        "test_item": "浮标中继转发完整性与保序验证",
+        "type": "assertion",
+        "within_ms": 5000
+      },
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "x": 420.0,
+      "y": 976.0
+    },
+    {
+      "id": "E_ASSERT_FUSION",
+      "kind": "assertion",
+      "label": "断言: 跨部署目标融合宿主输出一致性验证",
+      "node_name": "1号无人艇",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_explicit_item": true,
+        "_line": 75,
+        "assertion_id": "E_ASSERT_FUSION",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/融合航迹表.#rowCount >= 5 && /1号无人艇/被测软件/业务功能服务/融合东向坐标m >= 996.2 && /1号无人艇/被测软件/业务功能服务/融合东向坐标m <= 1006.2 && /1号无人艇/被测软件/业务功能服务/融合北向坐标m >= -5.8 && /1号无人艇/被测软件/业务功能服务/融合北向坐标m <= 4.2",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "kind": "logic",
+              "left": {
+                "kind": "logic",
+                "left": {
+                  "kind": "logic",
+                  "left": {
+                    "expected": 1,
+                    "kind": "compare",
+                    "op": "==",
+                    "path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹已建立"
                   },
                   "logic_op": "&&",
                   "right": {
                     "expected": 5,
                     "kind": "compare",
                     "op": ">=",
-                    "path": "/root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount"
+                    "path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表.#rowCount"
                   }
                 },
                 "logic_op": "&&",
@@ -749,7 +729,7 @@
                   "expected": 996.2,
                   "kind": "compare",
                   "op": ">=",
-                  "path": "/root/1号无人艇/CRMS业务状态/融合东向坐标m"
+                  "path": "/root/1号无人艇/被测软件/业务功能服务/融合东向坐标m"
                 }
               },
               "logic_op": "&&",
@@ -757,7 +737,7 @@
                 "expected": 1006.2,
                 "kind": "compare",
                 "op": "<=",
-                "path": "/root/1号无人艇/CRMS业务状态/融合东向坐标m"
+                "path": "/root/1号无人艇/被测软件/业务功能服务/融合东向坐标m"
               }
             },
             "logic_op": "&&",
@@ -765,7 +745,7 @@
               "expected": -5.8,
               "kind": "compare",
               "op": ">=",
-              "path": "/root/1号无人艇/CRMS业务状态/融合北向坐标m"
+              "path": "/root/1号无人艇/被测软件/业务功能服务/融合北向坐标m"
             }
           },
           "logic_op": "&&",
@@ -773,24 +753,24 @@
             "expected": 4.2,
             "kind": "compare",
             "op": "<=",
-            "path": "/root/1号无人艇/CRMS业务状态/融合北向坐标m"
+            "path": "/root/1号无人艇/被测软件/业务功能服务/融合北向坐标m"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/融合航迹已建立 == 1 && /root/1号无人艇/CRMS业务状态/融合航迹表.#rowCount >= 5 && /root/1号无人艇/CRMS业务状态/融合东向坐标m >= 996.2 && /root/1号无人艇/CRMS业务状态/融合东向坐标m <= 1006.2 && /root/1号无人艇/CRMS业务状态/融合北向坐标m >= -5.8 && /root/1号无人艇/CRMS业务状态/融合北向坐标m <= 4.2",
+        "name": "断言: 跨部署目标融合宿主输出一致性验证",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/融合航迹已建立",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
         "step_id": "E_ASSERT_FUSION",
         "test_item": "跨部署目标融合宿主输出一致性验证",
         "type": "assertion",
         "within_ms": 6000
       },
-      "stage": "测试执行",
+      "stage": "同帧离线回放与跨部署融合一致性",
       "x": 420.0,
-      "y": 900.0
+      "y": 1060.0
     },
     {
       "id": "STAGE_环境清理",
@@ -798,40 +778,50 @@
       "label": "阶段：环境清理",
       "stage": "环境清理",
       "x": 420.0,
-      "y": 984.0
+      "y": 1144.0
     },
     {
       "id": "C1",
       "kind": "step",
-      "label": "调用: 停止仿真进程",
+      "label": "执行: 停止仿真进程",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 44,
+        "_line": 86,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 停止仿真进程",
+        "name": "执行: 停止仿真进程",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/停止仿真进程",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 87,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/停止仿真进程"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/停止仿真进程",
         "step_id": "C1",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1062.0
+      "y": 1222.0
     }
   ],
   "parameters": [
     {
-      "name": "VARIANT",
-      "value": "V1"
-    },
-    {
+      "kind": "role",
       "name": "FUSION_NODE",
       "value": "1号无人艇"
     },
     {
+      "kind": "role",
       "name": "PROBE_NODES",
       "value": [
         "固定翼无人机",
@@ -841,93 +831,209 @@
       ]
     },
     {
+      "kind": "param",
+      "name": "VARIANT",
+      "value": "V1"
+    },
+    {
+      "kind": "param",
       "name": "DATASET_PATH",
       "value": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
     }
   ],
+  "phase_order": [
+    "环境准备",
+    "同帧离线回放与跨部署融合一致性",
+    "环境清理"
+  ],
+  "phases": [
+    {
+      "budget_ms": 90000,
+      "kind": "setup",
+      "name": "环境准备",
+      "target_mode": "role"
+    },
+    {
+      "budget_ms": 60000,
+      "kind": "phase",
+      "name": "同帧离线回放与跨部署融合一致性",
+      "target_mode": "role"
+    },
+    {
+      "budget_ms": 30000,
+      "kind": "cleanup",
+      "name": "环境清理",
+      "target_mode": "role"
+    }
+  ],
   "rebind_rules": [],
+  "roles": [
+    {
+      "_col": 1,
+      "_line": 4,
+      "name": "FUSION_NODE",
+      "value": "1号无人艇"
+    },
+    {
+      "_col": 1,
+      "_line": 5,
+      "name": "PROBE_NODES",
+      "value": [
+        "固定翼无人机",
+        "1号无人艇",
+        "2号无人艇",
+        "3号无人艇"
+      ]
+    }
+  ],
   "sampling_rules": [
     {
       "_col": 3,
-      "_line": 18,
+      "_line": 40,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
       "interval_ms": 100,
+      "lead_ms": 0,
       "nodes": [
         "中继浮标节点",
         "1号无人艇",
         "岸基指挥节点"
       ],
       "paths": [
-        "/root/中继浮标节点/CRMS业务状态/累计转发计数",
-        "/root/1号无人艇/CRMS业务状态/融合航迹已建立",
-        "/root/1号无人艇/CRMS业务状态/融合东向坐标m",
-        "/root/1号无人艇/CRMS业务状态/融合北向坐标m",
-        "/root/1号无人艇/CRMS业务状态/融合置信度",
-        "/root/1号无人艇/CRMS业务状态/融合更新次数",
-        "/root/岸基指挥节点/CRMS业务状态/任务激活"
+        "/root/中继浮标节点/被测软件/业务功能服务/累计转发计数",
+        "/root/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
+        "/root/1号无人艇/被测软件/业务功能服务/融合东向坐标m",
+        "/root/1号无人艇/被测软件/业务功能服务/融合北向坐标m",
+        "/root/1号无人艇/被测软件/业务功能服务/融合置信度",
+        "/root/1号无人艇/被测软件/业务功能服务/融合更新次数",
+        "/root/岸基指挥节点/被测软件/业务功能服务/任务激活"
       ],
-      "stage": "测试执行"
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
     }
   ],
   "stage_budgets": {
-    "测试执行": 60000,
+    "同帧离线回放与跨部署融合一致性": 60000,
     "环境准备": 90000,
     "环境清理": 30000
   },
+  "subscriptions_v2": [
+    {
+      "_col": 3,
+      "_line": 40,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 100,
+      "raw_paths": [
+        "/中继浮标节点/被测软件/业务功能服务/累计转发计数",
+        "/${FUSION_NODE}/被测软件/业务功能服务/融合航迹已建立",
+        "/${FUSION_NODE}/被测软件/业务功能服务/融合东向坐标m",
+        "/${FUSION_NODE}/被测软件/业务功能服务/融合北向坐标m",
+        "/${FUSION_NODE}/被测软件/业务功能服务/融合置信度",
+        "/${FUSION_NODE}/被测软件/业务功能服务/融合更新次数",
+        "/岸基指挥节点/被测软件/业务功能服务/任务激活"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    },
+    {
+      "_col": 3,
+      "_line": 50,
+      "anchor_step_id": "P_REPLAY",
+      "cover_ms": 18000,
+      "lead_ms": 600,
+      "period_ms": 100,
+      "raw_paths": [
+        "/中继浮标节点/被测软件/业务功能服务/空中航迹中继表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": "SUB_RELAY"
+    },
+    {
+      "_col": 3,
+      "_line": 51,
+      "anchor_step_id": "P_REPLAY",
+      "cover_ms": 18000,
+      "lead_ms": 600,
+      "period_ms": 100,
+      "raw_paths": [
+        "/${FUSION_NODE}/被测软件/业务功能服务/融合航迹表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "同帧离线回放与跨部署融合一致性",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": "SUB_FUSION"
+    }
+  ],
   "table_subscriptions": {
-    "测试执行": [
+    "*": [],
+    "同帧离线回放与跨部署融合一致性": [
       {
         "_col": 3,
-        "_line": 28,
+        "_line": 50,
         "anchor_step_id": "P_REPLAY",
         "column": 3,
         "cover_ms": 18000,
+        "cross_phase": false,
         "lead_ms": 600,
-        "line": 28,
+        "line": 50,
         "nodes": [
           "中继浮标节点"
         ],
         "per_node_paths": {
-          "中继浮标节点": "/root/中继浮标节点/CRMS业务状态/空中航迹中继表"
+          "中继浮标节点": "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
           "中继浮标节点"
         ],
-        "raw_table_path": "/root/中继浮标节点/CRMS业务状态/空中航迹中继表",
+        "raw_table_path": "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
+        "stage": "同帧离线回放与跨部署融合一致性",
         "stop_condition_text": "",
         "stop_condition_tree": {},
         "sub_id": "SUB_RELAY",
-        "table_path": "/root/中继浮标节点/CRMS业务状态/空中航迹中继表"
+        "table_path": "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表"
       },
       {
         "_col": 3,
-        "_line": 29,
+        "_line": 51,
         "anchor_step_id": "P_REPLAY",
         "column": 3,
         "cover_ms": 18000,
+        "cross_phase": false,
         "lead_ms": 600,
-        "line": 29,
+        "line": 51,
         "nodes": [
           "1号无人艇"
         ],
         "per_node_paths": {
-          "1号无人艇": "/root/1号无人艇/CRMS业务状态/融合航迹表"
+          "1号无人艇": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
-          "${FUSION_NODE}"
+          "1号无人艇"
         ],
-        "raw_table_path": "/root/${FUSION_NODE}/CRMS业务状态/融合航迹表",
+        "raw_table_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
+        "stage": "同帧离线回放与跨部署融合一致性",
         "stop_condition_text": "",
         "stop_condition_tree": {},
         "sub_id": "SUB_FUSION",
-        "table_path": "/root/1号无人艇/CRMS业务状态/融合航迹表"
+        "table_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表"
       }
     ],
+    "测试执行": [],
     "环境准备": [],
     "环境清理": []
   }

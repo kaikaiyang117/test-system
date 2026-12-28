@@ -138,7 +138,7 @@ ScheduledTaskRunner::ScheduledTaskRunner(const std::string& node_name,
     default_guard_window_ms_ = std::max<int64_t>(
         0, node_config.value("guard_window_ms", int64_t{80}));
 
-    const std::string mon_base = "/root/" + node_name_ + "/主机与进程监控";
+    const std::string mon_base = "/root/" + node_name_ + "/测试站组件/指令执行记录";
     frozen_attr_path_ = mon_base + "/预分发冻结分片数";
     pending_attr_path_ = mon_base + "/预分发待执行分片数";
 
@@ -419,6 +419,7 @@ nlohmann::json ScheduledTaskRunner::handleLoadShard(const nlohmann::json& payloa
             entry.effective_action = (entry.category == "fault") ? "fault" : entry.action;
             entry.side_effect = s.value("side_effect", step_obj.value("side_effect", ""));
             entry.test_item = s.value("test_item", step_obj.value("test_item", ""));
+            entry.optional_flag = s.value("optional", step_obj.value("optional", false));
             entry.target_path = step_obj.value("path", s.value("path", ""));
 
             if (s.contains("lock_prefixes") && s["lock_prefixes"].is_array()) {
@@ -473,8 +474,8 @@ nlohmann::json ScheduledTaskRunner::handleLoadShard(const nlohmann::json& payloa
         recomputePendingCountLocked();
     }
 
-    syncMonitorAttributes();
     cv_.notify_all();
+    syncMonitorAttributes();
 
     return {
         {"ok", true},
@@ -536,8 +537,8 @@ void ScheduledTaskRunner::handleStartRefTime(const nlohmann::json& payload) {
         recomputePendingCountLocked();
     }
 
-    syncMonitorAttributes();
     cv_.notify_all();
+    syncMonitorAttributes();
     LOG_INFO("ScheduledTaskRunner:" + node_name_,
              "已接收参考零点 START_REF_TIME: run=" + run_id +
              ", T_ref=" + std::to_string(ref_epoch_ms) +
@@ -636,8 +637,8 @@ nlohmann::json ScheduledTaskRunner::handleCancelShard(const nlohmann::json& payl
         recomputePendingCountLocked();
     }
 
-    syncMonitorAttributes();
     cv_.notify_all();
+    syncMonitorAttributes();
 
     return {
         {"ok", true},
@@ -657,15 +658,13 @@ void ScheduledTaskRunner::handleEventReadyNotify(const nlohmann::json& payload) 
 
     ReadyEventInfo info;
     info.ok = payload.value("ok", true);
+    info.gate_blocked = payload.value("gate_blocked", false);
     info.source_epoch_ms = payload.value("source_epoch_ms", int64_t{0});
     info.detail = payload.value("detail", "");
 
     {
         std::lock_guard<std::mutex> lk(mtx_);
         ready_events_[run_id + ":" + event_id] = info;
-        if (!run_id.empty()) {
-            ready_events_[":" + event_id] = info;
-        }
     }
     cv_.notify_all();
 }
@@ -687,6 +686,14 @@ void ScheduledTaskRunner::cancelAllForRun(uint64_t cancel_revision, const std::s
             ready_events_.clear();
         } else {
             run_refs_.erase(run_id);
+            const std::string pref = run_id + ":";
+            for (auto it = ready_events_.begin(); it != ready_events_.end(); ) {
+                if (it->first.rfind(pref, 0) == 0) {
+                    it = ready_events_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
         }
         recomputePendingCountLocked();
     }
@@ -702,10 +709,12 @@ bool ScheduledTaskRunner::lookupReadyEventLocked(const std::string& run_id,
         out_info = it->second;
         return true;
     }
-    auto it2 = ready_events_.find(":" + dep_id);
-    if (it2 != ready_events_.end()) {
-        out_info = it2->second;
-        return true;
+    if (run_id.empty()) {
+        auto it2 = ready_events_.find(":" + dep_id);
+        if (it2 != ready_events_.end()) {
+            out_info = it2->second;
+            return true;
+        }
     }
     return false;
 }
@@ -715,17 +724,16 @@ void ScheduledTaskRunner::recordLocalReadyAndNotify(const std::string& run_id,
                                                     const std::string& step_id,
                                                     bool ok,
                                                     int64_t source_epoch_ms,
-                                                    const std::string& detail) {
+                                                    const std::string& detail,
+                                                    bool gate_blocked) {
     const std::string ev_id = shard_id + ".done";
     {
         std::lock_guard<std::mutex> lk(mtx_);
-        ReadyEventInfo info{ok, source_epoch_ms, detail};
+        ReadyEventInfo info{ok, gate_blocked, source_epoch_ms, detail};
         ready_events_[run_id + ":" + ev_id] = info;
-        ready_events_[":" + ev_id] = info;
         if (!step_id.empty() && step_id != shard_id) {
             const std::string step_ev = step_id + ".done";
             ready_events_[run_id + ":" + step_ev] = info;
-            ready_events_[":" + step_ev] = info;
         }
     }
     cv_.notify_all();
@@ -737,6 +745,7 @@ void ScheduledTaskRunner::recordLocalReadyAndNotify(const std::string& run_id,
         {"node_name", node_name_},
         {"source_epoch_ms", source_epoch_ms},
         {"ok", ok},
+        {"gate_blocked", gate_blocked},
         {"detail", detail}
     });
 }
@@ -840,6 +849,19 @@ bool ScheduledTaskRunner::evaluateConditionTree(const nlohmann::json& cnode,
         return ok;
     }
 
+    if (op == "abs_diff_scalar_le" || (expected.is_object() && expected.contains("ref_value"))) {
+        const nlohmann::json ref_v = expected.value("ref_value", nlohmann::json(0.0));
+        const double tol = expected.value("tolerance", 5.0);
+        double a = 0.0, b = 0.0;
+        if (!tryParseNumeric(*actual_opt, a) || !tryParseNumeric(ref_v, b)) {
+            detail_out = "对比目标不是数值";
+            return false;
+        }
+        const bool ok = (std::fabs(a - b) <= tol);
+        detail_out = ok ? "数值偏差在阈值范围内" : "数值偏差超出阈值";
+        return ok;
+    }
+
     const std::string actual_str = scalarJsonToStr(*actual_opt);
     const std::string expected_str = scalarJsonToStr(expected);
     double a_num = 0.0, e_num = 0.0;
@@ -880,7 +902,29 @@ nlohmann::json ScheduledTaskRunner::executeLocalAssertShard(const ScheduledShard
         return evaluateConditionTree(shard.step, detail);
     };
 
-    if (mode == "within") {
+    if (mode == "within_hold") {
+        const int64_t within_ms = std::max<int64_t>(0, shard.step.value("within_ms", int64_t{5000}));
+        const int64_t hold_ms = std::max<int64_t>(1, shard.step.value("hold_ms", int64_t{2000}));
+        const int64_t onset_deadline = nowSteadyMs() + within_ms;
+        int64_t hold_start_ms = -1;
+        while (running_.load(std::memory_order_acquire)) {
+            const bool ok_now = evalOnce();
+            const int64_t now_st = nowSteadyMs();
+            if (ok_now) {
+                if (hold_start_ms < 0) hold_start_ms = now_st;
+                if (now_st - hold_start_ms >= hold_ms) {
+                    passed = true;
+                    break;
+                }
+            } else {
+                hold_start_ms = -1;
+            }
+            const int64_t hard_stop =
+                (hold_start_ms >= 0 && hold_start_ms <= onset_deadline) ? (hold_start_ms + hold_ms) : onset_deadline;
+            if (now_st >= hard_stop) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(std::min<int64_t>(poll_ms, hard_stop - now_st)));
+        }
+    } else if (mode == "within") {
         const int64_t within_ms = std::max<int64_t>(0, shard.step.value("within_ms", int64_t{5000}));
         const int64_t deadline = nowSteadyMs() + within_ms;
         while (running_.load(std::memory_order_acquire)) {
@@ -963,10 +1007,6 @@ void ScheduledTaskRunner::schedulerLoop() {
             }
         }
 
-        if (need_attr_sync) {
-            syncMonitorAttributes();
-        }
-
         if (!ready_to_fire.empty()) {
             {
                 std::lock_guard<std::mutex> elk(exec_mtx_);
@@ -979,6 +1019,10 @@ void ScheduledTaskRunner::schedulerLoop() {
             } else {
                 exec_cv_.notify_all();
             }
+        }
+
+        if (need_attr_sync) {
+            syncMonitorAttributes();
         }
 
         while (!to_flush.empty()) {
@@ -1139,6 +1183,7 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
         std::string failed_dep;
         std::string failed_detail;
         bool dep_failed = false;
+        bool companion_gate_skipped = false;
         bool cancelled_while_waiting = false;
         bool frozen_while_waiting = false;
 
@@ -1177,6 +1222,8 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
                         failed_dep = dep_id;
                         failed_detail = rinfo.detail;
                         break;
+                    } else if (rinfo.gate_blocked && shard.optional_flag && !shard.test_item.empty()) {
+                        companion_gate_skipped = true;
                     }
                 }
 
@@ -1199,9 +1246,8 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
             }
         }
 
-        syncMonitorAttributes();
-
         if (!running_.load(std::memory_order_acquire) || cancelled_while_waiting || frozen_while_waiting) {
+            syncMonitorAttributes();
             return;
         }
         if (dep_failed) {
@@ -1218,6 +1264,27 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
             finalizeShardState(ShardState::COMPLETED);
             sendOrQueueStepResult(std::move(res));
             recordLocalReadyAndNotify(shard.run_id, shard.shard_id, shard.step_id, false, now_cal, msg);
+            return;
+        }
+        if (companion_gate_skipped) {
+            const int64_t now_cal = tcp_client_.calibratedReferenceEpochMs();
+            const std::string msg = "同可选测试项前置操作因本地 guard 未满足跳过，成对恢复分片同步跳过";
+            nlohmann::json res = {
+                {"ok", true},
+                {"skipped", true},
+                {"gate_blocked", true},
+                {"exec_status", "CANCELLED_PRECOND_UNMET"},
+                {"message", msg},
+                {"output", {
+                    {"skipped", true},
+                    {"gate_blocked", true},
+                    {"exec_status", "CANCELLED_PRECOND_UNMET"}
+                }}
+            };
+            attachPredispatchMeta(res, now_cal, now_cal, 0.0, false);
+            finalizeShardState(ShardState::COMPLETED);
+            sendOrQueueStepResult(std::move(res));
+            recordLocalReadyAndNotify(shard.run_id, shard.shard_id, shard.step_id, true, now_cal, msg, true);
             return;
         }
     }
@@ -1325,7 +1392,7 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
             attachPredispatchMeta(res, now_cal, now_cal, 0.0, true);
             finalizeShardState(ShardState::COMPLETED);
             sendOrQueueStepResult(std::move(res));
-            recordLocalReadyAndNotify(shard.run_id, shard.shard_id, shard.step_id, true, now_cal, msg);
+            recordLocalReadyAndNotify(shard.run_id, shard.shard_id, shard.step_id, true, now_cal, msg, true);
             return;
         }
     }
@@ -1338,8 +1405,11 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
         res = executeLocalAssertShard(shard);
     } else {
         nlohmann::json step_payload = shard.step;
-        if (controlled_read_guard.ownsLock() && step_payload.is_object()) {
-            step_payload["_controlled_read_locked"] = true;
+        if (step_payload.is_object()) {
+            step_payload["_from_predispatch"] = true;
+            if (controlled_read_guard.ownsLock()) {
+                step_payload["_controlled_read_locked"] = true;
+            }
         }
         res = executor_.executeStepsPayload({
             {"run_id", shard.run_id},
@@ -1356,13 +1426,16 @@ void ScheduledTaskRunner::executeTriggeredShard(const TriggeredWorkItem& item) {
     controlled_read_guard.release();
 
     const bool exec_ok = res.value("ok", false);
+    const bool exec_gate_blocked = res.value("gate_blocked", false) ||
+                                   (res.contains("output") && res["output"].is_object() &&
+                                    res["output"].value("gate_blocked", false));
     const std::string exec_msg = res.value("message", exec_ok ? "预分发分片执行完成" : "预分发分片执行失败");
 
+    recordLocalReadyAndNotify(
+        shard.run_id, shard.shard_id, shard.step_id, exec_ok, source_end_epoch_ms, exec_msg, exec_gate_blocked);
     attachPredispatchMeta(res, source_start_epoch_ms, source_end_epoch_ms, dur_ms, true);
     finalizeShardState(ShardState::COMPLETED);
     sendOrQueueStepResult(std::move(res));
-    recordLocalReadyAndNotify(
-        shard.run_id, shard.shard_id, shard.step_id, exec_ok, source_end_epoch_ms, exec_msg);
 }
 
 }  // namespace thesis

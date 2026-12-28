@@ -602,7 +602,7 @@ def main() -> int:
             },
             "assembly_presets": [],
             "fault_clear_action": {
-                "relative_command_path": "故障注入控制/清除全部故障",
+                "relative_command_path": "测试站组件/网络链路控制/清除全部故障",
             },
             "metric_rules": [],
             "nodes": [],
@@ -788,7 +788,7 @@ def main() -> int:
                 "/api/manual/command",
                 {
                     "node_name": sim_node,
-                    "path": f"/root/{sim_node}/仿真引擎控制/启动仿真进程",
+                    "path": f"/root/{sim_node}/测试站组件/仿真运行控制/启动仿真进程",
                     "args": {"profile": prof, "autostart": True},
                 },
             )
@@ -796,7 +796,7 @@ def main() -> int:
 
         for sim_node in ("主机B", "主机C"):
             enc_n = urllib.parse.quote(sim_node)
-            enc_p = urllib.parse.quote(f"/root/{sim_node}/客观真值态势/真值态势表")
+            enc_p = urllib.parse.quote(f"/root/{sim_node}/测试站组件/客观真值态势/真值态势表")
             tbl_url = f"/api/tree/table?node={enc_n}&path={enc_p}&limit=100"
             tbl_res: Dict[str, Any] = {}
             deadline = time.monotonic() + 8.0
@@ -811,7 +811,7 @@ def main() -> int:
 
         enc_node_c = urllib.parse.quote("主机C")
         tree_c_init = http_get(base_url, f"/api/tree?node={enc_node_c}&refresh=1")
-        res_attr_c = find_tree_node(tree_c_init, "/root/主机C/客观真值态势/协同收敛残差m")
+        res_attr_c = find_tree_node(tree_c_init, "/root/主机C/测试站组件/客观真值态势/协同收敛残差m")
         assert res_attr_c is not None and float(res_attr_c.get("data", {}).get("value", 99.0)) <= 5.0, (
             f"主机C 协同收敛残差m 属性未按仿真真值更新为已收敛态 (<=5.0): {res_attr_c}"
         )
@@ -820,16 +820,22 @@ def main() -> int:
         port_a = svc_ports[0]
 
         takeover_dsl = f"""
-用例 "阶段二实机动态接替_快照隔离与本地门控拦截验证"
-参数 ACTIVE_ESCORT_NODE = "主机B"
-阶段 测试执行 {{
-  订阅 SUB_ESCORT [主机B] /root/主机B/客观真值态势/真值态势表 提前量 100ms 相对 S_ANCHOR_A 覆盖 4800ms 周期 40ms
-  步骤 S_ANCHOR_A [主机A] 调用 /root/主机A/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
-  步骤 S_HOLD_TAKEOVER [主机A] 等待 4500ms
+case "阶段二实机动态接替_快照隔离与本地门控拦截验证"
+role ACTIVE_ESCORT_NODE = "主机B"
+phase "测试执行" {{
+  subscribe SUB_ESCORT from /主机B/测试站组件/客观真值态势/真值态势表 period 40ms, start 100ms before S_ANCHOR_A, duration 4800ms
+  task S_ANCHOR_A on 主机A {{
+    exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: {port_a}, timeout_ms: 200 }}
+  }}
+  wait S_HOLD_TAKEOVER 4500ms
 }}
-阶段 环境清理 {{
-  步骤 C_STOP_SIM_B [主机B] 调用 /root/主机B/仿真引擎控制/停止仿真进程 {{}}
-  步骤 C_STOP_SIM_C [主机C] 调用 /root/主机C/仿真引擎控制/停止仿真进程 {{}}
+cleanup {{
+  task C_STOP_SIM_B on 主机B {{
+    exec /测试站组件/仿真运行控制/停止仿真进程
+  }}
+  task C_STOP_SIM_C on 主机C {{
+    exec /测试站组件/仿真运行控制/停止仿真进程
+  }}
 }}
 """.strip()
 
@@ -892,10 +898,10 @@ def main() -> int:
             "test_item": "替补节点收敛后冗余抗扰",
             "action": "command",
             "category": "command",
-            "path": "/root/主机C/端口与接口状态/检测TCP端口",
+            "path": "/root/主机C/测试站组件/测试输入控制/检测TCP端口",
             "gate_condition_tree": {
                 "kind": "compare",
-                "path": "/root/主机C/客观真值态势/协同收敛残差m",
+                "path": "/root/主机C/测试站组件/客观真值态势/协同收敛残差m",
                 "op": ">",
                 "expected": 10.0,
             },
@@ -906,7 +912,7 @@ def main() -> int:
                 "node_name": "主机C",
                 "action": "command",
                 "category": "command",
-                "path": "/root/主机C/端口与接口状态/检测TCP端口",
+                "path": "/root/主机C/测试站组件/测试输入控制/检测TCP端口",
                 "args": {
                     "host": "127.0.0.1",
                     "port": gate_canary_port,
@@ -917,7 +923,7 @@ def main() -> int:
                 "test_item": "替补节点收敛后冗余抗扰",
                 "gate_condition_tree": {
                     "kind": "compare",
-                    "path": "/root/主机C/客观真值态势/协同收敛残差m",
+                    "path": "/root/主机C/测试站组件/客观真值态势/协同收敛残差m",
                     "op": ">",
                     "expected": 10.0,
                 },
@@ -935,12 +941,12 @@ def main() -> int:
                 {
                     "name": "主机C业务进程运行就绪",
                     "layer": "process",
-                    "path": "/root/主机C/主机与进程监控/业务进程状态",
+                    "path": "/root/主机C/被测软件/宿主与进程状态/业务进程状态",
                     "op": "==",
                     "expected": "running",
                     "condition_tree": {
                         "kind": "compare",
-                        "path": "/root/主机C/主机与进程监控/业务进程状态",
+                        "path": "/root/主机C/被测软件/宿主与进程状态/业务进程状态",
                         "op": "==",
                         "expected": "running",
                     },
@@ -948,12 +954,12 @@ def main() -> int:
                 {
                     "name": "主机C探测服务端口可达",
                     "layer": "port",
-                    "path": "/root/主机C/端口与接口状态/服务端口可达",
+                    "path": "/root/主机C/被测软件/端口与接口状态/服务端口可达",
                     "op": "==",
                     "expected": True,
                     "condition_tree": {
                         "kind": "compare",
-                        "path": "/root/主机C/端口与接口状态/服务端口可达",
+                        "path": "/root/主机C/被测软件/端口与接口状态/服务端口可达",
                         "op": "==",
                         "expected": True,
                     },
@@ -961,8 +967,8 @@ def main() -> int:
                 {
                     "name": "主机C客观真值态势表持续刷新就绪",
                     "layer": "datatable",
-                    "table_freshness_path": "/root/主机C/客观真值态势/真值态势表",
-                    "table_path": "/root/主机C/客观真值态势/真值态势表",
+                    "table_freshness_path": "/root/主机C/测试站组件/客观真值态势/真值态势表",
+                    "table_path": "/root/主机C/测试站组件/客观真值态势/真值态势表",
                     "min_rows": 1,
                 },
             ],
@@ -970,7 +976,7 @@ def main() -> int:
                 {
                     "sub_id": "SUB_ESCORT",
                     "node_name": "主机B",
-                    "table_path": "/root/主机B/客观真值态势/真值态势表",
+                    "table_path": "/root/主机B/测试站组件/客观真值态势/真值态势表",
                     "snapshot_seq": 1,
                 }
             ],
@@ -978,7 +984,7 @@ def main() -> int:
                 {
                     "sub_id": "SUB_ESCORT",
                     "node_name": "主机C",
-                    "table_path": "/root/主机C/客观真值态势/真值态势表",
+                    "table_path": "/root/主机C/测试站组件/客观真值态势/真值态势表",
                     "from_cursor": -1,
                     "poll_interval_ms": 40,
                     "cover_ms": 2200,
@@ -1049,7 +1055,7 @@ def main() -> int:
         assert len(post_db_snap2) >= expected_truth_rows, (
             f"接替后主机C (snapshot_seq=2) 采集行数不足 {expected_truth_rows}: count={len(post_db_snap2)}"
         )
-        assert all(r[3] == "主机C" and r[4] == "/root/主机C/客观真值态势/真值态势表" for r in post_db_snap2), (
+        assert all(r[3] == "主机C" and r[4] == "/root/主机C/测试站组件/客观真值态势/真值态势表" for r in post_db_snap2), (
             f"snapshot_seq=2 行归属异常 (应全属主机C): {post_db_snap2[:3]}"
         )
         assert any("替补接替节点C_平台" in r[8] for r in post_db_snap2), (
@@ -1102,7 +1108,7 @@ def main() -> int:
                         "node_name": "主机B",
                         "action": "command",
                         "category": "command",
-                        "path": "/root/主机B/端口与接口状态/检测TCP端口",
+                        "path": "/root/主机B/测试站组件/测试输入控制/检测TCP端口",
                         "args": {"host": "127.0.0.1", "port": near_canary_port, "timeout_ms": 200},
                         "time_window": {"at_least_ms": 10, "at_most_ms": 150, "after_step_id": ""},
                         "guard_window_ms": 200,
@@ -1116,7 +1122,7 @@ def main() -> int:
                         "node_name": "主机B",
                         "action": "command",
                         "category": "command",
-                        "path": "/root/主机B/端口与接口状态/检测TCP端口",
+                        "path": "/root/主机B/测试站组件/测试输入控制/检测TCP端口",
                         "args": {"host": "127.0.0.1", "port": far_canary_port, "timeout_ms": 200},
                         "time_window": {"at_least_ms": 2500, "at_most_ms": 3000, "after_step_id": ""},
                         "guard_window_ms": 80,
@@ -1224,7 +1230,7 @@ def main() -> int:
             "test_item": "非幂等协同任务指派",
             "action": "command",
             "category": "command",
-            "path": "/root/主机C/端口与接口状态/检测TCP端口",
+            "path": "/root/主机C/测试站组件/测试输入控制/检测TCP端口",
             "step": {
                 "type": "step",
                 "step_id": "S_NON_IDEMP_TASK_ASSIGN",
@@ -1232,7 +1238,7 @@ def main() -> int:
                 "node_name": "主机C",
                 "action": "command",
                 "category": "command",
-                "path": "/root/主机C/端口与接口状态/检测TCP端口",
+                "path": "/root/主机C/测试站组件/测试输入控制/检测TCP端口",
                 "args": {
                     "host": "127.0.0.1",
                     "port": retransmit_canary_port,
@@ -1315,7 +1321,7 @@ def main() -> int:
             "/api/manual/command",
             {
                 "node_name": "主机B",
-                "path": "/root/主机B/故障注入控制/暂停业务进程",
+                "path": "/root/主机B/测试站组件/网络链路控制/暂停业务进程",
                 "args": {"duration_ms": 2200},
             },
         )
@@ -1383,7 +1389,7 @@ def main() -> int:
         )
 
         tree_b_recovered = http_get(base_url, f"/api/tree?node={enc_node_b}&refresh=1")
-        active_faults_b = find_tree_node(tree_b_recovered, "/root/主机B/故障注入控制/当前激活故障数")
+        active_faults_b = find_tree_node(tree_b_recovered, "/root/主机B/测试站组件/网络链路控制/当前激活故障数")
         assert active_faults_b is not None and int(active_faults_b.get("data", {}).get("value", -1)) == 0, (
             f"[底线③] 主机B故障自动恢复后当前激活故障数应归零: {active_faults_b}"
         )

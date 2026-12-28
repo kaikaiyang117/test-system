@@ -269,20 +269,20 @@ def main() -> int:
             },
             "assembly_presets": [],
             "fault_clear_action": {
-                "relative_command_path": "故障注入控制/清除全部故障"
+                "relative_command_path": "测试站组件/网络链路控制/清除全部故障"
             },
             "metric_rules": [
                 {
                     "type": "spatial_error_2d",
                     "name_prefix": "陆空协同跟踪",
                     "derived_sample_path": "/root/中心评估指标/陆空协同跟踪误差m",
-                    "truth_x_path": "/root/环境真值节点/客观真值态势/目标车辆东向真值m",
-                    "truth_y_path": "/root/环境真值节点/客观真值态势/目标车辆北向真值m",
+                    "truth_x_path": "/root/环境真值节点/测试站组件/客观真值态势/目标车辆东向真值m",
+                    "truth_y_path": "/root/环境真值节点/测试站组件/客观真值态势/目标车辆北向真值m",
                     "candidate_sources": [
                         {
                             "node": "协同无人车B",
-                            "x_path": "/root/协同无人车B/主机与进程监控/业务进程CPU占用率",
-                            "y_path": "/root/协同无人车B/主机与进程监控/业务进程内存占用MB",
+                            "x_path": "/root/协同无人车B/被测软件/宿主与进程状态/业务进程CPU占用率",
+                            "y_path": "/root/协同无人车B/被测软件/宿主与进程状态/业务进程内存占用MB",
                         }
                     ],
                     "pair_window_ms": 600,
@@ -430,9 +430,9 @@ def main() -> int:
         mem_by_node: Dict[str, float] = {}
         for name, *_rest in worker_specs:
             ntree = http_get(base_url, f"/api/tree?node={urllib.parse.quote(name)}&refresh=1")
-            pstate = find_tree_node(ntree, f"/root/{name}/主机与进程监控/业务进程状态")
-            pcpu = find_tree_node(ntree, f"/root/{name}/主机与进程监控/业务进程CPU占用率")
-            pmem = find_tree_node(ntree, f"/root/{name}/主机与进程监控/业务进程内存占用MB")
+            pstate = find_tree_node(ntree, f"/root/{name}/被测软件/宿主与进程状态/业务进程状态")
+            pcpu = find_tree_node(ntree, f"/root/{name}/被测软件/宿主与进程状态/业务进程CPU占用率")
+            pmem = find_tree_node(ntree, f"/root/{name}/被测软件/宿主与进程状态/业务进程内存占用MB")
             assert pstate is not None and pstate["data"]["value"] == "running", f"{name} 进程未处于 running: {pstate}"
             assert pcpu is not None and pmem is not None
             mval = float(pmem["data"]["value"])
@@ -445,43 +445,57 @@ def main() -> int:
         # 4. Compile & execute comprehensive DSL on this brand-new 4-node cluster
         print("\n=== [2/4] 编译并执行涵盖周期采样、进程监控、分支、事件触发与二维误差评估的 .tdsl ===")
         dsl_text = f"""
-用例 "陆空异构原生进程集群通用编排与二维跟踪误差验证"
-参数 SIM_PROFILE = "generic_tracking"
-参数 GROUND_PORT = {ground_svc_port}
+case "陆空异构原生进程集群通用编排与二维跟踪误差验证"
+param SIM_PROFILE = "generic_tracking"
+param GROUND_PORT = {ground_svc_port}
 
-阶段 环境准备 {{
-  步骤 S_SIM [环境真值节点] 调用 /root/环境真值节点/仿真引擎控制/启动仿真进程 {{ profile: ${{SIM_PROFILE}}, autostart: true }}
-  步骤 S_WAIT_TRUTH [环境真值节点] 等待直到 /root/环境真值节点/客观真值态势/目标车辆东向真值m >= 10.0 超时 5000ms
-  步骤 S_PORT [地面指控站] 断言 /root/地面指控站/端口与接口状态/服务端口可达 == true 限时 5000ms
+setup {{
+  task S_SIM on 环境真值节点 {{
+    exec /测试站组件/仿真运行控制/启动仿真进程 with {{ profile: "${{SIM_PROFILE}}", autostart: true }}
+  }}
+  wait S_WAIT_TRUTH (/环境真值节点/测试站组件/客观真值态势/目标车辆东向真值m >= 10.0) timeout 5s
+  assert S_PORT (/地面指控站/被测软件/端口与接口状态/服务端口可达 == true) within 5s
 }}
 
-阶段 测试执行 {{
-  采样 [地面指控站, 侦察无人机A, 协同无人车B, 环境真值节点] 周期 400ms {{
-    /root/地面指控站/主机与进程监控/业务进程CPU占用率
-    /root/侦察无人机A/主机与进程监控/业务进程CPU占用率
-    /root/协同无人车B/主机与进程监控/业务进程CPU占用率
-    /root/协同无人车B/主机与进程监控/业务进程内存占用MB
-    /root/环境真值节点/客观真值态势/目标车辆东向真值m
-    /root/环境真值节点/客观真值态势/目标车辆北向真值m
+phase "陆空协同进程监控与跟踪评估" {{
+  subscribe from {{
+    /地面指控站/被测软件/宿主与进程状态/业务进程CPU占用率,
+    /侦察无人机A/被测软件/宿主与进程状态/业务进程CPU占用率,
+    /协同无人车B/被测软件/宿主与进程状态/业务进程CPU占用率,
+    /协同无人车B/被测软件/宿主与进程状态/业务进程内存占用MB,
+    /环境真值节点/测试站组件/客观真值态势/目标车辆东向真值m,
+    /环境真值节点/测试站组件/客观真值态势/目标车辆北向真值m
+  }} period 400ms
+
+  when W_UGV_MEM (/协同无人车B/被测软件/宿主与进程状态/业务进程内存占用MB > 10.0), delay 150ms {{
+    task W_PING_GND on 地面指控站 {{
+      exec /测试站组件/测试输入控制/检测TCP端口 with {{ host: "127.0.0.1", port: ${{GROUND_PORT}}, timeout_ms: 400 }}
+    }}
   }}
-  当 W_UGV_MEM (/root/协同无人车B/主机与进程监控/业务进程内存占用MB > 10.0) 延迟 150ms {{
-    步骤 W_PING_GND [地面指控站] 调用 /root/地面指控站/端口与接口状态/检测TCP端口 {{ host: "127.0.0.1", port: ${{GROUND_PORT}}, timeout_ms: 400 }}
+
+  parallel P_PROC {{
+    assert P_UAV (/侦察无人机A/被测软件/宿主与进程状态/业务进程状态 == "running") within 3s
+    assert P_UGV (/协同无人车B/被测软件/宿主与进程状态/业务进程状态 == "running") within 3s
   }}
-  并发 P_PROC "并发核查陆空原生进程就绪" {{
-    步骤 P_UAV [侦察无人机A] 断言 /root/侦察无人机A/主机与进程监控/业务进程状态 == "running" 限时 3000ms
-    步骤 P_UGV [协同无人车B] 断言 /root/协同无人车B/主机与进程监控/业务进程状态 == "running" 限时 3000ms
-  }}
-  如果 IF_ACTIVE (/root/地面指控站/主机与进程监控/业务进程状态 == "running" && /root/环境真值节点/仿真引擎控制/仿真进程状态 == "running") {{
-    步骤 E_HOLD [协同无人车B] 等待 2200ms
-    步骤 E_CPU [协同无人车B] 断言 /root/协同无人车B/主机与进程监控/业务进程CPU占用率 >= 0.0 限时 3000ms
-  }} 否则 {{
-    步骤 E_ALT [地面指控站] 等待 100ms
+
+  if IF_ACTIVE (
+    /地面指控站/被测软件/宿主与进程状态/业务进程状态 == "running" &&
+    /环境真值节点/测试站组件/仿真运行控制/仿真进程状态 == "running"
+  ) {{
+    wait E_HOLD 2200ms
+    assert E_CPU (/协同无人车B/被测软件/宿主与进程状态/业务进程CPU占用率 >= 0.0) within 3s
+  }} else {{
+    wait E_ALT 100ms
   }}
 }}
 
-阶段 环境清理 {{
-  步骤 C_SIM [环境真值节点] 调用 /root/环境真值节点/仿真引擎控制/停止仿真进程 {{}}
-  步骤 C_CLR [协同无人车B] 调用 /root/协同无人车B/故障注入控制/清除全部故障 {{}}
+cleanup {{
+  task C_SIM on 环境真值节点 {{
+    exec /测试站组件/仿真运行控制/停止仿真进程
+  }}
+  task C_CLR on 协同无人车B {{
+    exec /测试站组件/网络链路控制/清除全部故障
+  }}
 }}
 """.strip()
 

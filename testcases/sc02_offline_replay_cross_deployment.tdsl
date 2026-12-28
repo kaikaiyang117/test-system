@@ -1,45 +1,89 @@
-# 标准场景 2：无仿真引擎介入的四探测节点同帧离线回放、浮标中继转发与跨部署融合一致性验证
-用例 "四探测节点同帧离线回放与跨部署航迹融合一致性验证"
+-- 标准场景 2：无仿真引擎介入的四探测节点同帧离线回放、浮标中继转发与跨部署融合一致性验证
+case "四探测节点同帧离线回放与跨部署航迹融合一致性验证"
 
-参数 VARIANT = "V1"
-参数 FUSION_NODE = "1号无人艇"
-参数 PROBE_NODES = ["固定翼无人机", "1号无人艇", "2号无人艇", "3号无人艇"]
-参数 DATASET_PATH = "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
+role  FUSION_NODE  = "1号无人艇"
+role  PROBE_NODES  = ["固定翼无人机", "1号无人艇", "2号无人艇", "3号无人艇"]
+param VARIANT      = "V1"
+param DATASET_PATH = "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
 
-阶段 环境准备 上限 90000ms {
-  步骤 S1 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/重置七节点实验环境 { variant: "${VARIANT}", wait_timeout_ms: 45000 } 测试项 "目标部署方案离线基线重置"
-  步骤 S2 [岸基指挥节点] 调用 /root/岸基指挥节点/CRMS业务状态/下发协同任务请求 { task_id: "TASK-SC02-REPLAY", coordinator_node: "1号无人艇", sim_time_ms: 20000 } 测试项 "协同任务状态激活"
-  步骤 S3 [岸基指挥节点] 断言 /root/岸基指挥节点/CRMS业务状态/任务激活 == 1 && /root/${FUSION_NODE}/CRMS业务状态/本地融合服务进程号 > 0 限时 5000ms 测试项 "协同任务状态激活"
-  步骤 S4 [1号无人艇] 断言 /root/1号无人艇/CRMS业务状态/搜索已下发 == 1 限时 5000ms 测试项 "协同任务状态激活"
-  步骤 S5 [岸基指挥节点] 等待 500ms
-}
-
-阶段 测试执行 上限 60000ms {
-  采样 [中继浮标节点, ${FUSION_NODE}, 岸基指挥节点] 周期 100ms {
-    /root/中继浮标节点/CRMS业务状态/累计转发计数
-    /root/${FUSION_NODE}/CRMS业务状态/融合航迹已建立
-    /root/${FUSION_NODE}/CRMS业务状态/融合东向坐标m
-    /root/${FUSION_NODE}/CRMS业务状态/融合北向坐标m
-    /root/${FUSION_NODE}/CRMS业务状态/融合置信度
-    /root/${FUSION_NODE}/CRMS业务状态/融合更新次数
-    /root/岸基指挥节点/CRMS业务状态/任务激活
+setup budget 90s {
+  task S1 on 仿真环境节点 item "目标部署方案离线基线重置" {
+    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${VARIANT}", wait_timeout_ms: 45000 }
   }
 
-  订阅 SUB_RELAY [中继浮标节点] /root/中继浮标节点/CRMS业务状态/空中航迹中继表 提前量 600ms 相对 P_REPLAY 覆盖 18000ms 周期 100ms
-  订阅 SUB_FUSION [${FUSION_NODE}] /root/${FUSION_NODE}/CRMS业务状态/融合航迹表 提前量 600ms 相对 P_REPLAY 覆盖 18000ms 周期 100ms
+  wait S1_READY (
+    /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 &&
+    /中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 &&
+    /固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 &&
+    /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 &&
+    /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 &&
+    /3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1
+  ) timeout 10s
 
-  并发 P_REPLAY "四探测节点同帧1s周期同步离线回放" 同步偏差 200ms 测试项 "四探测节点同帧同步离线回放注入" {
-    步骤 R_FW [固定翼无人机] 调用 /root/固定翼无人机/CRMS业务状态/加载并同步回放本地数据包 { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
-    步骤 R_USV1 [1号无人艇] 调用 /root/1号无人艇/CRMS业务状态/加载并同步回放本地数据包 { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
-    步骤 R_USV2 [2号无人艇] 调用 /root/2号无人艇/CRMS业务状态/加载并同步回放本地数据包 { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
-    步骤 R_USV3 [3号无人艇] 调用 /root/3号无人艇/CRMS业务状态/加载并同步回放本地数据包 { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
+  wait S1_SETTLE 1500ms
+
+  task S2 on 岸基指挥节点 item "协同任务状态激活" {
+    exec /测试站组件/测试输入控制/下发协同任务请求 with { task_id: "TASK-SC02-REPLAY", coordinator_node: "1号无人艇", sim_time_ms: 20000 }
   }
 
-  步骤 E_CHECK_FRAMES [${PROBE_NODES}] 断言 /root/${PROBE_NODES}/CRMS业务状态/最近回放总帧数 == 12 限时 3000ms 测试项 "四探测节点同帧同步离线回放注入"
-  步骤 E_ASSERT_RELAY [中继浮标节点] 断言 /root/中继浮标节点/CRMS业务状态/累计转发计数 >= 10 && /root/中继浮标节点/CRMS业务状态/空中航迹中继表.#rowCount >= 10 限时 5000ms 测试项 "浮标中继转发完整性与保序验证"
-  步骤 E_ASSERT_FUSION [${FUSION_NODE}] 断言 /root/${FUSION_NODE}/CRMS业务状态/融合航迹已建立 == 1 && /root/${FUSION_NODE}/CRMS业务状态/融合航迹表.#rowCount >= 5 && /root/${FUSION_NODE}/CRMS业务状态/融合东向坐标m >= 996.2 && /root/${FUSION_NODE}/CRMS业务状态/融合东向坐标m <= 1006.2 && /root/${FUSION_NODE}/CRMS业务状态/融合北向坐标m >= -5.8 && /root/${FUSION_NODE}/CRMS业务状态/融合北向坐标m <= 4.2 限时 6000ms 测试项 "跨部署目标融合宿主输出一致性验证"
+  assert S3 (
+    /岸基指挥节点/被测软件/业务功能服务/任务激活 == 1 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/本地融合服务进程号 > 0
+  ) within 5s, item "协同任务状态激活"
+
+  assert S4 (/1号无人艇/被测软件/业务功能服务/搜索已下发 == 1) within 5s, item "协同任务状态激活"
+
+  wait S5 1500ms
 }
 
-阶段 环境清理 上限 30000ms {
-  步骤 C1 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/停止仿真进程 {}
+phase "同帧离线回放与跨部署融合一致性" budget 60s {
+  subscribe from {
+    /中继浮标节点/被测软件/业务功能服务/累计转发计数,
+    /${FUSION_NODE}/被测软件/业务功能服务/融合航迹已建立,
+    /${FUSION_NODE}/被测软件/业务功能服务/融合东向坐标m,
+    /${FUSION_NODE}/被测软件/业务功能服务/融合北向坐标m,
+    /${FUSION_NODE}/被测软件/业务功能服务/融合置信度,
+    /${FUSION_NODE}/被测软件/业务功能服务/融合更新次数,
+    /岸基指挥节点/被测软件/业务功能服务/任务激活
+  } period 100ms
+
+  subscribe SUB_RELAY from /中继浮标节点/被测软件/业务功能服务/空中航迹中继表 period 100ms, start 600ms before P_REPLAY, duration 18s
+  subscribe SUB_FUSION from /${FUSION_NODE}/被测软件/业务功能服务/融合航迹表 period 100ms, start 600ms before P_REPLAY, duration 18s
+
+  parallel P_REPLAY sync <= 200ms, item "四探测节点同帧同步离线回放注入" {
+    task R_FW on 固定翼无人机 {
+      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
+    }
+    task R_USV1 on 1号无人艇 {
+      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
+    }
+    task R_USV2 on 2号无人艇 {
+      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
+    }
+    task R_USV3 on 3号无人艇 {
+      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
+    }
+  }
+
+  assert E_CHECK_FRAMES (/${PROBE_NODES}/测试站组件/测试输入控制/最近回放总帧数 == 12) within 3s, item "四探测节点同帧同步离线回放注入"
+
+  assert E_ASSERT_RELAY (
+    /中继浮标节点/被测软件/业务功能服务/累计转发计数 >= 10 &&
+    /中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount >= 10
+  ) within 5s, item "浮标中继转发完整性与保序验证"
+
+  assert E_ASSERT_FUSION (
+    /${FUSION_NODE}/被测软件/业务功能服务/融合航迹已建立 == 1 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/融合航迹表.#rowCount >= 5 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/融合东向坐标m >= 996.2 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/融合东向坐标m <= 1006.2 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/融合北向坐标m >= -5.8 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/融合北向坐标m <= 4.2
+  ) within 6s, item "跨部署目标融合宿主输出一致性验证"
+}
+
+cleanup budget 30s {
+  task C1 on 仿真环境节点 {
+    exec /测试站组件/仿真运行控制/停止仿真进程
+  }
 }

@@ -283,6 +283,64 @@ void EventWatcher::executeActionItems(const std::string& run_id,
             continue;
         }
 
+        if (itype == "retrieve_assign") {
+            if (on_custom_item_) {
+                (void)on_custom_item_(run_id, stage_name, act);
+            }
+            continue;
+        }
+
+        if (itype == "wait" || (act.value("node_name", "").empty() &&
+            (act.value("action", "") == "wait" || act.value("action", "") == "wait_until"))) {
+            const int64_t wt0 = nowEpochMs();
+            const int64_t ws0 = nowSteadyUs();
+            bool wok = true;
+            std::string wmsg;
+            if (act.value("action", "wait") == "wait_until") {
+                if (on_step_state_) on_step_state_(sid, "running", "事件触发条件等待中");
+                const int64_t tmo = std::max<int64_t>(100, act.value("timeout_ms", int64_t{10000}));
+                const int64_t dl = nowSteadyMs() + tmo;
+                wok = false;
+                while (nowSteadyMs() <= dl && !cancel_flag.load()) {
+                    if (assertion_eval_.evaluateConditionNow(act, wmsg, true)) {
+                        wok = true;
+                        break;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+                if (!wok) wmsg = "事件触发条件等待超时: " + wmsg;
+            } else {
+                const int64_t dur = std::max<int64_t>(0, act.value("duration_ms", int64_t{0}));
+                if (on_step_state_) on_step_state_(sid, "running", "事件触发固定等待中");
+                int64_t waited = 0;
+                while (waited < dur && !cancel_flag.load()) {
+                    const int64_t sl = std::min<int64_t>(25, dur - waited);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(sl));
+                    waited += sl;
+                }
+                wok = !cancel_flag.load();
+                wmsg = wok ? ("等待完成 (" + std::to_string(dur) + "ms)") : "等待被取消";
+            }
+            nlohmann::json wres = {
+                {"run_id", run_id},
+                {"stage", stage_name},
+                {"step_id", sid},
+                {"name", act.value("name", sid)},
+                {"node_name", "中心控制端"},
+                {"action", act.value("action", "wait")},
+                {"path", act.value("path", "")},
+                {"ok", wok},
+                {"message", wmsg},
+                {"start_epoch_ms", wt0},
+                {"end_epoch_ms", nowEpochMs()},
+                {"duration_ms", static_cast<double>(nowSteadyUs() - ws0) / 1000.0}
+            };
+            store_.insertStepLog(wres);
+            if (on_step_state_) on_step_state_(sid, wok ? "passed" : "failed", wmsg);
+            if (on_step_result_) on_step_result_(act, wres);
+            continue;
+        }
+
         if (itype == "assertion") {
             if (on_step_state_) on_step_state_(sid, "running", "事件触发断言检查中");
             auto ares = assertion_eval_.evaluate(run_id, stage_name, act, cancel_flag);

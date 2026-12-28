@@ -7,34 +7,34 @@
     },
     {
       "from": "S1",
-      "to": "S2_1"
+      "to": "P_CLEAR__1"
     },
     {
       "from": "S1",
-      "to": "S2_2"
+      "to": "P_CLEAR__2"
     },
     {
       "from": "S1",
-      "to": "S2_3"
+      "to": "P_CLEAR__3"
     },
     {
       "from": "S1",
-      "to": "S2_4"
+      "to": "P_CLEAR__4"
     },
     {
-      "from": "S2_1",
+      "from": "P_CLEAR__1",
       "to": "S3"
     },
     {
-      "from": "S2_2",
+      "from": "P_CLEAR__2",
       "to": "S3"
     },
     {
-      "from": "S2_3",
+      "from": "P_CLEAR__3",
       "to": "S3"
     },
     {
-      "from": "S2_4",
+      "from": "P_CLEAR__4",
       "to": "S3"
     },
     {
@@ -47,10 +47,10 @@
     },
     {
       "from": "S5",
-      "to": "STAGE_测试执行"
+      "to": "STAGE_初始双侧伴随围控建链"
     },
     {
-      "from": "STAGE_测试执行",
+      "from": "STAGE_初始双侧伴随围控建链",
       "to": "E_WAIT_20S"
     },
     {
@@ -67,6 +67,10 @@
     },
     {
       "from": "E_PRE_HANDOVER",
+      "to": "STAGE_南侧伴随艇失能接替与恢复移交"
+    },
+    {
+      "from": "STAGE_南侧伴随艇失能接替与恢复移交",
       "to": "E_WAIT_299S"
     },
     {
@@ -83,6 +87,14 @@
     },
     {
       "from": "E_DETECT_SWITCH",
+      "to": "RET_1"
+    },
+    {
+      "from": "RET_1",
+      "to": "E_CHECK_TAKEOVER_READY"
+    },
+    {
+      "from": "E_CHECK_TAKEOVER_READY",
       "to": "E_NETEM_PERTURB"
     },
     {
@@ -95,10 +107,6 @@
     },
     {
       "from": "E_TAKEOVER_RECOVER",
-      "to": "E_TAKEOVER_HOLD"
-    },
-    {
-      "from": "E_TAKEOVER_HOLD",
       "to": "E_HANDOVER_V2"
     },
     {
@@ -107,19 +115,19 @@
     },
     {
       "from": "STAGE_环境清理",
-      "to": "C1"
+      "to": "C1__1"
     },
     {
-      "from": "C1",
-      "to": "C2"
+      "from": "STAGE_环境清理",
+      "to": "C1__2"
     },
     {
-      "from": "C2",
+      "from": "C1__1",
       "to": "C3"
     },
     {
-      "from": "C3",
-      "to": "C4"
+      "from": "C1__2",
+      "to": "C3"
     }
   ],
   "event_watchers": [],
@@ -135,114 +143,289 @@
     {
       "id": "S1",
       "kind": "step",
-      "label": "调用: 重置七节点实验环境",
+      "label": "执行: 重置七节点实验环境",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 14,
+        "_line": 20,
         "action": "command",
         "args": {
           "variant": "V1",
           "wait_timeout_ms": 45000
         },
         "category": "command",
-        "name": "调用: 重置七节点实验环境",
+        "name": "执行: 重置七节点实验环境",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/重置七节点实验环境",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 21,
+            "action": "exec",
+            "args": {
+              "variant": "V1",
+              "wait_timeout_ms": 45000
+            },
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
         "step_id": "S1",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 420.0,
       "y": 134.0
     },
     {
-      "id": "S2_1",
+      "id": "P_CLEAR__1",
       "kind": "step",
-      "label": "调用: 清除全部故障",
+      "label": "执行: 清除全部故障",
       "node_name": "1号无人艇",
       "parent_parallel_id": "P_CLEAR",
-      "parent_parallel_name": "清理受控无人艇与中继节点潜在残留故障规则",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 25,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇, 3号无人艇, 中继浮标节点]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
-        "_col": 5,
-        "_line": 16,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 24,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除全部故障",
+        "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
-        "path": "/root/1号无人艇/故障注入控制/清除全部故障",
-        "step_id": "S2_1",
-        "type": "step"
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 25,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_CLEAR__1",
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 90.0,
       "y": 218.0
     },
     {
-      "id": "S2_2",
+      "id": "P_CLEAR__2",
       "kind": "step",
-      "label": "调用: 清除全部故障",
+      "label": "执行: 清除全部故障",
       "node_name": "2号无人艇",
       "parent_parallel_id": "P_CLEAR",
-      "parent_parallel_name": "清理受控无人艇与中继节点潜在残留故障规则",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 25,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇, 3号无人艇, 中继浮标节点]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
-        "_col": 5,
-        "_line": 17,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 24,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除全部故障",
+        "name": "执行: 清除全部故障",
         "node_name": "2号无人艇",
-        "path": "/root/2号无人艇/故障注入控制/清除全部故障",
-        "step_id": "S2_2",
-        "type": "step"
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 25,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_CLEAR__2",
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 310.0,
       "y": 218.0
     },
     {
-      "id": "S2_3",
+      "id": "P_CLEAR__3",
       "kind": "step",
-      "label": "调用: 清除全部故障",
+      "label": "执行: 清除全部故障",
       "node_name": "3号无人艇",
       "parent_parallel_id": "P_CLEAR",
-      "parent_parallel_name": "清理受控无人艇与中继节点潜在残留故障规则",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 25,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇, 3号无人艇, 中继浮标节点]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
-        "_col": 5,
-        "_line": 18,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 24,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除全部故障",
+        "name": "执行: 清除全部故障",
         "node_name": "3号无人艇",
-        "path": "/root/3号无人艇/故障注入控制/清除全部故障",
-        "step_id": "S2_3",
-        "type": "step"
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 25,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_CLEAR__3",
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 530.0,
       "y": 218.0
     },
     {
-      "id": "S2_4",
+      "id": "P_CLEAR__4",
       "kind": "step",
-      "label": "调用: 清除全部故障",
+      "label": "执行: 清除全部故障",
       "node_name": "中继浮标节点",
       "parent_parallel_id": "P_CLEAR",
-      "parent_parallel_name": "清理受控无人艇与中继节点潜在残留故障规则",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 25,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇, 3号无人艇, 中继浮标节点]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
-        "_col": 5,
-        "_line": 19,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 24,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除全部故障",
+        "name": "执行: 清除全部故障",
         "node_name": "中继浮标节点",
-        "path": "/root/中继浮标节点/故障注入控制/清除全部故障",
-        "step_id": "S2_4",
-        "type": "step"
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 25,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "P_CLEAR__4",
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 750.0,
@@ -251,11 +434,12 @@
     {
       "id": "S3",
       "kind": "step",
-      "label": "调用: 启动仿真进程",
+      "label": "执行: 启动仿真进程",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 21,
+        "_line": 28,
         "action": "command",
         "args": {
           "auto_task": false,
@@ -263,11 +447,26 @@
           "profile": "normal"
         },
         "category": "command",
-        "name": "调用: 启动仿真进程",
+        "name": "执行: 启动仿真进程",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/启动仿真进程",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 29,
+            "action": "exec",
+            "args": {
+              "auto_task": false,
+              "autostart": true,
+              "profile": "normal"
+            },
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/启动仿真进程"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/启动仿真进程",
         "step_id": "S3",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 420.0,
@@ -276,36 +475,37 @@
     {
       "id": "S4",
       "kind": "assertion",
-      "label": "断言 /root/仿真环境节点/仿真引擎控制/仿真进程状态 == \"running\" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7",
+      "label": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 22,
+        "_line": 32,
         "assertion_id": "S4",
-        "condition_text": "/root/仿真环境节点/仿真引擎控制/仿真进程状态 == \"running\" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7",
+        "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": "running",
             "kind": "compare",
             "op": "==",
-            "path": "/root/仿真环境节点/仿真引擎控制/仿真进程状态"
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态"
           },
           "logic_op": "&&",
           "right": {
             "expected": 7,
             "kind": "compare",
             "op": "==",
-            "path": "/root/仿真环境节点/仿真引擎控制/已接入CRMS节点数"
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数"
           }
         },
         "expected": "running",
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/仿真环境节点/仿真引擎控制/仿真进程状态 == \"running\" && /root/仿真环境节点/仿真引擎控制/已接入CRMS节点数 == 7",
+        "name": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
         "node_name": "仿真环境节点",
         "op": "==",
-        "path": "/root/仿真环境节点/仿真引擎控制/仿真进程状态",
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态",
         "step_id": "S4",
         "type": "assertion",
         "within_ms": 8000
@@ -317,64 +517,87 @@
     {
       "id": "S5",
       "kind": "step",
-      "label": "调用: 设置仿真倍速",
+      "label": "执行: 设置仿真倍速",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 23,
+        "_line": 37,
         "action": "command",
         "args": {
           "rate": 1.0
         },
         "category": "command",
-        "name": "调用: 设置仿真倍速",
+        "name": "执行: 设置仿真倍速",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/设置仿真倍速",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 38,
+            "action": "exec",
+            "args": {
+              "rate": 1.0
+            },
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/设置仿真倍速"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/设置仿真倍速",
         "step_id": "S5",
-        "type": "step"
+        "target_mode": "role",
+        "type": "task"
       },
       "stage": "环境准备",
       "x": 420.0,
       "y": 478.0
     },
     {
-      "id": "STAGE_测试执行",
+      "id": "STAGE_初始双侧伴随围控建链",
       "kind": "stage_header",
-      "label": "阶段：测试执行",
-      "stage": "测试执行",
+      "label": "阶段：初始双侧伴随围控建链",
+      "stage": "初始双侧伴随围控建链",
       "x": 420.0,
       "y": 562.0
     },
     {
       "id": "E_WAIT_20S",
       "kind": "wait",
-      "label": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 20",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0)",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 55,
+        "_line": 60,
         "action": "wait_until",
+        "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0",
+        "condition_tree": {
+          "expected": 20.0,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
+        },
         "expected": 20.0,
-        "name": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 20",
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0)",
         "node_name": "仿真环境节点",
         "op": ">=",
-        "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒",
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒",
         "step_id": "E_WAIT_20S",
         "timeout_ms": 35000,
-        "type": "step"
+        "type": "wait"
       },
-      "stage": "测试执行",
+      "stage": "初始双侧伴随围控建链",
       "x": 420.0,
       "y": 640.0
     },
     {
       "id": "E_REQ",
       "kind": "step",
-      "label": "调用: 下发协同任务请求",
+      "label": "执行: 下发协同任务请求",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 56,
+        "_line": 62,
         "action": "command",
         "args": {
           "coordinator_node": "1号无人艇",
@@ -382,177 +605,234 @@
           "task_id": "TASK-SC04-TAKEOVER"
         },
         "category": "command",
-        "name": "调用: 下发协同任务请求",
+        "name": "执行: 下发协同任务请求",
         "node_name": "岸基指挥节点",
-        "path": "/root/岸基指挥节点/CRMS业务状态/下发协同任务请求",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 63,
+            "action": "exec",
+            "args": {
+              "coordinator_node": "1号无人艇",
+              "sim_time_ms": 20000,
+              "task_id": "TASK-SC04-TAKEOVER"
+            },
+            "category": "command",
+            "path": "/root/岸基指挥节点/测试站组件/测试输入控制/下发协同任务请求"
+          }
+        ],
+        "path": "/root/岸基指挥节点/测试站组件/测试输入控制/下发协同任务请求",
         "step_id": "E_REQ",
+        "target_mode": "role",
         "test_item": "初始双侧伴随围控建链",
-        "type": "step"
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "初始双侧伴随围控建链",
       "x": 420.0,
       "y": 724.0
     },
     {
       "id": "E_PRE_ESCORT",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == \"2号无人艇\"",
+      "label": "断言: 初始双侧伴随围控建链",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 57,
+        "_explicit_item": true,
+        "_line": 66,
         "assertion_id": "E_PRE_ESCORT",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == \"2号无人艇\"",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/双侧围控就绪 == 1 && /1号无人艇/被测软件/业务功能服务/南侧伴随节点 == \"2号无人艇\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/1号无人艇/CRMS业务状态/双侧围控就绪"
+            "path": "/root/1号无人艇/被测软件/业务功能服务/双侧围控就绪"
           },
           "logic_op": "&&",
           "right": {
             "expected": "2号无人艇",
             "kind": "compare",
             "op": "==",
-            "path": "/root/1号无人艇/CRMS业务状态/南侧伴随节点"
+            "path": "/root/1号无人艇/被测软件/业务功能服务/南侧伴随节点"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == \"2号无人艇\"",
+        "name": "断言: 初始双侧伴随围控建链",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/双侧围控就绪",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/双侧围控就绪",
         "step_id": "E_PRE_ESCORT",
         "test_item": "初始双侧伴随围控建链",
         "type": "assertion",
         "within_ms": 300000
       },
-      "stage": "测试执行",
+      "stage": "初始双侧伴随围控建链",
       "x": 420.0,
       "y": 808.0
     },
     {
       "id": "E_PRE_HANDOVER",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[0].binding_version == 1",
+      "label": "断言: 初始双侧伴随围控建链",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 58,
+        "_explicit_item": true,
+        "_line": 71,
         "assertion_id": "E_PRE_HANDOVER",
-        "condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[0].binding_version == 1",
+        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 1 && /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[0].binding_version == 1",
         "condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 1,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
           },
           "logic_op": "&&",
           "right": {
             "expected": 1,
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表[0].binding_version"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[0].binding_version"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[0].binding_version == 1",
+        "name": "断言: 初始双侧伴随围控建链",
         "node_name": "岸基指挥节点",
         "op": ">=",
-        "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount",
+        "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount",
         "step_id": "E_PRE_HANDOVER",
         "test_item": "初始双侧伴随围控建链",
         "type": "assertion",
         "within_ms": 20000
       },
-      "stage": "测试执行",
+      "stage": "初始双侧伴随围控建链",
       "x": 420.0,
       "y": 892.0
     },
     {
-      "id": "E_WAIT_299S",
-      "kind": "wait",
-      "label": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 299",
-      "node_name": "仿真环境节点",
-      "spec": {
-        "_col": 3,
-        "_line": 60,
-        "action": "wait_until",
-        "expected": 299.0,
-        "name": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 299",
-        "node_name": "仿真环境节点",
-        "op": ">=",
-        "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒",
-        "step_id": "E_WAIT_299S",
-        "timeout_ms": 120000,
-        "type": "step"
-      },
-      "stage": "测试执行",
+      "id": "STAGE_南侧伴随艇失能接替与恢复移交",
+      "kind": "stage_header",
+      "label": "阶段：南侧伴随艇失能接替与恢复移交",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
       "y": 976.0
     },
     {
-      "id": "E_WAIT_300S",
+      "id": "E_WAIT_299S",
       "kind": "wait",
-      "label": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 300",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 299.0)",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 61,
+        "_line": 99,
         "action": "wait_until",
-        "expected": 300.0,
-        "name": "等待直到 /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 300",
+        "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 299.0",
+        "condition_tree": {
+          "expected": 299.0,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
+        },
+        "expected": 299.0,
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 299.0)",
         "node_name": "仿真环境节点",
         "op": ">=",
-        "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒",
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒",
+        "step_id": "E_WAIT_299S",
+        "timeout_ms": 120000,
+        "type": "wait"
+      },
+      "stage": "南侧伴随艇失能接替与恢复移交",
+      "x": 420.0,
+      "y": 1054.0
+    },
+    {
+      "id": "E_WAIT_300S",
+      "kind": "wait",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 300.0)",
+      "node_name": "仿真环境节点",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 100,
+        "action": "wait_until",
+        "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 300.0",
+        "condition_tree": {
+          "expected": 300.0,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
+        },
+        "expected": 300.0,
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 300.0)",
+        "node_name": "仿真环境节点",
+        "op": ">=",
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒",
         "step_id": "E_WAIT_300S",
         "timeout_ms": 10000,
-        "type": "step"
+        "type": "wait"
       },
-      "stage": "测试执行",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
-      "y": 1060.0
+      "y": 1138.0
     },
     {
       "id": "E_INJECT_FAULT",
       "kind": "step",
-      "label": "调用: 注入仿真故障TC07",
+      "label": "执行: 注入仿真故障TC07",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 62,
+        "_line": 102,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 注入仿真故障TC07",
+        "name": "执行: 注入仿真故障TC07",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/注入仿真故障TC07",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 103,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/注入仿真故障TC07"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/注入仿真故障TC07",
         "step_id": "E_INJECT_FAULT",
+        "target_mode": "role",
         "test_item": "运行期南侧伴随艇失能检出与职责重绑定",
-        "type": "step"
+        "type": "task"
       },
-      "stage": "测试执行",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
-      "y": 1144.0
+      "y": 1222.0
     },
     {
       "id": "E_DETECT_SWITCH",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == \"3号无人艇\" && /root/1号无人艇/CRMS业务状态/角色绑定版本 == 2",
+      "label": "断言: 运行期南侧伴随艇失能检出与职责重绑定",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 64,
+        "_explicit_item": true,
+        "_line": 106,
         "assertion_id": "E_DETECT_SWITCH",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == \"3号无人艇\" && /root/1号无人艇/CRMS业务状态/角色绑定版本 == 2",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/南侧故障已检出 == 1 && /1号无人艇/被测软件/业务功能服务/南侧伴随节点 != \"2号无人艇\" && /1号无人艇/被测软件/业务功能服务/角色绑定版本 == 2",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -561,14 +841,14 @@
               "expected": 1,
               "kind": "compare",
               "op": "==",
-              "path": "/root/1号无人艇/CRMS业务状态/南侧故障已检出"
+              "path": "/root/1号无人艇/被测软件/业务功能服务/南侧故障已检出"
             },
             "logic_op": "&&",
             "right": {
-              "expected": "3号无人艇",
+              "expected": "2号无人艇",
               "kind": "compare",
-              "op": "==",
-              "path": "/root/1号无人艇/CRMS业务状态/南侧伴随节点"
+              "op": "!=",
+              "path": "/root/1号无人艇/被测软件/业务功能服务/南侧伴随节点"
             }
           },
           "logic_op": "&&",
@@ -576,143 +856,91 @@
             "expected": 2,
             "kind": "compare",
             "op": "==",
-            "path": "/root/1号无人艇/CRMS业务状态/角色绑定版本"
+            "path": "/root/1号无人艇/被测软件/业务功能服务/角色绑定版本"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == \"3号无人艇\" && /root/1号无人艇/CRMS业务状态/角色绑定版本 == 2",
+        "name": "断言: 运行期南侧伴随艇失能检出与职责重绑定",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/南侧故障已检出",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/南侧故障已检出",
         "step_id": "E_DETECT_SWITCH",
         "test_item": "运行期南侧伴随艇失能检出与职责重绑定",
         "type": "assertion",
         "within_ms": 15000
       },
-      "stage": "测试执行",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
-      "y": 1228.0
+      "y": 1306.0
     },
     {
-      "id": "E_NETEM_PERTURB",
-      "kind": "fault",
-      "label": "注入故障: 注入网卡延迟与丢包",
-      "node_name": "2号无人艇",
+      "id": "RET_1",
+      "kind": "retrieve",
+      "label": "ACTIVE_SOUTH_NODE = retrieve /1号无人艇/被测软件/业务功能服务/南侧伴随节点",
+      "node_name": "1号无人艇",
       "spec": {
-        "_bound_rebind_params": [
-          "ACTIVE_SOUTH_NODE"
-        ],
+        "_auto_id": true,
         "_col": 3,
-        "_line": 66,
-        "_raw_node_ref": "${ACTIVE_SOUTH_NODE}",
-        "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/注入网卡延迟与丢包",
-        "action": "command",
-        "args": {
-          "delay_ms": 120,
-          "duration_ms": 4000,
-          "jitter_ms": 25,
-          "loss_pct": 8.0,
-          "peer_ip": "172.28.10.24"
-        },
-        "category": "fault",
-        "gate_condition_text": "/root/1号无人艇/CRMS业务状态/替补接替已就位 == 0",
-        "gate_condition_tree": {
-          "expected": 0,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位"
-        },
-        "name": "注入故障: 注入网卡延迟与丢包",
-        "node_name": "2号无人艇",
-        "optional": true,
-        "pair_id": "NETEM_TAKEOVER",
-        "path": "/root/2号无人艇/故障注入控制/注入网卡延迟与丢包",
-        "side_effect": "reversible_pair",
-        "step_id": "E_NETEM_PERTURB",
-        "test_item": "复合弱网抗扰",
-        "type": "step"
+        "_line": 113,
+        "action": "retrieve",
+        "is_role": true,
+        "name": "ACTIVE_SOUTH_NODE = retrieve /1号无人艇/被测软件/业务功能服务/南侧伴随节点",
+        "node_name": "1号无人艇",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/南侧伴随节点",
+        "step_id": "RET_1",
+        "target_mode": "role",
+        "target_var": "ACTIVE_SOUTH_NODE",
+        "type": "retrieve_assign"
       },
-      "stage": "测试执行",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
-      "y": 1312.0
+      "y": 1390.0
     },
     {
-      "id": "E_NETEM_RECOVERED",
+      "id": "E_CHECK_TAKEOVER_READY",
       "kind": "assertion",
-      "label": "断言 /root/2号无人艇/故障注入控制/当前激活故障数 == 0 && /root/2号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
+      "label": "断言: 运行期南侧伴随艇失能检出与职责重绑定",
       "node_name": "2号无人艇",
       "spec": {
+        "_auto_id": false,
         "_bound_rebind_params": [
           "ACTIVE_SOUTH_NODE"
         ],
         "_col": 3,
-        "_line": 67,
-        "_raw_condition_text": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数 == 0 && /root/${ACTIVE_SOUTH_NODE}/故障注入控制/网卡故障规则状态 == \"正常\"",
+        "_explicit_item": true,
+        "_line": 115,
+        "_raw_condition_text": "/${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/业务服务在线 == 1 && /${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/已加载服务列表 contains \"UsvManeuverEscortService\" && /${ACTIVE_SOUTH_NODE}/被测软件/宿主与进程状态/业务容器运行状态 == \"running\"",
         "_raw_condition_tree": {
           "kind": "logic",
           "left": {
-            "expected": 0,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数"
+            "kind": "logic",
+            "left": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/业务服务在线"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "UsvManeuverEscortService",
+              "kind": "compare",
+              "op": "contains",
+              "path": "/root/${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/已加载服务列表"
+            }
           },
           "logic_op": "&&",
           "right": {
-            "expected": "正常",
+            "expected": "running",
             "kind": "compare",
             "op": "==",
-            "path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/网卡故障规则状态"
+            "path": "/root/${ACTIVE_SOUTH_NODE}/被测软件/宿主与进程状态/业务容器运行状态"
           }
         },
-        "_raw_node_ref": "${ACTIVE_SOUTH_NODE}",
-        "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/故障注入控制/当前激活故障数",
-        "assertion_id": "E_NETEM_RECOVERED",
-        "condition_text": "/root/2号无人艇/故障注入控制/当前激活故障数 == 0 && /root/2号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
-        "condition_tree": {
-          "kind": "logic",
-          "left": {
-            "expected": 0,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/2号无人艇/故障注入控制/当前激活故障数"
-          },
-          "logic_op": "&&",
-          "right": {
-            "expected": "正常",
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/2号无人艇/故障注入控制/网卡故障规则状态"
-          }
-        },
-        "expected": 0,
-        "hold_ms": 2000,
-        "mode": "within",
-        "name": "断言 /root/2号无人艇/故障注入控制/当前激活故障数 == 0 && /root/2号无人艇/故障注入控制/网卡故障规则状态 == \"正常\"",
-        "node_name": "2号无人艇",
-        "op": "==",
-        "optional": true,
-        "path": "/root/2号无人艇/故障注入控制/当前激活故障数",
-        "step_id": "E_NETEM_RECOVERED",
-        "test_item": "复合弱网抗扰",
-        "type": "assertion",
-        "within_ms": 8000
-      },
-      "stage": "测试执行",
-      "x": 420.0,
-      "y": 1396.0
-    },
-    {
-      "id": "E_TAKEOVER_RECOVER",
-      "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35",
-      "node_name": "1号无人艇",
-      "spec": {
-        "_col": 3,
-        "_line": 69,
-        "assertion_id": "E_TAKEOVER_RECOVER",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35",
+        "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/业务服务在线",
+        "assertion_id": "E_CHECK_TAKEOVER_READY",
+        "condition_text": "/2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/被测软件/基础支撑软件/已加载服务列表 contains \"UsvManeuverEscortService\" && /2号无人艇/被测软件/宿主与进程状态/业务容器运行状态 == \"running\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -721,51 +949,198 @@
               "expected": 1,
               "kind": "compare",
               "op": "==",
-              "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位"
+              "path": "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线"
             },
             "logic_op": "&&",
             "right": {
-              "expected": 1,
+              "expected": "UsvManeuverEscortService",
               "kind": "compare",
-              "op": "==",
-              "path": "/root/1号无人艇/CRMS业务状态/双侧围控就绪"
+              "op": "contains",
+              "path": "/root/2号无人艇/被测软件/基础支撑软件/已加载服务列表"
             }
           },
           "logic_op": "&&",
           "right": {
-            "expected": 35.0,
+            "expected": "running",
             "kind": "compare",
-            "op": "<=",
-            "path": "/root/1号无人艇/CRMS业务状态/南侧阵位误差m"
+            "op": "==",
+            "path": "/root/2号无人艇/被测软件/宿主与进程状态/业务容器运行状态"
           }
         },
         "expected": 1,
-        "extended_observe_ms": 25000,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35",
-        "node_name": "1号无人艇",
+        "name": "断言: 运行期南侧伴随艇失能检出与职责重绑定",
+        "node_name": "2号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位",
-        "step_id": "E_TAKEOVER_RECOVER",
-        "test_item": "替补无人艇接管机动与阵位恢复",
+        "path": "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "step_id": "E_CHECK_TAKEOVER_READY",
+        "test_item": "运行期南侧伴随艇失能检出与职责重绑定",
         "type": "assertion",
-        "within_ms": 40000
+        "within_ms": 3000
       },
-      "stage": "测试执行",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
-      "y": 1480.0
+      "y": 1474.0
     },
     {
-      "id": "E_TAKEOVER_HOLD",
+      "id": "E_NETEM_PERTURB",
+      "kind": "fault",
+      "label": "受控扰动: 注入网卡延迟与丢包",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_auto_id": false,
+        "_bound_rebind_params": [
+          "ACTIVE_SOUTH_NODE"
+        ],
+        "_col": 5,
+        "_line": 122,
+        "_raw_gate_condition_tree": {
+          "expected": "ESCORT_HOLD",
+          "kind": "compare",
+          "op": "!=",
+          "path": "/root/${ACTIVE_SOUTH_NODE}/被测软件/业务功能服务/协同阶段"
+        },
+        "_raw_node_ref": "${ACTIVE_SOUTH_NODE}",
+        "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/注入网卡延迟与丢包",
+        "action": "command",
+        "args": {
+          "delay_ms": 120,
+          "duration_ms": 4000,
+          "jitter_ms": 25,
+          "loss_pct": 8.0,
+          "peer_node": "1号无人艇"
+        },
+        "category": "fault",
+        "gate_condition_text": "/被测软件/业务功能服务/协同阶段 != \"ESCORT_HOLD\"",
+        "gate_condition_tree": {
+          "expected": "ESCORT_HOLD",
+          "kind": "compare",
+          "op": "!=",
+          "path": "/root/2号无人艇/被测软件/业务功能服务/协同阶段"
+        },
+        "name": "受控扰动: 注入网卡延迟与丢包",
+        "node_name": "2号无人艇",
+        "operations": [
+          {
+            "_col": 7,
+            "_line": 123,
+            "_raw_guard_condition_tree": {
+              "expected": "ESCORT_HOLD",
+              "kind": "compare",
+              "op": "!=",
+              "path": "/root/${ACTIVE_SOUTH_NODE}/被测软件/业务功能服务/协同阶段"
+            },
+            "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/注入网卡延迟与丢包",
+            "action": "exec",
+            "args": {
+              "delay_ms": 120,
+              "duration_ms": 4000,
+              "jitter_ms": 25,
+              "loss_pct": 8.0,
+              "peer_node": "1号无人艇"
+            },
+            "category": "fault",
+            "guard_condition_text": "/被测软件/业务功能服务/协同阶段 != \"ESCORT_HOLD\"",
+            "guard_condition_tree": {
+              "expected": "ESCORT_HOLD",
+              "kind": "compare",
+              "op": "!=",
+              "path": "/root/2号无人艇/被测软件/业务功能服务/协同阶段"
+            },
+            "path": "/root/2号无人艇/测试站组件/网络链路控制/注入网卡延迟与丢包"
+          }
+        ],
+        "optional": true,
+        "pair_id": "OPT_1",
+        "path": "/root/2号无人艇/测试站组件/网络链路控制/注入网卡延迟与丢包",
+        "step_id": "E_NETEM_PERTURB",
+        "target_mode": "role",
+        "test_item": "复合弱网抗扰",
+        "type": "task"
+      },
+      "stage": "南侧伴随艇失能接替与恢复移交",
+      "x": 420.0,
+      "y": 1558.0
+    },
+    {
+      "id": "E_NETEM_RECOVERED",
       "kind": "assertion",
-      "label": "断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/北侧阵位误差m <= 35 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35",
+      "label": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+      "node_name": "2号无人艇",
+      "spec": {
+        "_auto_id": false,
+        "_bound_rebind_params": [
+          "ACTIVE_SOUTH_NODE"
+        ],
+        "_col": 5,
+        "_line": 125,
+        "_raw_condition_text": "/${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/当前激活故障数 == 0 && /${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+        "_raw_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 0,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/当前激活故障数"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "正常",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/网卡故障规则状态"
+          }
+        },
+        "_raw_path": "/root/${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/当前激活故障数",
+        "assertion_id": "E_NETEM_RECOVERED",
+        "condition_text": "/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 0,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "正常",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/2号无人艇/测试站组件/网络链路控制/网卡故障规则状态"
+          }
+        },
+        "expected": 0,
+        "hold_ms": 0,
+        "mode": "within",
+        "name": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+        "node_name": "2号无人艇",
+        "op": "==",
+        "optional": true,
+        "pair_id": "OPT_1",
+        "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数",
+        "step_id": "E_NETEM_RECOVERED",
+        "test_item": "复合弱网抗扰",
+        "type": "assertion",
+        "within_ms": 8000
+      },
+      "stage": "南侧伴随艇失能接替与恢复移交",
+      "x": 420.0,
+      "y": 1642.0
+    },
+    {
+      "id": "E_TAKEOVER_RECOVER",
+      "kind": "assertion",
+      "label": "断言: 替补无人艇接管机动与阵位恢复",
       "node_name": "1号无人艇",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 70,
-        "assertion_id": "E_TAKEOVER_HOLD",
-        "condition_text": "/root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/北侧阵位误差m <= 35 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35",
+        "_explicit_item": true,
+        "_line": 131,
+        "assertion_id": "E_TAKEOVER_RECOVER",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/替补接替已就位 == 1 && /1号无人艇/被测软件/业务功能服务/双侧围控就绪 == 1 && /1号无人艇/被测软件/业务功能服务/北侧阵位误差m <= 35.0 && /1号无人艇/被测软件/业务功能服务/南侧阵位误差m <= 35.0",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -776,14 +1151,14 @@
                 "expected": 1,
                 "kind": "compare",
                 "op": "==",
-                "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位"
+                "path": "/root/1号无人艇/被测软件/业务功能服务/替补接替已就位"
               },
               "logic_op": "&&",
               "right": {
                 "expected": 1,
                 "kind": "compare",
                 "op": "==",
-                "path": "/root/1号无人艇/CRMS业务状态/双侧围控就绪"
+                "path": "/root/1号无人艇/被测软件/业务功能服务/双侧围控就绪"
               }
             },
             "logic_op": "&&",
@@ -791,7 +1166,7 @@
               "expected": 35.0,
               "kind": "compare",
               "op": "<=",
-              "path": "/root/1号无人艇/CRMS业务状态/北侧阵位误差m"
+              "path": "/root/1号无人艇/被测软件/业务功能服务/北侧阵位误差m"
             }
           },
           "logic_op": "&&",
@@ -799,35 +1174,78 @@
             "expected": 35.0,
             "kind": "compare",
             "op": "<=",
-            "path": "/root/1号无人艇/CRMS业务状态/南侧阵位误差m"
+            "path": "/root/1号无人艇/被测软件/业务功能服务/南侧阵位误差m"
           }
         },
         "expected": 1,
+        "extended_observe_ms": 25000,
         "hold_ms": 2000,
-        "mode": "hold",
-        "name": "断言 /root/1号无人艇/CRMS业务状态/替补接替已就位 == 1 && /root/1号无人艇/CRMS业务状态/双侧围控就绪 == 1 && /root/1号无人艇/CRMS业务状态/北侧阵位误差m <= 35 && /root/1号无人艇/CRMS业务状态/南侧阵位误差m <= 35",
+        "mode": "within_hold",
+        "name": "断言: 替补无人艇接管机动与阵位恢复",
         "node_name": "1号无人艇",
         "op": "==",
-        "path": "/root/1号无人艇/CRMS业务状态/替补接替已就位",
-        "step_id": "E_TAKEOVER_HOLD",
+        "path": "/root/1号无人艇/被测软件/业务功能服务/替补接替已就位",
+        "step_id": "E_TAKEOVER_RECOVER",
         "test_item": "替补无人艇接管机动与阵位恢复",
         "type": "assertion",
-        "within_ms": 5000
+        "within_ms": 40000
       },
-      "stage": "测试执行",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
-      "y": 1564.0
+      "y": 1726.0
     },
     {
       "id": "E_HANDOVER_V2",
       "kind": "assertion",
-      "label": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].south_escort_node == \"3号无人艇\" && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].handover_status == \"READY\"",
+      "label": "断言: 接管后岸基态势移交版本更新",
       "node_name": "岸基指挥节点",
       "spec": {
+        "_auto_id": false,
+        "_bound_rebind_params": [
+          "ACTIVE_SOUTH_NODE"
+        ],
         "_col": 3,
-        "_line": 72,
+        "_explicit_item": true,
+        "_line": 138,
+        "_raw_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交就绪 == 1 && /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].south_escort_node == \"${ACTIVE_SOUTH_NODE}\" && /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].handover_status == \"READY\"",
+        "_raw_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "kind": "logic",
+              "left": {
+                "expected": 1,
+                "kind": "compare",
+                "op": "==",
+                "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交就绪"
+              },
+              "logic_op": "&&",
+              "right": {
+                "expected": 2,
+                "kind": "compare",
+                "op": ">=",
+                "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
+              }
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "${ACTIVE_SOUTH_NODE}",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].south_escort_node"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "READY",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].handover_status"
+          }
+        },
         "assertion_id": "E_HANDOVER_V2",
-        "condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].south_escort_node == \"3号无人艇\" && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].handover_status == \"READY\"",
+        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交就绪 == 1 && /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].south_escort_node == \"2号无人艇\" && /岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].handover_status == \"READY\"",
         "condition_tree": {
           "kind": "logic",
           "left": {
@@ -838,22 +1256,22 @@
                 "expected": 1,
                 "kind": "compare",
                 "op": "==",
-                "path": "/root/岸基指挥节点/CRMS业务状态/态势移交就绪"
+                "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交就绪"
               },
               "logic_op": "&&",
               "right": {
                 "expected": 2,
                 "kind": "compare",
                 "op": ">=",
-                "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+                "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
               }
             },
             "logic_op": "&&",
             "right": {
-              "expected": "3号无人艇",
+              "expected": "2号无人艇",
               "kind": "compare",
               "op": "==",
-              "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].south_escort_node"
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].south_escort_node"
             }
           },
           "logic_op": "&&",
@@ -861,24 +1279,24 @@
             "expected": "READY",
             "kind": "compare",
             "op": "==",
-            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].handover_status"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表[binding_version=2].handover_status"
           }
         },
         "expected": 1,
-        "hold_ms": 2000,
+        "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /root/岸基指挥节点/CRMS业务状态/态势移交就绪 == 1 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].south_escort_node == \"3号无人艇\" && /root/岸基指挥节点/CRMS业务状态/态势移交汇总表[binding_version=2].handover_status == \"READY\"",
+        "name": "断言: 接管后岸基态势移交版本更新",
         "node_name": "岸基指挥节点",
         "op": "==",
-        "path": "/root/岸基指挥节点/CRMS业务状态/态势移交就绪",
+        "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交就绪",
         "step_id": "E_HANDOVER_V2",
         "test_item": "接管后岸基态势移交版本更新",
         "type": "assertion",
         "within_ms": 35000
       },
-      "stage": "测试执行",
+      "stage": "南侧伴随艇失能接替与恢复移交",
       "x": 420.0,
-      "y": 1648.0
+      "y": 1810.0
     },
     {
       "id": "STAGE_环境清理",
@@ -886,392 +1304,703 @@
       "label": "阶段：环境清理",
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1732.0
-    },
-    {
-      "id": "C1",
-      "kind": "step",
-      "label": "调用: 清除全部故障",
-      "node_name": "2号无人艇",
-      "spec": {
-        "_col": 3,
-        "_line": 76,
-        "action": "command",
-        "args": {},
-        "category": "command",
-        "name": "调用: 清除全部故障",
-        "node_name": "2号无人艇",
-        "path": "/root/2号无人艇/故障注入控制/清除全部故障",
-        "step_id": "C1",
-        "type": "step"
-      },
-      "stage": "环境清理",
-      "x": 420.0,
-      "y": 1810.0
-    },
-    {
-      "id": "C2",
-      "kind": "step",
-      "label": "调用: 清除全部故障",
-      "node_name": "3号无人艇",
-      "spec": {
-        "_col": 3,
-        "_line": 77,
-        "action": "command",
-        "args": {},
-        "category": "command",
-        "name": "调用: 清除全部故障",
-        "node_name": "3号无人艇",
-        "path": "/root/3号无人艇/故障注入控制/清除全部故障",
-        "step_id": "C2",
-        "type": "step"
-      },
-      "stage": "环境清理",
-      "x": 420.0,
       "y": 1894.0
+    },
+    {
+      "id": "C1__1",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "2号无人艇",
+      "parent_parallel_id": "C1",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 2,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 148,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "C1",
+          "target_mode": "host",
+          "type": "task"
+        },
+        "raw_target": "[2号无人艇, 3号无人艇]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 147,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "2号无人艇",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 148,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "C1__1",
+        "target_mode": "host",
+        "type": "task"
+      },
+      "stage": "环境清理",
+      "x": 310.0,
+      "y": 1972.0
+    },
+    {
+      "id": "C1__2",
+      "kind": "step",
+      "label": "执行: 清除全部故障",
+      "node_name": "3号无人艇",
+      "parent_parallel_id": "C1",
+      "parent_parallel_meta": {
+        "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 2,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 148,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "C1",
+          "target_mode": "host",
+          "type": "task"
+        },
+        "raw_target": "[2号无人艇, 3号无人艇]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 147,
+        "action": "command",
+        "args": {},
+        "category": "command",
+        "name": "执行: 清除全部故障",
+        "node_name": "3号无人艇",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 148,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障"
+          }
+        ],
+        "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障",
+        "step_id": "C1__2",
+        "target_mode": "host",
+        "type": "task"
+      },
+      "stage": "环境清理",
+      "x": 530.0,
+      "y": 1972.0
     },
     {
       "id": "C3",
       "kind": "step",
-      "label": "调用: 清除仿真故障",
+      "label": "节点任务(2步): 清除仿真故障",
       "node_name": "仿真环境节点",
       "spec": {
+        "_auto_id": false,
         "_col": 3,
-        "_line": 78,
+        "_line": 150,
         "action": "command",
         "args": {},
         "category": "command",
-        "name": "调用: 清除仿真故障",
+        "name": "节点任务(2步): 清除仿真故障",
         "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/清除仿真故障",
+        "operations": [
+          {
+            "_col": 5,
+            "_line": 151,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/清除仿真故障"
+          },
+          {
+            "_col": 5,
+            "_line": 152,
+            "action": "exec",
+            "args": {},
+            "category": "command",
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/停止仿真进程"
+          }
+        ],
+        "path": "/root/仿真环境节点/测试站组件/仿真运行控制/清除仿真故障",
         "step_id": "C3",
-        "type": "step"
+        "target_mode": "host",
+        "type": "task"
       },
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1978.0
-    },
-    {
-      "id": "C4",
-      "kind": "step",
-      "label": "调用: 停止仿真进程",
-      "node_name": "仿真环境节点",
-      "spec": {
-        "_col": 3,
-        "_line": 79,
-        "action": "command",
-        "args": {},
-        "category": "command",
-        "name": "调用: 停止仿真进程",
-        "node_name": "仿真环境节点",
-        "path": "/root/仿真环境节点/仿真引擎控制/停止仿真进程",
-        "step_id": "C4",
-        "type": "step"
-      },
-      "stage": "环境清理",
-      "x": 420.0,
-      "y": 2062.0
+      "y": 2064.0
     }
   ],
   "parameters": [
     {
-      "name": "SIM_RATE",
-      "value": 1.0
-    },
-    {
-      "name": "PROFILE",
-      "value": "normal"
-    },
-    {
-      "name": "TASK_ID",
-      "value": "TASK-SC04-TAKEOVER"
-    },
-    {
+      "kind": "role",
       "name": "ACTIVE_SOUTH_NODE",
       "value": "2号无人艇"
     },
     {
+      "kind": "param",
+      "name": "SIM_RATE",
+      "value": 1.0
+    },
+    {
+      "kind": "param",
+      "name": "PROFILE",
+      "value": "normal"
+    },
+    {
+      "kind": "param",
+      "name": "TASK_ID",
+      "value": "TASK-SC04-TAKEOVER"
+    },
+    {
+      "kind": "param",
       "name": "NETEM_DURATION_MS",
       "value": 4000
     },
     {
+      "kind": "param",
       "name": "RECOVERY_DEADLINE_MS",
       "value": 40000
     },
     {
+      "kind": "param",
       "name": "EXTENDED_OBSERVE_MS",
       "value": 25000
     },
     {
+      "kind": "param",
       "name": "ESCORT_HOLD_MS",
       "value": 2000
     }
   ],
-  "rebind_rules": [
+  "phase_order": [
+    "环境准备",
+    "初始双侧伴随围控建链",
+    "南侧伴随艇失能接替与恢复移交",
+    "环境清理"
+  ],
+  "phases": [
     {
-      "_col": 3,
-      "_line": 53,
-      "column": 3,
-      "line": 53,
-      "readiness_checks": [
-        {
-          "condition_text": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/业务服务在线 == 1",
-          "condition_tree": {
-            "expected": 1,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/业务服务在线"
-          }
-        },
-        {
-          "condition_text": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/已加载服务列表 contains \"UsvManeuverEscortService\"",
-          "condition_tree": {
-            "expected": "UsvManeuverEscortService",
-            "kind": "compare",
-            "op": "contains",
-            "path": "/root/${ACTIVE_SOUTH_NODE}/CRMS业务状态/已加载服务列表"
-          }
-        },
-        {
-          "condition_text": "/root/${ACTIVE_SOUTH_NODE}/主机与进程监控/业务容器运行状态 == \"running\"",
-          "condition_tree": {
-            "expected": "running",
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/${ACTIVE_SOUTH_NODE}/主机与进程监控/业务容器运行状态"
-          }
-        }
-      ],
-      "rule_id": "R_TAKEOVER",
-      "source_query": "/root/1号无人艇/CRMS业务状态/南侧伴随节点",
-      "stage": "测试执行",
-      "target_param": "ACTIVE_SOUTH_NODE",
-      "trigger_condition_text": "/root/1号无人艇/CRMS业务状态/南侧故障已检出 == 1 && /root/1号无人艇/CRMS业务状态/南侧伴随节点 == \"3号无人艇\"",
-      "trigger_condition_tree": {
-        "kind": "logic",
-        "left": {
-          "expected": 1,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/1号无人艇/CRMS业务状态/南侧故障已检出"
-        },
-        "logic_op": "&&",
-        "right": {
-          "expected": "3号无人艇",
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/1号无人艇/CRMS业务状态/南侧伴随节点"
-        }
-      }
+      "budget_ms": 90000,
+      "kind": "setup",
+      "name": "环境准备",
+      "target_mode": "role"
+    },
+    {
+      "budget_ms": 360000,
+      "kind": "phase",
+      "name": "初始双侧伴随围控建链",
+      "target_mode": "role"
+    },
+    {
+      "budget_ms": 240000,
+      "kind": "phase",
+      "name": "南侧伴随艇失能接替与恢复移交",
+      "target_mode": "role"
+    },
+    {
+      "budget_ms": 30000,
+      "kind": "cleanup",
+      "name": "环境清理",
+      "target_mode": "host"
+    }
+  ],
+  "rebind_rules": [],
+  "roles": [
+    {
+      "_col": 1,
+      "_line": 4,
+      "name": "ACTIVE_SOUTH_NODE",
+      "value": "2号无人艇"
     }
   ],
   "sampling_rules": [
     {
       "_col": 3,
-      "_line": 27,
+      "_line": 43,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
       "interval_ms": 200,
+      "lead_ms": 0,
       "nodes": [
         "仿真环境节点",
-        "岸基指挥节点",
         "1号无人艇",
         "2号无人艇",
-        "3号无人艇"
+        "3号无人艇",
+        "岸基指挥节点"
       ],
       "paths": [
-        "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒",
-        "/root/仿真环境节点/客观真值态势/可疑目标船东向真值m",
-        "/root/仿真环境节点/客观真值态势/可疑目标船北向真值m",
-        "/root/1号无人艇/CRMS业务状态/融合航迹已建立",
-        "/root/1号无人艇/CRMS业务状态/融合东向坐标m",
-        "/root/1号无人艇/CRMS业务状态/融合北向坐标m",
-        "/root/1号无人艇/CRMS业务状态/双侧围控就绪",
-        "/root/1号无人艇/CRMS业务状态/北侧阵位误差m",
-        "/root/1号无人艇/CRMS业务状态/南侧阵位误差m",
-        "/root/1号无人艇/CRMS业务状态/南侧伴随节点",
-        "/root/1号无人艇/CRMS业务状态/角色绑定版本",
-        "/root/1号无人艇/CRMS业务状态/南侧故障已检出",
-        "/root/1号无人艇/CRMS业务状态/替补接替进行中",
-        "/root/1号无人艇/CRMS业务状态/替补接替已就位",
-        "/root/2号无人艇/CRMS业务状态/业务服务在线",
-        "/root/3号无人艇/CRMS业务状态/业务服务在线",
-        "/root/3号无人艇/故障注入控制/当前激活故障数",
-        "/root/岸基指挥节点/CRMS业务状态/态势移交就绪"
+        "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒",
+        "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m",
+        "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m",
+        "/root/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
+        "/root/1号无人艇/被测软件/业务功能服务/融合东向坐标m",
+        "/root/1号无人艇/被测软件/业务功能服务/融合北向坐标m",
+        "/root/1号无人艇/被测软件/业务功能服务/双侧围控就绪",
+        "/root/1号无人艇/被测软件/业务功能服务/北侧阵位误差m",
+        "/root/1号无人艇/被测软件/业务功能服务/南侧阵位误差m",
+        "/root/1号无人艇/被测软件/业务功能服务/南侧伴随节点",
+        "/root/1号无人艇/被测软件/业务功能服务/角色绑定版本",
+        "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/root/3号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/root/岸基指挥节点/被测软件/业务功能服务/态势移交就绪"
       ],
-      "stage": "测试执行"
+      "stage": "初始双侧伴随围控建链",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
+    },
+    {
+      "_col": 3,
+      "_line": 78,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "cross_phase": false,
+      "interval_ms": 200,
+      "lead_ms": 0,
+      "nodes": [
+        "仿真环境节点",
+        "1号无人艇",
+        "2号无人艇",
+        "3号无人艇",
+        "岸基指挥节点"
+      ],
+      "paths": [
+        "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒",
+        "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m",
+        "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m",
+        "/root/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
+        "/root/1号无人艇/被测软件/业务功能服务/融合东向坐标m",
+        "/root/1号无人艇/被测软件/业务功能服务/融合北向坐标m",
+        "/root/1号无人艇/被测软件/业务功能服务/双侧围控就绪",
+        "/root/1号无人艇/被测软件/业务功能服务/北侧阵位误差m",
+        "/root/1号无人艇/被测软件/业务功能服务/南侧阵位误差m",
+        "/root/1号无人艇/被测软件/业务功能服务/南侧伴随节点",
+        "/root/1号无人艇/被测软件/业务功能服务/角色绑定版本",
+        "/root/1号无人艇/被测软件/业务功能服务/南侧故障已检出",
+        "/root/1号无人艇/被测软件/业务功能服务/替补接替进行中",
+        "/root/1号无人艇/被测软件/业务功能服务/替补接替已就位",
+        "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/root/3号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/root/3号无人艇/测试站组件/网络链路控制/当前激活故障数",
+        "/root/岸基指挥节点/被测软件/业务功能服务/态势移交就绪"
+      ],
+      "stage": "南侧伴随艇失能接替与恢复移交",
+      "stop_condition_text": "",
+      "stop_condition_tree": {}
     }
   ],
   "stage_budgets": {
-    "测试执行": 600000,
+    "初始双侧伴随围控建链": 360000,
+    "南侧伴随艇失能接替与恢复移交": 240000,
     "环境准备": 90000,
     "环境清理": 30000
   },
+  "subscriptions_v2": [
+    {
+      "_col": 1,
+      "_line": 14,
+      "anchor_step_id": "E_REQ",
+      "cover_ms": 400000,
+      "lead_ms": 1000,
+      "period_ms": 100,
+      "raw_paths": [
+        "/仿真环境节点/测试站组件/客观真值态势/真值态势表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "*",
+      "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
+      "stop_condition_tree": {
+        "kind": "logic",
+        "left": {
+          "expected": 2,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
+        },
+        "logic_op": "&&",
+        "right": {
+          "expected": 325.0,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
+        }
+      },
+      "sub_id": "SUB_TRUTH"
+    },
+    {
+      "_col": 1,
+      "_line": 15,
+      "anchor_step_id": "E_REQ",
+      "cover_ms": 400000,
+      "lead_ms": 1000,
+      "period_ms": 100,
+      "raw_paths": [
+        "/仿真环境节点/测试站组件/仿真运行控制/仿真事件记录表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "*",
+      "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
+      "stop_condition_tree": {
+        "kind": "logic",
+        "left": {
+          "expected": 2,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
+        },
+        "logic_op": "&&",
+        "right": {
+          "expected": 325.0,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
+        }
+      },
+      "sub_id": "SUB_SIM_EVT"
+    },
+    {
+      "_col": 1,
+      "_line": 16,
+      "anchor_step_id": "E_REQ",
+      "cover_ms": 400000,
+      "lead_ms": 1000,
+      "period_ms": 100,
+      "raw_paths": [
+        "/1号无人艇/被测软件/业务功能服务/融合航迹表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "*",
+      "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
+      "stop_condition_tree": {
+        "kind": "logic",
+        "left": {
+          "expected": 2,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
+        },
+        "logic_op": "&&",
+        "right": {
+          "expected": 325.0,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
+        }
+      },
+      "sub_id": "SUB_FUSION"
+    },
+    {
+      "_col": 1,
+      "_line": 17,
+      "anchor_step_id": "E_REQ",
+      "cover_ms": 400000,
+      "lead_ms": 1000,
+      "period_ms": 100,
+      "raw_paths": [
+        "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "*",
+      "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
+      "stop_condition_tree": {
+        "kind": "logic",
+        "left": {
+          "expected": 2,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
+        },
+        "logic_op": "&&",
+        "right": {
+          "expected": 325.0,
+          "kind": "compare",
+          "op": ">=",
+          "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
+        }
+      },
+      "sub_id": "SUB_HANDOVER"
+    },
+    {
+      "_col": 3,
+      "_line": 43,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 200,
+      "raw_paths": [
+        "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒",
+        "/仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m",
+        "/仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m",
+        "/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
+        "/1号无人艇/被测软件/业务功能服务/融合东向坐标m",
+        "/1号无人艇/被测软件/业务功能服务/融合北向坐标m",
+        "/1号无人艇/被测软件/业务功能服务/双侧围控就绪",
+        "/1号无人艇/被测软件/业务功能服务/北侧阵位误差m",
+        "/1号无人艇/被测软件/业务功能服务/南侧阵位误差m",
+        "/1号无人艇/被测软件/业务功能服务/南侧伴随节点",
+        "/1号无人艇/被测软件/业务功能服务/角色绑定版本",
+        "/2号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/3号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/岸基指挥节点/被测软件/业务功能服务/态势移交就绪"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "初始双侧伴随围控建链",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    },
+    {
+      "_col": 3,
+      "_line": 78,
+      "anchor_step_id": "",
+      "cover_ms": 0,
+      "lead_ms": 0,
+      "period_ms": 200,
+      "raw_paths": [
+        "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒",
+        "/仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m",
+        "/仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m",
+        "/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
+        "/1号无人艇/被测软件/业务功能服务/融合东向坐标m",
+        "/1号无人艇/被测软件/业务功能服务/融合北向坐标m",
+        "/1号无人艇/被测软件/业务功能服务/双侧围控就绪",
+        "/1号无人艇/被测软件/业务功能服务/北侧阵位误差m",
+        "/1号无人艇/被测软件/业务功能服务/南侧阵位误差m",
+        "/1号无人艇/被测软件/业务功能服务/南侧伴随节点",
+        "/1号无人艇/被测软件/业务功能服务/角色绑定版本",
+        "/1号无人艇/被测软件/业务功能服务/南侧故障已检出",
+        "/1号无人艇/被测软件/业务功能服务/替补接替进行中",
+        "/1号无人艇/被测软件/业务功能服务/替补接替已就位",
+        "/2号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/3号无人艇/被测软件/基础支撑软件/业务服务在线",
+        "/3号无人艇/测试站组件/网络链路控制/当前激活故障数",
+        "/岸基指挥节点/被测软件/业务功能服务/态势移交就绪"
+      ],
+      "setup_budget_ms": 200,
+      "stage": "南侧伴随艇失能接替与恢复移交",
+      "stop_condition_text": "",
+      "stop_condition_tree": {},
+      "sub_id": ""
+    }
+  ],
   "table_subscriptions": {
-    "测试执行": [
+    "*": [
       {
-        "_col": 3,
-        "_line": 48,
+        "_col": 1,
+        "_line": 14,
         "anchor_step_id": "E_REQ",
-        "column": 3,
+        "column": 1,
         "cover_ms": 400000,
+        "cross_phase": true,
         "lead_ms": 1000,
-        "line": 48,
+        "line": 14,
         "nodes": [
           "仿真环境节点"
         ],
         "per_node_paths": {
-          "仿真环境节点": "/root/仿真环境节点/客观真值态势/真值态势表"
+          "仿真环境节点": "/root/仿真环境节点/测试站组件/客观真值态势/真值态势表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
           "仿真环境节点"
         ],
-        "raw_table_path": "/root/仿真环境节点/客观真值态势/真值态势表",
+        "raw_table_path": "/root/仿真环境节点/测试站组件/客观真值态势/真值态势表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
-        "stop_condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325",
+        "stage": "*",
+        "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
         "stop_condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 2,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
           },
           "logic_op": "&&",
           "right": {
             "expected": 325.0,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒"
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
           }
         },
         "sub_id": "SUB_TRUTH",
-        "table_path": "/root/仿真环境节点/客观真值态势/真值态势表"
+        "table_path": "/root/仿真环境节点/测试站组件/客观真值态势/真值态势表"
       },
       {
-        "_col": 3,
-        "_line": 49,
+        "_col": 1,
+        "_line": 15,
         "anchor_step_id": "E_REQ",
-        "column": 3,
+        "column": 1,
         "cover_ms": 400000,
+        "cross_phase": true,
         "lead_ms": 1000,
-        "line": 49,
+        "line": 15,
         "nodes": [
           "仿真环境节点"
         ],
         "per_node_paths": {
-          "仿真环境节点": "/root/仿真环境节点/仿真引擎控制/仿真事件记录表"
+          "仿真环境节点": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真事件记录表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
           "仿真环境节点"
         ],
-        "raw_table_path": "/root/仿真环境节点/仿真引擎控制/仿真事件记录表",
+        "raw_table_path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真事件记录表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
-        "stop_condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325",
+        "stage": "*",
+        "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
         "stop_condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 2,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
           },
           "logic_op": "&&",
           "right": {
             "expected": 325.0,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒"
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
           }
         },
         "sub_id": "SUB_SIM_EVT",
-        "table_path": "/root/仿真环境节点/仿真引擎控制/仿真事件记录表"
+        "table_path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真事件记录表"
       },
       {
-        "_col": 3,
-        "_line": 50,
+        "_col": 1,
+        "_line": 16,
         "anchor_step_id": "E_REQ",
-        "column": 3,
+        "column": 1,
         "cover_ms": 400000,
+        "cross_phase": true,
         "lead_ms": 1000,
-        "line": 50,
+        "line": 16,
         "nodes": [
           "1号无人艇"
         ],
         "per_node_paths": {
-          "1号无人艇": "/root/1号无人艇/CRMS业务状态/融合航迹表"
+          "1号无人艇": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
           "1号无人艇"
         ],
-        "raw_table_path": "/root/1号无人艇/CRMS业务状态/融合航迹表",
+        "raw_table_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
-        "stop_condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325",
+        "stage": "*",
+        "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
         "stop_condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 2,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
           },
           "logic_op": "&&",
           "right": {
             "expected": 325.0,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒"
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
           }
         },
         "sub_id": "SUB_FUSION",
-        "table_path": "/root/1号无人艇/CRMS业务状态/融合航迹表"
+        "table_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹表"
       },
       {
-        "_col": 3,
-        "_line": 51,
+        "_col": 1,
+        "_line": 17,
         "anchor_step_id": "E_REQ",
-        "column": 3,
+        "column": 1,
         "cover_ms": 400000,
+        "cross_phase": true,
         "lead_ms": 1000,
-        "line": 51,
+        "line": 17,
         "nodes": [
           "岸基指挥节点"
         ],
         "per_node_paths": {
-          "岸基指挥节点": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表"
+          "岸基指挥节点": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表"
         },
         "poll_interval_ms": 100,
         "raw_nodes": [
           "岸基指挥节点"
         ],
-        "raw_table_path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表",
+        "raw_table_path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表",
         "setup_budget_ms": 200,
-        "stage": "测试执行",
-        "stop_condition_text": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount >= 2 && /root/仿真环境节点/仿真引擎控制/当前仿真时间秒 >= 325",
+        "stage": "*",
+        "stop_condition_text": "/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0",
         "stop_condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 2,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表.#rowCount"
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表.#rowCount"
           },
           "logic_op": "&&",
           "right": {
             "expected": 325.0,
             "kind": "compare",
             "op": ">=",
-            "path": "/root/仿真环境节点/仿真引擎控制/当前仿真时间秒"
+            "path": "/root/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒"
           }
         },
         "sub_id": "SUB_HANDOVER",
-        "table_path": "/root/岸基指挥节点/CRMS业务状态/态势移交汇总表"
+        "table_path": "/root/岸基指挥节点/被测软件/业务功能服务/态势移交汇总表"
       }
     ],
+    "初始双侧伴随围控建链": [],
+    "南侧伴随艇失能接替与恢复移交": [],
+    "测试执行": [],
     "环境准备": [],
     "环境清理": []
   }

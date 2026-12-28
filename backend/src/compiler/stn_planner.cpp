@@ -12,6 +12,7 @@
 
 #include "center/assertion_evaluator.hpp"
 #include "common/path_lock_manager.hpp"
+#include "common/resource_tree.hpp"
 
 namespace thesis {
 
@@ -163,7 +164,6 @@ public:
             out.feasible = false;
             out.cycle.has_negative_cycle = true;
 
-            // Walk backward n steps to guarantee landing inside a simple negative-weight cycle
             int curr = last_relaxed_vertex;
             for (int i = 0; i < n; ++i) {
                 int pe = pred_edge[static_cast<std::size_t>(curr)];
@@ -182,7 +182,6 @@ public:
                 visited_v.insert(p);
                 p = edges_[static_cast<std::size_t>(pe)].from;
                 if (p == cycle_start || visited_v.count(p) > 0) {
-                    // Trim tail if p != cycle_start
                     if (p != cycle_start) {
                         std::vector<int> trimmed;
                         for (int idx : rev_edges) {
@@ -271,7 +270,6 @@ public:
             for (int iter = 0; iter < n - 1; ++iter) {
                 bool changed = false;
                 for (const auto& e : edges_) {
-                    // Reverse edge: e.to -> e.from with same weight e.weight
                     int64_t v_d = drev[static_cast<std::size_t>(e.to)];
                     if (v_d >= kStnInf / 2) continue;
                     if (v_d + e.weight < drev[static_cast<std::size_t>(e.from)]) {
@@ -300,16 +298,41 @@ private:
 };
 
 std::string stripQuerySuffix(const std::string& raw_path) {
+    const std::string canon = ResourceTree::canonicalizeGlobalPath(raw_path);
     const std::string rc_suf = ".#rowCount";
-    if (raw_path.size() > rc_suf.size() &&
-        raw_path.compare(raw_path.size() - rc_suf.size(), rc_suf.size(), rc_suf) == 0) {
-        return PathLockManager::normalizePath(raw_path.substr(0, raw_path.size() - rc_suf.size()));
+    if (canon.size() > rc_suf.size() &&
+        canon.compare(canon.size() - rc_suf.size(), rc_suf.size(), rc_suf) == 0) {
+        return PathLockManager::normalizePath(canon.substr(0, canon.size() - rc_suf.size()));
     }
-    auto lb = raw_path.find('[');
+    auto lb = canon.find('[');
     if (lb != std::string::npos) {
-        return PathLockManager::normalizePath(raw_path.substr(0, lb));
+        return PathLockManager::normalizePath(canon.substr(0, lb));
     }
-    return PathLockManager::normalizePath(raw_path);
+    return PathLockManager::normalizePath(canon);
+}
+
+std::string toGlobalNodeLockPath(const std::string& node_name, const std::string& raw_lp) {
+    if (raw_lp.empty()) return "";
+    std::string norm = PathLockManager::normalizePath(raw_lp);
+    if (node_name.empty()) return norm;
+    const std::string node_prefix = "/root/" + node_name;
+    if (norm == node_prefix || norm.rfind(node_prefix + "/", 0) == 0) {
+        return norm;
+    }
+    if (norm == "/root") {
+        return node_prefix;
+    }
+    if (norm.rfind("/root/", 0) == 0) {
+        return node_prefix + "/" + norm.substr(6);
+    }
+    if (norm.front() == '/') {
+        const std::string alt_prefix = "/" + node_name + "/";
+        if (norm.rfind(alt_prefix, 0) == 0) {
+            return "/root" + norm;
+        }
+        return node_prefix + norm;
+    }
+    return node_prefix + "/" + norm;
 }
 
 void collectConditionPaths(const nlohmann::json& ctree, std::vector<std::string>& out_paths) {
@@ -320,13 +343,13 @@ void collectConditionPaths(const nlohmann::json& ctree, std::vector<std::string>
         return;
     }
     std::string p = ctree.value("path", "");
-    if (!p.empty() && p.rfind("/root/", 0) == 0) {
+    if (!p.empty() && p.front() == '/') {
         out_paths.push_back(stripQuerySuffix(p));
     }
     if (ctree.value("op", "") == "abs_diff_le" &&
         ctree.contains("expected") && ctree["expected"].is_object()) {
         std::string rp = ctree["expected"].value("ref_path", "");
-        if (!rp.empty() && rp.rfind("/root/", 0) == 0) {
+        if (!rp.empty() && rp.front() == '/') {
             out_paths.push_back(stripQuerySuffix(rp));
         }
     }
@@ -345,7 +368,12 @@ const nlohmann::json* findResourceInSubtree(const nlohmann::json& subtree, const
     const nlohmann::json* cur = &subtree;
     std::size_t idx = 0;
     const std::string root_name = cur->value("resourceName", "");
-    if (parts[0] == root_name || parts[0] == "root") {
+    if (parts[0] == "root") {
+        idx = 1;
+        if (idx < parts.size() && parts[idx] == root_name) {
+            ++idx;
+        }
+    } else if (parts[0] == root_name) {
         idx = 1;
     }
     for (; idx < parts.size(); ++idx) {
@@ -428,14 +456,78 @@ ShardLockDescriptor buildShardLockDescriptor(const nlohmann::json& item,
     const std::string action = item.value("action", "command");
     const std::string side_effect = item.value("side_effect", "");
 
+    auto appendUniquePrefix = [&](const std::string& p) {
+        if (!p.empty() && std::find(d.prefixes.begin(), d.prefixes.end(), p) == d.prefixes.end()) {
+            d.prefixes.push_back(p);
+        }
+    };
+
+    auto collectSingleCommandLocks = [&](const std::string& raw_cmd_path, bool& out_is_write) {
+        if (raw_cmd_path.empty()) return;
+        const std::string norm = stripQuerySuffix(raw_cmd_path);
+        if (global_tree && !d.node_name.empty() &&
+            global_tree->hasNodeConfigured(d.node_name) &&
+            global_tree->isNodeOnline(d.node_name)) {
+            nlohmann::json subtree = global_tree->getNodeTreeJson(d.node_name);
+            const nlohmann::json* node_json = findResourceInSubtree(subtree, norm);
+            if (node_json) {
+                const std::string rtype = node_json->value("resourceType", "");
+                const std::string cmd_se = node_json->value("sideEffect", "");
+                if (!cmd_se.empty()) {
+                    if (cmd_se != "readonly") out_is_write = true;
+                } else if (rtype == "Command") {
+                    out_is_write = true;
+                }
+                if (rtype == "Command" && node_json->contains("lockPrefixes") &&
+                    (*node_json)["lockPrefixes"].is_array() && !(*node_json)["lockPrefixes"].empty()) {
+                    for (const auto& lp : (*node_json)["lockPrefixes"]) {
+                        if (lp.is_string() && !lp.get<std::string>().empty()) {
+                            appendUniquePrefix(toGlobalNodeLockPath(d.node_name, lp.get<std::string>()));
+                        }
+                    }
+                    return;
+                }
+                if (rtype == "Attribute") {
+                    appendUniquePrefix(toGlobalNodeLockPath(d.node_name, norm));
+                    return;
+                }
+            }
+        }
+        out_is_write = true;
+        appendUniquePrefix(toGlobalNodeLockPath(d.node_name, PathLockManager::parentPath(norm)));
+    };
+
+    if (itype == "task" || (item.contains("operations") && item["operations"].is_array() &&
+                            !item["operations"].empty())) {
+        bool any_write = (!side_effect.empty() && side_effect != "readonly");
+        for (const auto& op : item.value("operations", nlohmann::json::array())) {
+            if (!op.is_object() || op.value("action", "exec") == "wait") continue;
+            bool op_write = false;
+            collectSingleCommandLocks(op.value("path", ""), op_write);
+            if (op_write) any_write = true;
+            if (op.contains("guard_condition_tree") && op["guard_condition_tree"].is_object()) {
+                std::vector<std::string> gpaths;
+                collectConditionPaths(op["guard_condition_tree"], gpaths);
+                for (const auto& gp : gpaths) {
+                    if (AssertionEvaluator::extractOwnerNodeFromPath(gp) == d.node_name) {
+                        appendUniquePrefix(gp);
+                    }
+                }
+            }
+        }
+        d.is_write = side_effect == "readonly" ? false : any_write;
+        return d;
+    }
+
     if (!side_effect.empty()) {
         d.is_write = (side_effect != "readonly");
-    } else if (itype == "assertion" || action == "wait" || action == "wait_until") {
+    } else if (itype == "assertion" || itype == "retrieve_assign" || itype == "wait" ||
+               action == "wait" || action == "wait_until") {
         d.is_write = false;
     } else if (item.contains("drms_statement") && item["drms_statement"].is_string()) {
         d.is_write = !isDrmsReadOnly(item["drms_statement"].get<std::string>());
     } else {
-        d.is_write = (action == "command");
+        d.is_write = (action == "command" || action == "exec");
     }
 
     if (itype == "assertion") {
@@ -447,57 +539,41 @@ ShardLockDescriptor buildShardLockDescriptor(const nlohmann::json& item,
         }
         for (const auto& cp : cpaths) {
             if (AssertionEvaluator::extractOwnerNodeFromPath(cp) == d.node_name) {
-                d.prefixes.push_back(cp);
+                appendUniquePrefix(cp);
             }
         }
         return d;
     }
 
-    if (action == "wait") {
+    if (itype == "retrieve_assign") {
+        std::string p = item.value("path", "");
+        if (!p.empty()) appendUniquePrefix(stripQuerySuffix(p));
+        return d;
+    }
+
+    if (itype == "wait" || action == "wait") {
         return d;
     }
 
     if (action == "wait_until") {
         std::string p = item.value("path", "");
-        if (!p.empty()) d.prefixes.push_back(stripQuerySuffix(p));
+        if (!p.empty()) appendUniquePrefix(stripQuerySuffix(p));
         return d;
     }
 
     if (item.contains("drms_statement") && item["drms_statement"].is_string()) {
         std::string target_p = extractFirstRootPath(item["drms_statement"].get<std::string>());
         if (!target_p.empty()) {
-            d.prefixes.push_back(d.is_write ? PathLockManager::parentPath(target_p) : target_p);
+            appendUniquePrefix(d.is_write ? PathLockManager::parentPath(target_p) : target_p);
             return d;
         }
     }
 
     const std::string raw_path = item.value("path", "");
     if (raw_path.empty()) return d;
-    const std::string norm = PathLockManager::normalizePath(raw_path);
-
-    if (global_tree && !d.node_name.empty() &&
-        global_tree->hasNodeConfigured(d.node_name) &&
-        global_tree->isNodeOnline(d.node_name)) {
-        nlohmann::json subtree = global_tree->getNodeTreeJson(d.node_name);
-        const nlohmann::json* node_json = findResourceInSubtree(subtree, norm);
-        if (node_json) {
-            std::string rtype = node_json->value("resourceType", "");
-            if (rtype == "Command" && node_json->contains("lockPrefixes") &&
-                (*node_json)["lockPrefixes"].is_array() && !(*node_json)["lockPrefixes"].empty()) {
-                for (const auto& lp : (*node_json)["lockPrefixes"]) {
-                    if (lp.is_string() && !lp.get<std::string>().empty()) {
-                        d.prefixes.push_back(PathLockManager::normalizePath(lp.get<std::string>()));
-                    }
-                }
-                if (!d.prefixes.empty()) return d;
-            } else if (rtype == "Attribute") {
-                d.prefixes.push_back(norm);
-                return d;
-            }
-        }
-    }
-
-    d.prefixes.push_back(d.is_write ? PathLockManager::parentPath(norm) : norm);
+    bool single_w = d.is_write;
+    collectSingleCommandLocks(raw_path, single_w);
+    if (side_effect.empty()) d.is_write = single_w;
     return d;
 }
 
@@ -511,15 +587,28 @@ int64_t computeControllableDurationMs(const nlohmann::json& item) {
     const std::string itype = item.value("type", "step");
     const std::string action = item.value("action", "command");
     if (itype == "assertion" || action == "assert") {
-        // CRITICAL: Never bind within_ms as an upper-bound execution duration!
-        // Only hold-mode assertions occupy a deterministic controllable observation window hold_ms.
-        if (item.value("mode", "immediate") == "hold") {
+        // Never bind within_ms polling deadline as controllable execution duration;
+        // only steady-state hold occupies a minimum deterministic observation window.
+        const std::string mode = item.value("mode", "immediate");
+        if (mode == "hold" || mode == "within_hold") {
             return std::max<int64_t>(0, item.value("hold_ms", int64_t{0}));
         }
         return 0;
     }
-    if (action == "wait") {
+    if (action == "wait" || (itype == "wait" && action != "wait_until")) {
         return std::max<int64_t>(0, item.value("duration_ms", int64_t{0}));
+    }
+    if (item.contains("operations") && item["operations"].is_array()) {
+        int64_t total = 0;
+        for (const auto& op : item["operations"]) {
+            if (!op.is_object()) continue;
+            if (op.value("action", "exec") == "wait") {
+                total += std::max<int64_t>(0, op.value("duration_ms", int64_t{0}));
+            } else if (op.contains("est_duration_ms") && op["est_duration_ms"].is_number()) {
+                total += std::max<int64_t>(0, op["est_duration_ms"].get<int64_t>());
+            }
+        }
+        return total;
     }
     return 0;
 }
@@ -554,6 +643,30 @@ void collectAllDefinedIds(const nlohmann::json& items,
     }
 }
 
+std::vector<std::string> resolveDynamicStageOrder(const nlohmann::json& spec) {
+    std::vector<std::string> order;
+    if (spec.contains("phase_order") && spec["phase_order"].is_array()) {
+        for (const auto& p : spec["phase_order"]) {
+            if (p.is_string() && !p.get<std::string>().empty()) {
+                if (std::find(order.begin(), order.end(), p.get<std::string>()) == order.end()) {
+                    order.push_back(p.get<std::string>());
+                }
+            }
+        }
+    }
+    if (!order.empty()) return order;
+
+    order = {"环境准备", "测试执行", "环境清理"};
+    if (spec.contains("stages") && spec["stages"].is_object()) {
+        for (auto it = spec["stages"].begin(); it != spec["stages"].end(); ++it) {
+            if (std::find(order.begin(), order.end(), it.key()) == order.end()) {
+                order.push_back(it.key());
+            }
+        }
+    }
+    return order;
+}
+
 nlohmann::json cycleToJson(const StnCycleInfo& c, const std::string& stage_name = "", const std::string& branch_ctx = "") {
     nlohmann::json j = {
         {"cycle_weight_ms", c.total_weight_ms},
@@ -576,18 +689,19 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
     StnSolveResult result;
     result.feasible = true;
 
-    const std::vector<std::string> stage_order = {"环境准备", "测试执行", "环境清理"};
+    const std::vector<std::string> stage_order = resolveDynamicStageOrder(spec);
     const nlohmann::json stage_budgets = spec.value("stage_budgets", nlohmann::json::object());
     const nlohmann::json table_subs_all = spec.value("table_subscriptions", nlohmann::json::object());
     const bool strict_lock_check = spec.value("strict_lock_check", false);
 
-    // Pre-collect all declared IDs across the entire spec to distinguish missing vs cross-stage/other-branch anchors
     std::unordered_set<std::string> global_defined_ids;
     std::unordered_map<std::string, std::unordered_set<std::string>> stage_defined_ids;
     std::unordered_map<std::string, std::unordered_map<std::string, nlohmann::json>> stage_assertions;
     std::unordered_map<std::string, std::vector<std::string>> stage_else_ifs;
+    std::unordered_map<std::string, nlohmann::json> effective_stage_subs;
 
     for (const auto& stg : stage_order) {
+        effective_stage_subs[stg] = nlohmann::json::array();
         if (spec.contains("stages") && spec["stages"].contains(stg)) {
             collectAllDefinedIds(spec["stages"][stg],
                                  stage_defined_ids[stg],
@@ -596,12 +710,48 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
         }
         if (table_subs_all.is_object() && table_subs_all.contains(stg) && table_subs_all[stg].is_array()) {
             for (const auto& s : table_subs_all[stg]) {
+                if (!s.is_object()) continue;
+                effective_stage_subs[stg].push_back(s);
                 std::string sub_id = s.value("sub_id", "");
                 if (!sub_id.empty()) stage_defined_ids[stg].insert(sub_id);
             }
         }
         for (const auto& id : stage_defined_ids[stg]) {
             global_defined_ids.insert(id);
+        }
+    }
+
+    // Route cross-phase "*" subscriptions to the phase defining their anchor_step_id (or first business phase)
+    if (table_subs_all.is_object() && table_subs_all.contains("*") && table_subs_all["*"].is_array()) {
+        std::string default_business_stg = stage_order.empty() ? "测试执行" : stage_order.front();
+        for (const auto& stg : stage_order) {
+            if (stg != "环境准备" && stg != "环境清理") {
+                default_business_stg = stg;
+                break;
+            }
+        }
+        for (const auto& s : table_subs_all["*"]) {
+            if (!s.is_object()) continue;
+            std::string sub_id = s.value("sub_id", "");
+            if (!sub_id.empty()) global_defined_ids.insert(sub_id);
+
+            std::string anchor = s.value("anchor_step_id", "");
+            if (anchor.empty() && s.contains("time_window") && s["time_window"].is_object()) {
+                anchor = s["time_window"].value("after_step_id", "");
+            }
+            std::string target_stg = default_business_stg;
+            if (!anchor.empty()) {
+                for (const auto& stg : stage_order) {
+                    if (stage_defined_ids[stg].count(anchor) > 0) {
+                        target_stg = stg;
+                        break;
+                    }
+                }
+            }
+            nlohmann::json s_copy = s;
+            s_copy["cross_phase"] = true;
+            effective_stage_subs[target_stg].push_back(std::move(s_copy));
+            if (!sub_id.empty()) stage_defined_ids[target_stg].insert(sub_id);
         }
     }
 
@@ -615,10 +765,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
             (spec.contains("stages") && spec["stages"].contains(stg) && spec["stages"][stg].is_array())
                 ? spec["stages"][stg]
                 : nlohmann::json::array();
-        const nlohmann::json stage_subs =
-            (table_subs_all.is_object() && table_subs_all.contains(stg) && table_subs_all[stg].is_array())
-                ? table_subs_all[stg]
-                : nlohmann::json::array();
+        const nlohmann::json& stage_subs = effective_stage_subs[stg];
 
         const bool has_stage_budget = stage_budgets.is_object() && stage_budgets.contains(stg) &&
                                       stage_budgets[stg].is_number();
@@ -649,6 +796,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                 if (sub_id.empty()) continue;
                 const int ln = s.value("_line", s.value("line", 1));
                 const int col = s.value("_col", s.value("column", 1));
+                const bool is_cross_phase = s.value("cross_phase", false);
 
                 const int vs_start = g.ensureVertex(sub_id + ".start", sub_id, ln, col);
                 const int vs_ready = g.ensureVertex(sub_id + ".ready", sub_id, ln, col);
@@ -667,7 +815,9 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                 }
 
                 g.addLowerBound(vs_ready, vs_stop, 0, "订阅持续非负", sub_id, ln, col);
-                g.addLowerBound(vs_stop, v_end, 0, "阶段收束等待订阅停止", sub_id, ln, col);
+                if (!is_cross_phase) {
+                    g.addLowerBound(vs_stop, v_end, 0, "阶段收束等待订阅停止", sub_id, ln, col);
+                }
             }
 
             std::vector<nlohmann::json> active_window_items;
@@ -757,7 +907,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                         continue;
                     }
 
-                    // Leaf step or assertion
+                    // Leaf task / step / assertion / wait / retrieve_assign
                     const int vu_s = g.ensureVertex(sid + ".start", sid, ln, col,
                                                     item.value("optional", false),
                                                     item.value("pair_id", ""),
@@ -798,7 +948,6 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                 if (g.hasVertex(ref_id + ".ready")) {
                     return g.vertexIndex(ref_id + ".ready");
                 }
-                // Only emit missing-anchor error on primary trunk pass so we don't duplicate diagnostics
                 if (branch_label == "primary" && stage_defined_ids[stg].count(ref_id) == 0) {
                     if (global_defined_ids.count(ref_id) == 0) {
                         result.feasible = false;
@@ -826,7 +975,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                 const int64_t hi = tw.value("at_most_ms", int64_t{0});
                 const std::string ref_id = tw.value("after_step_id", "");
 
-                const int anchor_v = resolveAnchor(ref_id, ln, col, "步骤 [" + sid + "] 时间窗口");
+                const int anchor_v = resolveAnchor(ref_id, ln, col, "任务 [" + sid + "] 时间窗口");
                 const int target_v = g.vertexIndex(sid + ".start");
                 if (anchor_v >= 0 && target_v >= 0) {
                     g.addInterval(anchor_v, target_v, lo, hi, "时间窗口[" + std::to_string(lo) + "," + std::to_string(hi) + "]", sid, ln, col);
@@ -870,26 +1019,24 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                             {"column", std::max(1, col)},
                             {"severity", "error"},
                             {"code", "STN_MISSING_ANCHOR"},
-                            {"message", "数据表订阅 [" + sub_id + "] 引用的锚点步骤 [" + anchor_id + "] 未定义"}
+                            {"message", "数据表订阅 [" + sub_id + "] 引用的锚点 [" + anchor_id + "] 未定义"}
                         });
                     }
                 }
 
                 if (anchor_start_v >= 0 && vs_ready >= 0) {
-                    // Subscription must be ready at least lead_ms before anchor step starts
                     g.addLowerBound(vs_ready, anchor_start_v, lead_ms, "订阅提前量", sub_id, ln, col);
                 }
 
                 int64_t cover_ms = s.value("cover_ms", int64_t{0});
-                if (cover_ms <= 0) {
-                    // Auto-derive minimum observation coverage if omitted (0) without restricting earlier stimuli
+                if (cover_ms <= 0 && !s.value("cross_phase", false)) {
                     auto it_a = stage_assertions[stg].find(anchor_id);
                     if (it_a != stage_assertions[stg].end()) {
                         const auto& aspec = it_a->second;
                         std::string amode = aspec.value("mode", "immediate");
                         int64_t base_w = (amode == "hold")
                             ? aspec.value("hold_ms", int64_t{0})
-                            : ((amode == "within") ? aspec.value("within_ms", int64_t{0}) : int64_t{0});
+                            : ((amode == "within" || amode == "within_hold") ? aspec.value("within_ms", int64_t{0}) : int64_t{0});
                         cover_ms = base_w + aspec.value("extended_observe_ms", int64_t{0});
                     } else {
                         const std::string tpath = stripQuerySuffix(s.value("table_path", ""));
@@ -903,7 +1050,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                                     std::string amode = aspec.value("mode", "immediate");
                                     int64_t base_w = (amode == "hold")
                                         ? aspec.value("hold_ms", int64_t{0})
-                                        : ((amode == "within") ? aspec.value("within_ms", int64_t{0}) : int64_t{0});
+                                        : ((amode == "within" || amode == "within_hold") ? aspec.value("within_ms", int64_t{0}) : int64_t{0});
                                     cover_ms = std::max(cover_ms, base_w + aspec.value("extended_observe_ms", int64_t{0}));
                                 }
                             }
@@ -961,7 +1108,6 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                     if (b.node_name != a.node_name || b.prefixes.empty()) continue;
                     if (!a.is_write && !b.is_write) continue;
 
-                    // Check if explicit relative window strictly serializes them
                     const int64_t a_lo = a.start_plan_ms;
                     const int64_t a_hi = a.start_plan_ms + std::max<int64_t>(1, a.dur_ms);
                     const int64_t b_lo = b.start_plan_ms;
@@ -1003,7 +1149,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                                     {"node_name", a.node_name},
                                     {"steps", {a.step_id, b.step_id}},
                                     {"message", "同机并发子树锁重叠预警: 节点 [" + a.node_name +
-                                                "] 上并发步骤 [" + a.step_id + "] 与 [" + b.step_id +
+                                                "] 上并发任务 [" + a.step_id + "] 与 [" + b.step_id +
                                                 "] 计划执行区间重叠且访问重叠资源前缀 [" + pa + "] <-> [" + pb + "]"}
                                 });
                                 matched = true;
@@ -1112,7 +1258,6 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                     {"message", "阶段 [" + stg + "] 条件分支 [" + if_id + "] 候选 else 路径" + else_out.cycle.summary}
                 });
             } else {
-                // Record planned intervals for else-only steps & check same-host concurrent locks in else branch
                 const auto& everts = else_graph.vertices();
                 for (std::size_t i = 0; i < everts.size(); ++i) {
                     if (!stg_schedule.contains(everts[i].id)) {
@@ -1173,7 +1318,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                 {"severity", "error"},
                 {"code", "STN_TOTAL_BUDGET_EXCEEDED"},
                 {"cycle_weight_ms", total_budget - cumulative_min_duration_ms},
-                {"message", "三阶段累计最短执行耗时 (" + std::to_string(cumulative_min_duration_ms) +
+                {"message", "多阶段累计最短执行耗时 (" + std::to_string(cumulative_min_duration_ms) +
                             "ms) 超出用例总时长上限 (" + std::to_string(total_budget) + "ms)"}
             });
         }
@@ -1187,6 +1332,7 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
         {"feasible", result.feasible},
         {"solve_time_ms", result.solve_time_ms},
         {"cumulative_min_duration_ms", cumulative_min_duration_ms},
+        {"phase_order", stage_order},
         {"stages", std::move(stages_plan)},
         {"lock_warnings", std::move(all_lock_warnings)},
         {"negative_cycles", std::move(all_negative_cycles)}
@@ -1339,7 +1485,6 @@ StnSolveResult StnPlanner::solveSubgraph(const nlohmann::json& subgraph_req) {
             break;
         }
 
-        // Find an optional vertex on the detected negative cycle
         std::string chosen_opt_id;
         for (const auto& cv_id : bf.cycle.vertex_ids) {
             auto it = meta_map.find(cv_id);
@@ -1351,7 +1496,6 @@ StnSolveResult StnPlanner::solveSubgraph(const nlohmann::json& subgraph_req) {
         }
 
         if (chosen_opt_id.empty()) {
-            // Mandatory trunk itself has a negative cycle; cannot recover by pruning optional pairs
             result.feasible = false;
             result.diagnostics.push_back({
                 {"line", 1},
@@ -1383,6 +1527,14 @@ StnSolveResult StnPlanner::solveSubgraph(const nlohmann::json& subgraph_req) {
                     }
                 }
             }
+        } else if (!chosen_meta.test_item.empty()) {
+            for (const auto& vid : ordered_ids) {
+                if (pruned_set.count(vid) > 0) continue;
+                const auto& m = meta_map[vid];
+                if (m.optional && m.test_item == chosen_meta.test_item) {
+                    group_ids.push_back(vid);
+                }
+            }
         } else {
             group_ids.push_back(chosen_opt_id);
         }
@@ -1404,7 +1556,7 @@ StnSolveResult StnPlanner::solveSubgraph(const nlohmann::json& subgraph_req) {
 
         std::ostringstream pmsg;
         pmsg << "在线STN重求解检出窗口不足 (" << bf.cycle.total_weight_ms
-             << "ms)，已成对裁剪可选扰动项";
+             << "ms)，已整块裁剪可选扰动项";
         if (!chosen_meta.pair_id.empty()) pmsg << " [配对=" << chosen_meta.pair_id << "]";
         if (!group_test_item.empty()) pmsg << " [测试项=" << group_test_item << "]";
 

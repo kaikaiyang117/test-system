@@ -123,28 +123,28 @@ function buildOfflineFallbackSuggestions(nodeNames: string[]): ResourcePathSugge
   for (const n of nodeNames) {
     out.push(
       {
-        path: `/root/${n}/主机与进程监控/主机CPU占用率`,
+        path: `/root/${n}/被测软件/宿主与进程状态/主机CPU占用率`,
         resourceType: 'Attribute',
         nodeName: n,
         label: '主机CPU占用率',
         detail: 'Double · 只读属性'
       },
       {
-        path: `/root/${n}/故障注入控制/当前激活故障数`,
+        path: `/root/${n}/测试站组件/网络链路控制/当前激活故障数`,
         resourceType: 'Attribute',
         nodeName: n,
         label: '当前激活故障数',
         detail: 'Int · 只读属性'
       },
       {
-        path: `/root/${n}/故障注入控制/注入网卡延迟与丢包`,
+        path: `/root/${n}/测试站组件/网络链路控制/注入网卡延迟与丢包`,
         resourceType: 'Command',
         nodeName: n,
         label: '注入网卡延迟与丢包',
         detail: '受控业务网卡 tc netem 故障注入'
       },
       {
-        path: `/root/${n}/故障注入控制/清除全部故障`,
+        path: `/root/${n}/测试站组件/网络链路控制/清除全部故障`,
         resourceType: 'Command',
         nodeName: n,
         label: '清除全部故障',
@@ -193,7 +193,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     Array.isArray(clusterConfig.value?.assembly_presets) ? clusterConfig.value.assembly_presets : []
   )
   const faultClearRelativePath = computed<string>(
-    () => clusterConfig.value?.fault_clear_action?.relative_command_path || '故障注入控制/清除全部故障'
+    () => clusterConfig.value?.fault_clear_action?.relative_command_path || '测试站组件/网络链路控制/清除全部故障'
   )
   const nodes = ref<ManagedNodeStatus[]>([])
   const selectedNodeName = ref<string>('')
@@ -535,14 +535,36 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  const flowPhaseOrder = computed<string[]>(() => {
+    if (Array.isArray(flowGraph.value.phase_order) && flowGraph.value.phase_order.length > 0) {
+      return flowGraph.value.phase_order
+    }
+    const hdrStages = flowGraph.value.nodes
+      .filter(n => n.kind === 'stage_header' && n.stage)
+      .map(n => n.stage)
+    if (hdrStages.length > 0) {
+      return Array.from(new Set(hdrStages))
+    }
+    return ['环境准备', '测试执行', '环境清理']
+  })
+
   function normalizeFlowGraph(
     raw: Partial<FlowGraphSpec> | null | undefined,
     fallbackCaseName = '未命名测试用例'
   ): FlowGraphSpec {
     return {
       case_name: raw?.case_name || fallbackCaseName,
+      ...(Array.isArray(raw?.roles) ? { roles: raw.roles } : {}),
       parameters: Array.isArray(raw?.parameters) ? raw.parameters : [],
+      ...(Array.isArray(raw?.phase_order) ? { phase_order: raw.phase_order } : {}),
+      ...(Array.isArray(raw?.phases) ? { phases: raw.phases } : {}),
+      ...(raw?.stage_budgets && typeof raw.stage_budgets === 'object' ? { stage_budgets: raw.stage_budgets } : {}),
       sampling_rules: Array.isArray(raw?.sampling_rules) ? raw.sampling_rules : [],
+      ...(raw?.table_subscriptions && typeof raw.table_subscriptions === 'object'
+        ? { table_subscriptions: raw.table_subscriptions }
+        : {}),
+      ...(Array.isArray(raw?.subscriptions_v2) ? { subscriptions_v2: raw.subscriptions_v2 } : {}),
+      ...(Array.isArray(raw?.rebind_rules) ? { rebind_rules: raw.rebind_rules } : {}),
       event_watchers: Array.isArray(raw?.event_watchers) ? raw.event_watchers : [],
       nodes: Array.isArray(raw?.nodes) ? raw.nodes : [],
       edges: Array.isArray(raw?.edges) ? raw.edges : []
@@ -653,23 +675,25 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       }
       ensureLiveRunContext(res.run_id, true)
       livePlanRevisions.value = []
+      const orderedPhases = flowPhaseOrder.value
+      const initStageStatuses: Record<string, string> = {}
+      orderedPhases.forEach((ph, idx) => {
+        initStageStatuses[ph] = idx === 0 ? 'running' : 'pending'
+      })
       activeRun.value = {
         run_id: res.run_id,
         case_name: res.case_name || flowGraph.value.case_name,
         dispatch_mode: res.dispatch_mode,
+        phase_order: orderedPhases,
         plan_revision: Number(res.plan_revision || 1),
         snapshot_seq: 1,
         running: true,
-        current_stage: '环境准备',
+        current_stage: orderedPhases[0] || '环境准备',
         verdict: 'RUNNING',
         start_epoch_ms: Date.now(),
         step_statuses: {},
         branch_decisions: {},
-        stage_statuses: {
-          环境准备: 'running',
-          测试执行: 'pending',
-          环境清理: 'pending'
-        }
+        stage_statuses: initStageStatuses
       }
     }
     statusBanner.value = `已启动测试运行: ${res.run_id} (${singleStep ? '单步调试模式' : '连续执行模式'})`
@@ -1184,6 +1208,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     savedDslSnapshot,
     editorDirty,
     flowGraph,
+    flowPhaseOrder,
     diagnostics,
     breakpoints,
     activeRun,

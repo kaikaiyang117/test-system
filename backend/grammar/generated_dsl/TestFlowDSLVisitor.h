@@ -24,59 +24,63 @@ public:
 
     virtual std::any visitCaseHeader(TestFlowDSLParser::CaseHeaderContext *context) = 0;
 
+    virtual std::any visitTopElement(TestFlowDSLParser::TopElementContext *context) = 0;
+
+    virtual std::any visitRoleDecl(TestFlowDSLParser::RoleDeclContext *context) = 0;
+
     virtual std::any visitParamDecl(TestFlowDSLParser::ParamDeclContext *context) = 0;
 
-    virtual std::any visitStageBlock(TestFlowDSLParser::StageBlockContext *context) = 0;
+    virtual std::any visitSetupBlock(TestFlowDSLParser::SetupBlockContext *context) = 0;
 
-    virtual std::any visitStageName(TestFlowDSLParser::StageNameContext *context) = 0;
+    virtual std::any visitPhaseBlock(TestFlowDSLParser::PhaseBlockContext *context) = 0;
 
-    virtual std::any visitStageElement(TestFlowDSLParser::StageElementContext *context) = 0;
+    virtual std::any visitCleanupBlock(TestFlowDSLParser::CleanupBlockContext *context) = 0;
 
-    virtual std::any visitSampleDecl(TestFlowDSLParser::SampleDeclContext *context) = 0;
+    virtual std::any visitPhaseClause(TestFlowDSLParser::PhaseClauseContext *context) = 0;
 
-    virtual std::any visitTableSubscribeClause(TestFlowDSLParser::TableSubscribeClauseContext *context) = 0;
+    virtual std::any visitPhaseElement(TestFlowDSLParser::PhaseElementContext *context) = 0;
 
-    virtual std::any visitTableSubscribeDecl(TestFlowDSLParser::TableSubscribeDeclContext *context) = 0;
+    virtual std::any visitSubscribeDecl(TestFlowDSLParser::SubscribeDeclContext *context) = 0;
 
-    virtual std::any visitRebindDecl(TestFlowDSLParser::RebindDeclContext *context) = 0;
+    virtual std::any visitSubscribeTargets(TestFlowDSLParser::SubscribeTargetsContext *context) = 0;
 
-    virtual std::any visitEventWatcherDecl(TestFlowDSLParser::EventWatcherDeclContext *context) = 0;
+    virtual std::any visitSubClause(TestFlowDSLParser::SubClauseContext *context) = 0;
 
-    virtual std::any visitStageItem(TestFlowDSLParser::StageItemContext *context) = 0;
+    virtual std::any visitWhenDecl(TestFlowDSLParser::WhenDeclContext *context) = 0;
 
-    virtual std::any visitTimeWindowClause(TestFlowDSLParser::TimeWindowClauseContext *context) = 0;
+    virtual std::any visitFlowStmt(TestFlowDSLParser::FlowStmtContext *context) = 0;
 
-    virtual std::any visitStepModifier(TestFlowDSLParser::StepModifierContext *context) = 0;
+    virtual std::any visitRetrieveAssignStmt(TestFlowDSLParser::RetrieveAssignStmtContext *context) = 0;
 
-    virtual std::any visitStepStmt(TestFlowDSLParser::StepStmtContext *context) = 0;
+    virtual std::any visitTaskBlock(TestFlowDSLParser::TaskBlockContext *context) = 0;
 
-    virtual std::any visitLegacyBranchStmt(TestFlowDSLParser::LegacyBranchStmtContext *context) = 0;
+    virtual std::any visitTaskClause(TestFlowDSLParser::TaskClauseContext *context) = 0;
+
+    virtual std::any visitNodeTarget(TestFlowDSLParser::NodeTargetContext *context) = 0;
+
+    virtual std::any visitNodeRef(TestFlowDSLParser::NodeRefContext *context) = 0;
+
+    virtual std::any visitLocalExecOp(TestFlowDSLParser::LocalExecOpContext *context) = 0;
+
+    virtual std::any visitLocalWaitOp(TestFlowDSLParser::LocalWaitOpContext *context) = 0;
+
+    virtual std::any visitWaitFixedStmt(TestFlowDSLParser::WaitFixedStmtContext *context) = 0;
+
+    virtual std::any visitWaitCondStmt(TestFlowDSLParser::WaitCondStmtContext *context) = 0;
+
+    virtual std::any visitAssertStmt(TestFlowDSLParser::AssertStmtContext *context) = 0;
+
+    virtual std::any visitAssertClause(TestFlowDSLParser::AssertClauseContext *context) = 0;
 
     virtual std::any visitParallelBlock(TestFlowDSLParser::ParallelBlockContext *context) = 0;
 
-    virtual std::any visitParallelItem(TestFlowDSLParser::ParallelItemContext *context) = 0;
+    virtual std::any visitParallelClause(TestFlowDSLParser::ParallelClauseContext *context) = 0;
 
     virtual std::any visitIfBlock(TestFlowDSLParser::IfBlockContext *context) = 0;
 
     virtual std::any visitElseClause(TestFlowDSLParser::ElseClauseContext *context) = 0;
 
-    virtual std::any visitActionBody(TestFlowDSLParser::ActionBodyContext *context) = 0;
-
-    virtual std::any visitCallAction(TestFlowDSLParser::CallActionContext *context) = 0;
-
-    virtual std::any visitFaultAction(TestFlowDSLParser::FaultActionContext *context) = 0;
-
-    virtual std::any visitWaitAction(TestFlowDSLParser::WaitActionContext *context) = 0;
-
-    virtual std::any visitWaitUntilAction(TestFlowDSLParser::WaitUntilActionContext *context) = 0;
-
-    virtual std::any visitDrmsAction(TestFlowDSLParser::DrmsActionContext *context) = 0;
-
-    virtual std::any visitAssertAction(TestFlowDSLParser::AssertActionContext *context) = 0;
-
-    virtual std::any visitAssertTiming(TestFlowDSLParser::AssertTimingContext *context) = 0;
-
-    virtual std::any visitObserveClause(TestFlowDSLParser::ObserveClauseContext *context) = 0;
+    virtual std::any visitOptionalBlock(TestFlowDSLParser::OptionalBlockContext *context) = 0;
 
     virtual std::any visitCondOr(TestFlowDSLParser::CondOrContext *context) = 0;
 
@@ -90,13 +94,9 @@ public:
 
     virtual std::any visitCondCompare(TestFlowDSLParser::CondCompareContext *context) = 0;
 
+    virtual std::any visitExprOperand(TestFlowDSLParser::ExprOperandContext *context) = 0;
+
     virtual std::any visitCompareOp(TestFlowDSLParser::CompareOpContext *context) = 0;
-
-    virtual std::any visitNodeList(TestFlowDSLParser::NodeListContext *context) = 0;
-
-    virtual std::any visitBracketTarget(TestFlowDSLParser::BracketTargetContext *context) = 0;
-
-    virtual std::any visitNodeRef(TestFlowDSLParser::NodeRefContext *context) = 0;
 
     virtual std::any visitStepId(TestFlowDSLParser::StepIdContext *context) = 0;
 
@@ -105,8 +105,6 @@ public:
     virtual std::any visitDurationVal(TestFlowDSLParser::DurationValContext *context) = 0;
 
     virtual std::any visitScalarNumber(TestFlowDSLParser::ScalarNumberContext *context) = 0;
-
-    virtual std::any visitTextValue(TestFlowDSLParser::TextValueContext *context) = 0;
 
     virtual std::any visitJsonObject(TestFlowDSLParser::JsonObjectContext *context) = 0;
 

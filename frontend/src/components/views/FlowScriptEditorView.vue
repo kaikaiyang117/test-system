@@ -970,6 +970,7 @@
       :node-options="store.knownNodeNames"
       :path-suggestions="store.globalResourcePaths"
       :selected-tree-path="store.selectedTreePath"
+      :stage-options="store.flowPhaseOrder"
       @close="modalVisible = false"
       @submit="handleModalSubmit"
     />
@@ -983,6 +984,7 @@
       :node-options="store.knownNodeNames"
       :path-suggestions="store.globalResourcePaths"
       :selected-tree-path="store.selectedTreePath"
+      :stage-options="store.flowPhaseOrder"
       @close="watcherModalVisible = false"
       @submit="handleWatcherModalSubmit"
     />
@@ -1001,7 +1003,9 @@ import type {
 import {
   sanitizeDisplayText,
   pickDefaultNodeName,
-  pickDefaultSuggestionPath
+  pickDefaultSuggestionPath,
+  toShortDslGlobalPath,
+  toNodeLocalDslPath
 } from '@/utils/displayFormatters'
 import { requestConfirm, pushToast } from '@/utils/uxFeedback'
 import { cancelTestRun, sendDebugAction } from '@/services/centerApi'
@@ -1201,6 +1205,8 @@ const modalTargetWatcher = ref<EventWatcherSpec | null>(null)
 interface ParamDraftItem {
   name: string
   rawValue: string
+  kind?: string
+  rawDuration?: string
 }
 const paramDrafts = ref<ParamDraftItem[]>([])
 const loadedParametersSnapshot = ref<ParamDraftItem[]>([])
@@ -1209,16 +1215,24 @@ let snapshotCapturedForCase = ''
 const PARAM_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const NUMERIC_PARAM_SUFFIX_RE = /(?:_MS|_RATE|_M|_SEC|_COUNT)$/i
 
-function formatParamValueToDraft(val: any): string {
+function formatParamValueToDraft(val: any, rawDuration?: string): string {
+  if (rawDuration && typeof rawDuration === 'string' && rawDuration.trim()) {
+    return rawDuration.trim()
+  }
   if (val === undefined || val === null) return ''
+  if (Array.isArray(val)) return JSON.stringify(val)
   return String(val)
 }
 
-function cloneParamDraftsFromSpec(params?: Array<{ name: string; value: any }>): ParamDraftItem[] {
+function cloneParamDraftsFromSpec(
+  params?: Array<{ name: string; value: any; kind?: string; raw_duration?: string }>
+): ParamDraftItem[] {
   const list = Array.isArray(params) ? params : []
   return list.map(p => ({
     name: String(p?.name || ''),
-    rawValue: formatParamValueToDraft(p?.value)
+    rawValue: formatParamValueToDraft(p?.value, p?.raw_duration),
+    ...(p?.kind ? { kind: p.kind } : {}),
+    ...(p?.raw_duration ? { rawDuration: p.raw_duration } : {})
   }))
 }
 
@@ -1231,13 +1245,20 @@ function extractParamsFromDslText(dsl: string): ParamDraftItem[] {
     if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//') || trimmed.startsWith('--')) {
       continue
     }
-    const m = trimmed.match(/^参数\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*;?$/)
+    const m = trimmed.match(/^(param|role|参数)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+?)\s*;?$/)
     if (m) {
-      let valStr = m[2].trim()
+      const kw = m[1]
+      let valStr = m[3].trim()
       if ((valStr.startsWith('"') && valStr.endsWith('"')) || (valStr.startsWith("'") && valStr.endsWith("'"))) {
         valStr = valStr.slice(1, -1)
       }
-      out.push({ name: m[1], rawValue: valStr })
+      const isDur = /^\d+(?:\.\d+)?(?:ms|s)$/.test(valStr)
+      out.push({
+        name: m[2],
+        rawValue: valStr,
+        ...(kw === 'role' ? { kind: 'role' } : {}),
+        ...(isDur ? { rawDuration: valStr } : {})
+      })
     }
   }
   return out
@@ -1248,6 +1269,19 @@ function parseDraftParamValue(raw: string): any {
   if (t === '') return ''
   if (t === 'true') return true
   if (t === 'false') return false
+  if (t.startsWith('[') && t.endsWith(']')) {
+    try {
+      const arr = JSON.parse(t)
+      if (Array.isArray(arr)) return arr
+    } catch {
+      // fall through
+    }
+  }
+  const durMatch = t.match(/^(\d+(?:\.\d+)?)(ms|s)$/)
+  if (durMatch) {
+    const n = Number(durMatch[1])
+    return Math.round(durMatch[2] === 's' ? n * 1000 : n)
+  }
   if (/^-?\d+(\.\d+)?$/.test(t)) {
     const num = Number(t)
     if (Number.isFinite(num)) return num
@@ -1259,7 +1293,10 @@ function parseDraftParamValue(raw: string): any {
 }
 
 function inferDraftValueTypeLabel(raw: string): string {
+  const t = raw.trim()
+  if (/^\d+(?:\.\d+)?(?:ms|s)$/.test(t)) return '时长型'
   const v = parseDraftParamValue(raw)
+  if (Array.isArray(v)) return '节点列表'
   if (typeof v === 'number') return '数值型'
   if (typeof v === 'boolean') return '布尔型'
   return '字符串'
@@ -1283,8 +1320,11 @@ function validateParamValue(name: string, rawValue: string): string {
   const nm = (name || '').trim()
   if (nm && NUMERIC_PARAM_SUFFIX_RE.test(nm)) {
     const t = String(rawValue ?? '').trim()
-    if (!t || !/^-?\d+(\.\d+)?$/.test(t) || !Number.isFinite(Number(t))) {
-      return `参数 ${nm} 带有数值量纲后缀，须填写合法数值`
+    if (
+      !t ||
+      (!/^-?\d+(\.\d+)?$/.test(t) && !/^\d+(\.\d+)?(ms|s)$/.test(t))
+    ) {
+      return `参数 ${nm} 带有数值量纲后缀，须填写合法数值或时长`
     }
   }
   return ''
@@ -1351,15 +1391,19 @@ async function commitScenarioParameters() {
     const err = rowValidationError(paramDrafts.value[i], i)
     if (err) return
   }
-  const cleaned: Array<{ name: string; value: any }> = []
+  const cleaned: Array<{ name: string; value: any; kind?: string; raw_duration?: string }> = []
   const seen = new Set<string>()
   for (const item of paramDrafts.value) {
     const nm = (item.name || '').trim()
     if (!nm || !PARAM_IDENT_RE.test(nm) || seen.has(nm)) continue
     seen.add(nm)
+    const rawTrim = (item.rawValue || '').trim()
+    const isDur = /^\d+(?:\.\d+)?(?:ms|s)$/.test(rawTrim)
     cleaned.push({
       name: nm,
-      value: parseDraftParamValue(item.rawValue)
+      value: parseDraftParamValue(item.rawValue),
+      ...(item.kind ? { kind: item.kind } : {}),
+      ...(isDur ? { raw_duration: rawTrim } : {})
     })
   }
   store.flowGraph.parameters = cleaned
@@ -1780,7 +1824,15 @@ function resolveNodeScriptLine(fn: FlowGraphNode): number {
     return moved > 0 ? moved : specLine
   }
   if (fn.kind === 'stage_header' && fn.stage) {
-    const stgLine = findDslLineByRegex(lines, new RegExp(`^\\s*阶段\\s+${escapeRegExp(fn.stage)}\\b`))
+    let stgRe: RegExp
+    if (fn.stage === '环境准备') {
+      stgRe = /^\s*(?:setup\b|phase\s+"环境准备"|阶段\s+环境准备\b)/
+    } else if (fn.stage === '环境清理') {
+      stgRe = /^\s*(?:cleanup\b|phase\s+"环境清理"|阶段\s+环境清理\b)/
+    } else {
+      stgRe = new RegExp(`^\\s*(?:phase\\s+"${escapeRegExp(fn.stage)}"|阶段\\s+${escapeRegExp(fn.stage)}\\b)`)
+    }
+    const stgLine = findDslLineByRegex(lines, stgRe)
     if (stgLine > 0) return stgLine
   }
   if (fn.kind === 'join' && fn.condition_id) {
@@ -1906,16 +1958,29 @@ function onScriptCursorLine(line: number) {
     }
   }
 
-  // 4. Match stage declaration line: 阶段 环境准备 / 测试执行 / 环境清理
+  // 4. Match stage declaration line: setup / phase "..." / cleanup (or legacy 阶段)
   if (!matchedNode && trimmed) {
-    const stageMatch = trimmed.match(/^阶段\s+(环境准备|测试执行|环境清理)\b/)
-    if (stageMatch) {
-      matchedNode = nodeByIdMap.value.get(`STAGE_${stageMatch[1]}`) || null
+    if (/^setup\b/.test(trimmed)) {
+      matchedNode = nodeByIdMap.value.get('STAGE_环境准备') || null
+    } else if (/^cleanup\b/.test(trimmed)) {
+      matchedNode = nodeByIdMap.value.get('STAGE_环境清理') || null
+    } else {
+      const phMatch = trimmed.match(/^phase\s+"([^"]+)"/) || trimmed.match(/^阶段\s+(\S+)\b/)
+      if (phMatch) {
+        matchedNode = nodeByIdMap.value.get(`STAGE_${phMatch[1]}`) || null
+      }
     }
   }
 
   // 5. Fallback: closest FlowGraphNode whose spec._line is within 1 line above (e.g. closing brace or wrapped clause)
-  if (!matchedNode && trimmed && !trimmed.startsWith('#') && !trimmed.startsWith('参数') && !trimmed.startsWith('用例')) {
+  if (
+    !matchedNode &&
+    trimmed &&
+    !trimmed.startsWith('#') &&
+    !trimmed.startsWith('//') &&
+    !trimmed.startsWith('--') &&
+    !/^(?:case|role|param|参数|用例)\b/.test(trimmed)
+  ) {
     let bestDist = Infinity
     for (const n of store.flowGraph.nodes) {
       const nl = Number(n.spec?._line || 0)
@@ -2106,9 +2171,13 @@ function fitNodeTextByPx(text: string, maxPx: number, fontSize = 11.5): string {
 
 function extractNodesFromText(expr: string): string[] {
   const set = new Set<string>()
-  const re = /\/root\/([^/\s,{}()\[\];"'=!<>]+)/g
+  const re = /(?:\/root)?\/([^/\s,{}()\[\];"'=!<>]+)\/(?:被测软件|测试站组件)/g
   let m: RegExpExecArray | null
   while ((m = re.exec(expr)) !== null) {
+    if (m[1] && m[1] !== 'root') set.add(m[1])
+  }
+  const rootRe = /\/root\/([^/\s,{}()\[\];"'=!<>]+)/g
+  while ((m = rootRe.exec(expr)) !== null) {
     if (m[1]) set.add(m[1])
   }
   return Array.from(set)
@@ -3341,6 +3410,7 @@ function kindLabel(k: string): string {
   if (k === 'fault') return '故障'
   if (k === 'wait') return '等待'
   if (k === 'condition') return '分支'
+  if (k === 'retrieve') return '读取'
   return '操作'
 }
 
@@ -3349,6 +3419,7 @@ function kindBadgeColor(k: string): string {
   if (k === 'fault') return '#C2410C'
   if (k === 'condition') return '#B45309'
   if (k === 'wait') return '#6D28D9'
+  if (k === 'retrieve') return '#0284C7'
   return '#475569'
 }
 
@@ -3378,29 +3449,37 @@ function insertSelectedTreePath() {
   const n = store.selectedTreeNode
   const owner = n?.platform || resolveTemplateNodeName()
   if (n?.resourceType === 'Command') {
-    store.appendDslSnippet(`  步骤 S_NEW [${owner}] 调用 ${store.selectedTreePath} {}`)
+    store.appendDslSnippet(
+      `  task S_NEW on ${owner} {\n` +
+      `    exec ${toNodeLocalDslPath(store.selectedTreePath)}\n` +
+      `  }`
+    )
   } else {
-    store.appendDslSnippet(`  步骤 A_NEW [${owner}] 断言 ${store.selectedTreePath} == 1 限时 5000ms`)
+    store.appendDslSnippet(
+      `  assert A_NEW (${toShortDslGlobalPath(store.selectedTreePath)} == 1) within 5s`
+    )
   }
 }
 
 function insertConditionTemplate() {
   const node = resolveTemplateNodeName()
-  const attrPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'readable')
-  const clearPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'command')
+  const attrPath = toShortDslGlobalPath(pickDefaultSuggestionPath(store.globalResourcePaths, node, 'readable'))
+  const clearPath = toNodeLocalDslPath(pickDefaultSuggestionPath(store.globalResourcePaths, node, 'command'))
   store.appendDslSnippet(
-    `  如果 IF_CHK (${attrPath} == 1) {\n` +
-    `    步骤 T_OK [${node}] 断言 /root/${node}/故障注入控制/当前激活故障数 == 0\n` +
-    `  } 否则 {\n` +
-    `    步骤 T_FIX [${node}] 调用 ${clearPath} {}\n` +
+    `  if IF_CHK (${attrPath} == 1) {\n` +
+    `    assert T_OK (/${node}/测试站组件/网络链路控制/当前激活故障数 == 0)\n` +
+    `  } else {\n` +
+    `    task T_FIX on ${node} {\n` +
+    `      exec ${clearPath}\n` +
+    `    }\n` +
     `  }`
   )
 }
 
 function insertAssertionTemplate() {
   const node = resolveTemplateNodeName()
-  const attrPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'readable')
-  store.appendDslSnippet(`  步骤 A_CHK [${node}] 断言 ${attrPath} == 1 限时 5000ms`)
+  const attrPath = toShortDslGlobalPath(pickDefaultSuggestionPath(store.globalResourcePaths, node, 'readable'))
+  store.appendDslSnippet(`  assert A_CHK (${attrPath} == 1) within 5s`)
 }
 
 function formatFaultArgEntry(
@@ -3500,7 +3579,7 @@ function insertFaultTemplate() {
   const dsl = store.dslText || ''
   const isStepIdUsed = (id: string) =>
     usedIds.has(id) ||
-    new RegExp(`(?:^|\\s)(?:步骤|如果|并行)\\s+${escapeRegExp(id)}\\b`).test(dsl)
+    new RegExp(`(?:^|\\s)(?:task|assert|if|parallel|when|optional|步骤|如果|并行)\\s+${escapeRegExp(id)}\\b`).test(dsl)
 
   let stepId = baseId
   if (isStepIdUsed(stepId)) {
@@ -3511,7 +3590,13 @@ function insertFaultTemplate() {
     stepId = `${baseId}_${seq}`
   }
 
-  store.appendDslSnippet(`  步骤 ${stepId} [${node}] 注入故障 ${faultPath} ${argsLiteral}`)
+  const localFaultPath = toNodeLocalDslPath(faultPath)
+  const withClause = argsLiteral && argsLiteral !== '{}' ? ` with ${argsLiteral}` : ''
+  store.appendDslSnippet(
+    `  task ${stepId} on ${node} {\n` +
+    `    exec ${localFaultPath}${withClause}\n` +
+    `  }`
+  )
 }
 </script>
 

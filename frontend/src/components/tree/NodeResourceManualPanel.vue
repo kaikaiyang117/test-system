@@ -126,7 +126,11 @@ import { useTestPlatformStore } from '@/stores/testPlatform'
 import type { TreeNode, CommandParamSpec, ResourceNodeType, VariantValue } from '@/types/tree'
 import { forwardManualCommand, fetchSingleTableRows } from '@/services/centerApi'
 import { unwrapVariant } from '@/services/variant'
-import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import {
+  sanitizeDisplayText,
+  toShortDslGlobalPath,
+  toNodeLocalDslPath
+} from '@/utils/displayFormatters'
 import RecursiveTreeNode from './RecursiveTreeNode.vue'
 import DataTableSheet from './DataTableSheet.vue'
 import CallHistoryModal from './CallHistoryModal.vue'
@@ -292,9 +296,15 @@ function insertToEditor() {
     store.selectedTreeNode.platform ||
     (pickedNode.value !== 'ALL' ? pickedNode.value : store.nodes[0]?.name || 'node_1')
   if (store.selectedTreeNode.resourceType === 'Command') {
-    store.appendDslSnippet(`  步骤 S_CMD [${owner}] 调用 ${store.selectedTreePath} {}`)
+    store.appendDslSnippet(
+      `  task S_CMD on ${owner} {\n` +
+      `    exec ${toNodeLocalDslPath(store.selectedTreePath)}\n` +
+      `  }`
+    )
   } else {
-    store.appendDslSnippet(`  步骤 S_CHK [${owner}] 断言 ${store.selectedTreePath} == 1 限时 5000ms`)
+    store.appendDslSnippet(
+      `  assert S_CHK (${toShortDslGlobalPath(store.selectedTreePath)} == 1) within 5s`
+    )
   }
 }
 

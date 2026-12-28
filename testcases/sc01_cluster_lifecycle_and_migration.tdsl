@@ -1,52 +1,105 @@
-# 标准场景 1：集群受控启停、外围附属服务独立重启、单机基础服务在线卸载重载与跨部署融合切换验证
-用例 "集群运维控制、基础服务在线热拔插与跨部署融合切换验证"
+-- 标准场景 1：集群受控启停、外围附属服务独立重启、单机基础服务在线卸载重载与跨部署融合切换验证
+case "集群运维控制、基础服务在线热拔插与跨部署融合切换验证"
 
-参数 BASE_VARIANT = "V1"
-参数 MIGRATE_VARIANT = "V2"
-参数 WEBVIEW_PORT = 28080
-参数 SYNC_DEADLINE_MS = 5000
-参数 MIGRATE_TIMEOUT_MS = 30000
+param BASE_VARIANT       = "V1"
+param MIGRATE_VARIANT    = "V2"
+param WEBVIEW_PORT       = 28080
+param SYNC_DEADLINE_MS   = 5000
+param MIGRATE_TIMEOUT_MS = 30000
 
-阶段 环境准备 上限 90000ms {
-  步骤 S1 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/重置七节点实验环境 { variant: "${BASE_VARIANT}", wait_timeout_ms: 45000 } 测试项 "七节点容器与Redis基线有序重置"
-  步骤 S2 [岸基指挥节点] 断言 /root/岸基指挥节点/主机与进程监控/业务容器运行状态 == "running" && /root/岸基指挥节点/主机与进程监控/Redis容器运行状态 == "running" && /root/岸基指挥节点/CRMS业务状态/业务服务在线 == 1 限时 8000ms 测试项 "七节点容器与Redis基线有序重置"
-  步骤 S3 [1号无人艇] 断言 /root/1号无人艇/主机与进程监控/业务容器运行状态 == "running" && /root/1号无人艇/主机与进程监控/Redis容器运行状态 == "running" && /root/1号无人艇/CRMS业务状态/业务服务在线 == 1 && /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0 限时 8000ms 测试项 "七节点容器与Redis基线有序重置"
-}
-
-阶段 测试执行 上限 180000ms {
-  采样 [岸基指挥节点, 1号无人艇] 周期 100ms {
-    /root/岸基指挥节点/主机与进程监控/核心宿主进程PID
-    /root/岸基指挥节点/主机与进程监控/最近重启前核心进程PID
-    /root/岸基指挥节点/主机与进程监控/外围附属服务PID
-    /root/岸基指挥节点/端口与接口状态/显控HTTP端口可达
-    /root/岸基指挥节点/CRMS业务状态/本地融合服务进程号
-    /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号
-    /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数
-    /root/1号无人艇/CRMS业务状态/本地融合服务进程号
-    /root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号
-    /root/1号无人艇/CRMS业务状态/活跃服务数
+setup budget 90s {
+  task S1 on 仿真环境节点 item "七节点容器与Redis基线有序重置" {
+    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${BASE_VARIANT}", wait_timeout_ms: 45000 }
   }
 
-  订阅 SUB_SHORE_FUSION [岸基指挥节点] /root/岸基指挥节点/CRMS业务状态/融合航迹表 提前量 500ms 相对 E_STOP_FUSION 覆盖 15000ms 周期 100ms 收束直到 /root/岸基指挥节点/CRMS业务状态/部署方案 == "V2" && /root/岸基指挥节点/CRMS业务状态/本地融合服务进程号 > 0
-  订阅 SUB_USV1_FUSION [1号无人艇] /root/1号无人艇/CRMS业务状态/融合航迹表 提前量 500ms 相对 E_STOP_FUSION 覆盖 15000ms 周期 100ms 收束直到 /root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号 > 0
+  assert S2 (
+    /岸基指挥节点/被测软件/宿主与进程状态/业务容器运行状态 == "running" &&
+    /岸基指挥节点/被测软件/宿主与进程状态/Redis容器运行状态 == "running" &&
+    /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1
+  ) within 8s, item "七节点容器与Redis基线有序重置"
 
-  步骤 E_PROBE_WEB_BEFORE [岸基指挥节点] 调用 /root/岸基指挥节点/端口与接口状态/检测TCP端口 { host: "127.0.0.1", port: ${WEBVIEW_PORT}, timeout_ms: 1000 } 测试项 "外围显控服务独立重启隔离性验证"
-  步骤 E_RESTART_AUX [岸基指挥节点] 调用 /root/岸基指挥节点/主机与进程监控/重启外围附属服务 {} 测试项 "外围显控服务独立重启隔离性验证"
-  步骤 E_ASSERT_AUX_ISOLATION [岸基指挥节点] 断言 /root/岸基指挥节点/主机与进程监控/核心宿主进程PID > 0 && /root/岸基指挥节点/主机与进程监控/核心宿主进程PID 误差<= /root/岸基指挥节点/主机与进程监控/最近重启前核心进程PID:0 && /root/岸基指挥节点/主机与进程监控/外围附属服务PID > 0 && /root/岸基指挥节点/端口与接口状态/显控HTTP端口可达 == true 限时 ${SYNC_DEADLINE_MS}ms 测试项 "外围显控服务独立重启隔离性验证"
-  步骤 E_PROBE_WEB_AFTER [岸基指挥节点] 调用 /root/岸基指挥节点/端口与接口状态/检测TCP端口 { host: "127.0.0.1", port: ${WEBVIEW_PORT}, timeout_ms: 1000 } 测试项 "外围显控服务独立重启隔离性验证"
-
-  步骤 E_PRE_MIRROR [岸基指挥节点] 断言 /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4 限时 ${SYNC_DEADLINE_MS}ms 测试项 "单机基础服务在线卸载重载与远端目录同步"
-  步骤 E_LEAD_OBS [岸基指挥节点] 等待 600ms
-  步骤 E_STOP_FUSION [1号无人艇] 调用 /root/1号无人艇/CRMS业务状态/停止基础服务 { service_name: "TrackFusionService" } 测试项 "单机基础服务在线卸载重载与远端目录同步"
-  步骤 E_ASSERT_UNLOAD_SYNC [岸基指挥节点] 断言 /root/1号无人艇/CRMS业务状态/本地融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 3 限时 ${SYNC_DEADLINE_MS}ms 测试项 "单机基础服务在线卸载重载与远端目录同步"
-
-  步骤 E_RELOAD_FUSION [1号无人艇] 调用 /root/1号无人艇/CRMS业务状态/启动基础服务 { service_spec: "TrackFusionService" } 测试项 "单机基础服务在线卸载重载与远端目录同步"
-  步骤 E_ASSERT_RELOAD_SYNC [岸基指挥节点] 断言 /root/1号无人艇/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端活跃服务数 == 4 限时 ${SYNC_DEADLINE_MS}ms 测试项 "单机基础服务在线卸载重载与远端目录同步"
-
-  步骤 E_MIGRATE_V2 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/重置七节点实验环境 { variant: "${MIGRATE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT_MS} } 测试项 "跨部署方案艇端至岸基融合切换验证"
-  步骤 E_ASSERT_V2_READY [岸基指挥节点] 断言 /root/岸基指挥节点/CRMS业务状态/部署方案 == "V2" && /root/岸基指挥节点/CRMS业务状态/本地融合服务进程号 > 0 && /root/岸基指挥节点/CRMS业务状态/远端艇端融合服务进程号 == 0 && /root/1号无人艇/CRMS业务状态/远端岸基融合服务进程号 > 0 限时 ${SYNC_DEADLINE_MS}ms 测试项 "跨部署方案艇端至岸基融合切换验证"
+  assert S3 (
+    /1号无人艇/被测软件/宿主与进程状态/业务容器运行状态 == "running" &&
+    /1号无人艇/被测软件/宿主与进程状态/Redis容器运行状态 == "running" &&
+    /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 &&
+    /1号无人艇/被测软件/业务功能服务/本地融合服务进程号 > 0
+  ) within 8s, item "七节点容器与Redis基线有序重置"
 }
 
-阶段 环境清理 上限 60000ms {
-  步骤 C1 [仿真环境节点] 调用 /root/仿真环境节点/仿真引擎控制/重置七节点实验环境 { variant: "${BASE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT_MS} }
+phase "基础服务热拔插与跨部署迁移" budget 180s {
+  subscribe from {
+    /岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID,
+    /岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID,
+    /岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID,
+    /岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达,
+    /岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号,
+    /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号,
+    /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数,
+    /1号无人艇/被测软件/业务功能服务/本地融合服务进程号,
+    /1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号,
+    /1号无人艇/被测软件/基础支撑软件/活跃服务数
+  } period 100ms
+
+  subscribe SUB_SHORE_FUSION from /岸基指挥节点/被测软件/业务功能服务/融合航迹表 period 100ms, start 500ms before E_STOP_FUSION, duration 15s, until (/岸基指挥节点/被测软件/基础支撑软件/部署方案 == "V2" && /岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号 > 0)
+  subscribe SUB_USV1_FUSION from /1号无人艇/被测软件/业务功能服务/融合航迹表 period 100ms, start 500ms before E_STOP_FUSION, duration 15s, until (/1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号 > 0)
+
+  task E_PROBE_WEB_BEFORE on 岸基指挥节点 item "外围显控服务独立重启隔离性验证" {
+    exec /测试站组件/测试输入控制/检测TCP端口 with { host: "127.0.0.1", port: ${WEBVIEW_PORT}, timeout_ms: 1000 }
+    exec /测试站组件/软件运行控制/重启外围附属服务
+  }
+
+  assert E_ASSERT_AUX_ISOLATION (
+    /岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID > 0 &&
+    abs_diff(/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID, /岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID) <= 0 &&
+    /岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID > 0 &&
+    /岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达 == true
+  ) within ${SYNC_DEADLINE_MS}ms, item "外围显控服务独立重启隔离性验证"
+
+  task E_PROBE_WEB_AFTER on 岸基指挥节点 item "外围显控服务独立重启隔离性验证" {
+    exec /测试站组件/测试输入控制/检测TCP端口 with { host: "127.0.0.1", port: ${WEBVIEW_PORT}, timeout_ms: 1000 }
+  }
+
+  assert E_PRE_MIRROR (
+    /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 > 0 &&
+    /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4
+  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线卸载重载与远端目录同步"
+
+  wait E_LEAD_OBS 600ms
+
+  task E_STOP_FUSION on 1号无人艇 item "单机基础服务在线卸载重载与远端目录同步" {
+    exec /测试站组件/软件运行控制/停止基础服务 with { service_name: "TrackFusionService" }
+  }
+
+  assert E_ASSERT_UNLOAD_SYNC (
+    /1号无人艇/被测软件/业务功能服务/本地融合服务进程号 == 0 &&
+    /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 == 0 &&
+    /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 3
+  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线卸载重载与远端目录同步"
+
+  task E_RELOAD_FUSION on 1号无人艇 item "单机基础服务在线卸载重载与远端目录同步" {
+    exec /测试站组件/软件运行控制/启动基础服务 with { service_spec: "TrackFusionService" }
+  }
+
+  assert E_ASSERT_RELOAD_SYNC (
+    /1号无人艇/被测软件/业务功能服务/本地融合服务进程号 > 0 &&
+    /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 > 0 &&
+    /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4
+  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线卸载重载与远端目录同步"
+
+  task E_MIGRATE_V2 on 仿真环境节点 item "跨部署方案艇端至岸基融合切换验证" {
+    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${MIGRATE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT_MS} }
+  }
+
+  assert E_ASSERT_V2_READY (
+    /岸基指挥节点/被测软件/基础支撑软件/部署方案 == "V2" &&
+    /岸基指挥节点/被测软件/业务功能服务/本地融合服务进程号 > 0 &&
+    /岸基指挥节点/被测软件/业务功能服务/远端艇端融合服务进程号 == 0 &&
+    /1号无人艇/被测软件/业务功能服务/远端岸基融合服务进程号 > 0
+  ) within ${SYNC_DEADLINE_MS}ms, item "跨部署方案艇端至岸基融合切换验证"
+}
+
+cleanup budget 60s {
+  task C1 on 仿真环境节点 {
+    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${BASE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT_MS} }
+  }
 }

@@ -149,7 +149,7 @@ const props = withDefaults(
   {
     diagnostics: () => [],
     suggestions: () => [],
-    placeholder: '# 在此输入测试业务脚本，输入 /root/ 自动提示全局资源路径...',
+    placeholder: '// 在此输入 TestFlowDSL v2 测试编排脚本，输入 / 自动补全资源树路径...',
     highlightedLine: 0
   }
 )
@@ -177,6 +177,7 @@ const acQuery = ref('')
 const acTokenStart = ref(0)
 const acTokenEnd = ref(0)
 const acLineContext = ref('')
+const acEnclosingTaskNode = ref('')
 const acIndex = ref(0)
 const acPos = ref({ top: 34, left: 16 })
 
@@ -269,27 +270,27 @@ function highlightStringInnerParams(strLiteral: string): string {
   return `<span class="tok-str">${out}</span>`
 }
 
-// Single-pass deterministic tokenizer for .tdsl script highlighting
+// Single-pass deterministic tokenizer for TestFlowDSL v2 (.tdsl) script highlighting
 const MASTER_TOKEN_RE = new RegExp(
   [
     // 1. Block or single-line comments (#, //, --, /* ... */)
     '(?<comment>\\/\\*[\\s\\S]*?\\*\\/|(?:#|\\/\\/|--).*$)',
     // 2. Quoted strings ("..." or '...')
     '(?<str>"(?:[^"\\\\\\r\\n]|\\\\.)*"|\'(?:[^\'\\\\\\r\\n]|\\\\.)*\')',
-    // 3. Parameter reference (${param} or ${param}ms)
-    '(?<param>\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\}(?:ms)?)',
-    // 4. Resource tree paths (/root/...) including DataTable .#rowCount and [k=v].col suffixes
-    '(?<path>\\/root(?:\\/(?:[^\\s/,{}()\\[\\];"\']|\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\})+)+(?:\\.#rowCount|\\[[^\\]\\r\\n]+\\](?:\\.[^\\s/,{}()\\[\\];"\']+)*)?)',
-    // 5. Structural & control-flow keywords
-    '(?<kwStruct>并发步骤|并发|环境准备|测试执行|环境清理|用例|参数|阶段|采样|周期|如果|否则|当|延迟)',
-    // 6. Fault injection keyword
+    // 3. Parameter reference (${param}, ${param}ms, ${param}s)
+    '(?<param>\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\}(?:ms|s)?)',
+    // 4. DRMS-style global & node-local resource tree paths (/节点/被测软件/..., /测试站组件/..., /root/...)
+    '(?<path>(?:\\/root(?:\\/(?:[^\\s/,{}()\\[\\];"\']|\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\})+)+|\\/(?:测试站组件|被测软件|(?:\\[[^\\]/\\r\\n]+\\]|(?:[^\\s/,{}()\\[\\];"\'=!<>*+-]|\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\})+)\\/(?:测试站组件|被测软件))(?:\\/(?:[^\\s/,{}()\\[\\];"\']|\\$\\{[a-zA-Z_][a-zA-Z0-9_]*\\})+)*)(?:\\.#rowCount|\\[[^\\]\\r\\n]+\\](?:\\.[^\\s/,{}()\\[\\];"\']+)*)?)',
+    // 5. Structural & control-flow keywords (English v2 + legacy compat)
+    '(?<kwStruct>\\b(?:case|role|param|setup|phase|cleanup|budget|target|host|subscribe|from|period|start|before|duration|setup_budget|until|when|delay|retrieve|parallel|if|else|optional)\\b|并发步骤|并发|环境准备|测试执行|环境清理|用例|参数|阶段|采样|周期|如果|否则|当|延迟)',
+    // 6. Legacy fault keyword
     '(?<kwFault>注入故障)',
     // 7. Assertion & timing constraint keywords
-    '(?<kwAssert>扩展观察|观察|断言|限时|保持|误差<=)',
-    // 8. Step & action keywords
-    '(?<kwAction>等待直到|等待|时间窗口|窗口|DRMS语句|步骤|调用|超时|相对|依赖|包含|\\bcontains\\b)',
-    // 9. Duration literals, booleans, numbers
-    '(?<lit>\\b\\d+ms\\b|\\b(?:true|false|null)\\b|-?\\b\\d+(?:\\.\\d+)?\\b)',
+    '(?<kwAssert>\\b(?:assert|within|hold|observe|abs_diff|item)\\b|扩展观察|观察|断言|限时|保持|误差<=)',
+    // 8. Task, local op & wait keywords
+    '(?<kwAction>\\b(?:task|on|window|after|sync|exec|with|guard|wait|timeout|contains)\\b|等待直到|等待|时间窗口|窗口|DRMS语句|步骤|调用|超时|相对|依赖|包含)',
+    // 9. Duration literals (ms/s), booleans, numbers
+    '(?<lit>\\b\\d+(?:\\.\\d+)?(?:ms|s)\\b|\\b(?:true|false|null)\\b|-?\\b\\d+(?:\\.\\d+)?\\b)',
     // 10. Operators
     '(?<op>->|&&|\\|\\||==|!=|>=|<=)'
   ].join('|'),
@@ -346,51 +347,133 @@ const highlightedHtml = computed(() => {
   return html
 })
 
-// Rank and filter /root/... suggestions based on typed prefix & current line context
-const acItems = computed<ResourcePathSuggestion[]>(() => {
-  if (!acVisible.value || !acQuery.value.startsWith('/root')) return []
-  const q = acQuery.value.toLowerCase()
-  const tail = q.length > 6 ? q.slice(6) : ''
-  const lineCtx = acLineContext.value
+function detectEnclosingTaskNode(srcBeforeCursor: string): string {
+  const lines = srcBeforeCursor.split(/\r?\n/)
+  const blockStack: Array<{ isTask: boolean; node: string }> = []
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/(?:#|\/\/|--).*$/, '')
+    const taskMatch = line.match(/\btask\b(?:\s+[^\s]+)?\s+\bon\s+(?:\[\s*([^,\]\s]+)|("[^"]+"|\$\{[A-Za-z_][A-Za-z0-9_]*\}|[^\s,{]+))/)
+    let pendingTaskNode = ''
+    if (taskMatch) {
+      pendingTaskNode = (taskMatch[1] || taskMatch[2] || '').replace(/^"|"$/g, '').trim()
+    }
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i]
+      if (ch === '{') {
+        if (pendingTaskNode) {
+          blockStack.push({ isTask: true, node: pendingTaskNode })
+          pendingTaskNode = ''
+        } else {
+          blockStack.push({ isTask: false, node: '' })
+        }
+      } else if (ch === '}') {
+        if (blockStack.length > 0) blockStack.pop()
+      }
+    }
+  }
+  for (let i = blockStack.length - 1; i >= 0; i--) {
+    if (blockStack[i].isTask) return blockStack[i].node
+  }
+  return ''
+}
 
-  // Extract bracketed target node on current line if present: e.g. 步骤 S1 [node_1] 调用 /root/
+function toShortGlobalPath(fullRootPath: string): string {
+  return fullRootPath.startsWith('/root/') ? fullRootPath.slice(5) : fullRootPath
+}
+
+function toLocalRelPath(fullRootPath: string): string {
+  if (fullRootPath.startsWith('/root/')) {
+    const rest = fullRootPath.slice(6)
+    const slash = rest.indexOf('/')
+    return slash >= 0 ? rest.slice(slash) : `/${rest}`
+  }
+  return fullRootPath
+}
+
+// Rank and filter resource path suggestions based on typed prefix & enclosing task/phase scope
+const acItems = computed<ResourcePathSuggestion[]>(() => {
+  if (!acVisible.value || !acQuery.value.startsWith('/')) return []
+  const q = acQuery.value.toLowerCase()
+  const useLegacyRoot = q.startsWith('/root')
+  const lineCtx = acLineContext.value
+  const taskNode = acEnclosingTaskNode.value
+  const useLocalTaskPath =
+    !useLegacyRoot &&
+    (Boolean(taskNode) ||
+      q.startsWith('/测试站组件') ||
+      q.startsWith('/被测软件') ||
+      /\b(?:exec|guard)\b/.test(lineCtx))
+
   const bracketMatch = lineCtx.match(/\[([^\[\]\r\n]+)\]/)
-  const preferredNode = bracketMatch ? bracketMatch[1].replace(/^"|"$/g, '').trim() : ''
+  const concreteTaskNode = taskNode && !taskNode.startsWith('${') ? taskNode : ''
+  const preferredNode =
+    concreteTaskNode || (bracketMatch ? bracketMatch[1].replace(/^"|"$/g, '').trim() : '')
 
   const preferFault = lineCtx.includes('注入故障')
-  const preferCommand = preferFault || lineCtx.includes('调用')
+  const preferCommand =
+    preferFault ||
+    /\bexec\b/.test(lineCtx) ||
+    lineCtx.includes('调用')
   const preferReadable =
+    /\b(?:assert|guard|wait|if|when|subscribe|from|retrieve|abs_diff)\b/.test(lineCtx) ||
     lineCtx.includes('断言') ||
     lineCtx.includes('等待直到') ||
     lineCtx.includes('如果') ||
     lineCtx.includes('当') ||
-    lineCtx.includes('采样') ||
-    lineCtx.includes('误差<=')
+    lineCtx.includes('采样')
 
+  const tail = useLegacyRoot ? (q.length > 6 ? q.slice(6) : '') : (q.length > 1 ? q.slice(1) : '')
   const scored: { item: ResourcePathSuggestion; score: number }[] = []
+  const seenDisplayPaths = new Set<string>()
 
   for (const item of props.suggestions) {
-    const pLow = item.path.toLowerCase()
-    const isPrefix = pLow.startsWith(q)
-    const isSubstr = !isPrefix && tail.length > 0 && pLow.includes(tail)
+    if (useLocalTaskPath && concreteTaskNode && item.nodeName !== concreteTaskNode) {
+      continue
+    }
+    if (/\bexec\b/.test(lineCtx) && item.resourceType !== 'Command') {
+      continue
+    }
+    if (/\bguard\b/.test(lineCtx) && item.resourceType === 'Command') {
+      continue
+    }
+
+    const displayPath = useLegacyRoot
+      ? item.path
+      : useLocalTaskPath
+        ? toLocalRelPath(item.path)
+        : toShortGlobalPath(item.path)
+    const dedupKey = `${displayPath}::${useLocalTaskPath ? concreteTaskNode || item.nodeName : item.nodeName}`
+    if (seenDisplayPaths.has(dedupKey)) continue
+
+    const pLow = displayPath.toLowerCase()
+    const fullLow = item.path.toLowerCase()
+    const isPrefix = pLow.startsWith(q) || fullLow.startsWith(q)
+    const isSubstr = !isPrefix && tail.length > 0 && (pLow.includes(tail) || fullLow.includes(tail))
     if (!isPrefix && !isSubstr) continue
 
-    let score = isPrefix ? 100 : 45
-    if (preferredNode && item.nodeName === preferredNode && !lineCtx.includes('误差<=')) {
+    let score = pLow.startsWith(q) ? 105 : isPrefix ? 95 : 45
+    if (preferredNode && item.nodeName === preferredNode && !lineCtx.includes('abs_diff')) {
       score += 35
     }
     if (preferFault) {
-      if (item.resourceType === 'Command' && item.path.includes('故障注入控制')) score += 40
+      if (item.resourceType === 'Command' && item.path.includes('网络链路控制')) score += 40
       else if (item.resourceType === 'Command') score += 15
     } else if (preferCommand) {
-      if (item.resourceType === 'Command') score += 30
+      if (item.resourceType === 'Command') score += 32
       else if (item.resourceType === 'Attribute' && item.readOnly === false) score += 15
     } else if (preferReadable) {
       if (item.resourceType === 'Attribute' || item.resourceType === 'TableQuery') score += 28
-      else if (item.resourceType === 'DataTable') score += 14
+      else if (item.resourceType.includes('DataTable')) score += 20
     }
 
-    scored.push({ item, score })
+    seenDisplayPaths.add(dedupKey)
+    scored.push({
+      item: {
+        ...item,
+        path: displayPath
+      },
+      score
+    })
   }
 
   scored.sort((a, b) => {
@@ -437,14 +520,19 @@ function evaluateAutocomplete() {
   const lineStart = val.lastIndexOf('\n', pos - 1) + 1
   const lineBeforeCursor = val.slice(lineStart, pos)
 
-  // Match trailing /root or /root/... token right before caret
-  const m = lineBeforeCursor.match(/(\/root(?:\/[^\s,{}()";']*)?)$/)
+  // Match trailing resource path token (/节点/..., /测试站组件/..., /被测软件/..., or /root/...) right before caret
+  const m = lineBeforeCursor.match(/(?:^|[\s(,\[=#])(\/(?![/*])[^\s,{}()";']*)$/)
   if (!m) {
     acVisible.value = false
     return
   }
 
   const prefix = m[1]
+  const lineCtx = lineBeforeCursor.slice(0, lineBeforeCursor.length - prefix.length)
+  if (prefix === '/' && !/\b(?:exec|guard|assert|wait|retrieve|from|when|if|abs_diff)\b/.test(lineCtx) && !/^\s*$/.test(lineCtx)) {
+    acVisible.value = false
+    return
+  }
   // Collect token end (if user is editing in middle of existing path segment)
   let endPos = pos
   while (endPos < val.length && !/[\s,{}()";'\r\n]/.test(val[endPos])) {
@@ -454,7 +542,8 @@ function evaluateAutocomplete() {
   acQuery.value = prefix
   acTokenStart.value = pos - prefix.length
   acTokenEnd.value = endPos
-  acLineContext.value = lineBeforeCursor.slice(0, lineBeforeCursor.length - prefix.length)
+  acLineContext.value = lineCtx
+  acEnclosingTaskNode.value = detectEnclosingTaskNode(val.slice(0, acTokenStart.value))
 
   // Compute line index and pixel coordinates inside code-viewport
   let lineIdx = 0

@@ -95,8 +95,9 @@ export type FlowNodeKind =
   | 'wait'
   | 'condition'
   | 'join'
+  | 'retrieve'
 
-export type StageName = '环境准备' | '测试执行' | '环境清理'
+export type StageName = '环境准备' | '测试执行' | '环境清理' | string
 
 export interface StepTimeWindowSpec {
   at_least_ms: number
@@ -156,6 +157,7 @@ export interface FlowGraphNode {
   condition_id?: string
   parent_parallel_id?: string
   parent_parallel_name?: string
+  parent_parallel_meta?: Record<string, any>
   spec?: Record<string, any>
 }
 
@@ -167,8 +169,15 @@ export interface FlowGraphEdge {
 
 export interface FlowGraphSpec {
   case_name: string
-  parameters?: Array<{ name: string; value: any }>
+  roles?: Array<Record<string, any>>
+  parameters?: Array<{ name: string; value: any; kind?: string; raw_duration?: string }>
+  phase_order?: string[]
+  phases?: Array<Record<string, any>>
+  stage_budgets?: Record<string, number>
   sampling_rules: any[]
+  table_subscriptions?: Record<string, any[]>
+  subscriptions_v2?: Array<Record<string, any>>
+  rebind_rules?: Array<Record<string, any>>
   event_watchers?: EventWatcherSpec[]
   nodes: FlowGraphNode[]
   edges: FlowGraphEdge[]
@@ -254,6 +263,7 @@ export interface ActiveRunState {
   run_id?: string
   case_name?: string
   dispatch_mode?: string
+  phase_order?: string[]
   plan_revision?: number
   snapshot_seq?: number
   final_snapshot_seq?: number
