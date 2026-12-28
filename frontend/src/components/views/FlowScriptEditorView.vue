@@ -21,10 +21,11 @@
           保存
         </button>
 
-        <div class="save-as-wrap">
+        <div ref="saveAsWrapRef" class="save-as-wrap">
           <button
             class="ed-btn"
             :class="{ active: showSaveAsPopover }"
+            :aria-expanded="showSaveAsPopover"
             @click="showSaveAsPopover = !showSaveAsPopover"
             title="另存为新测试用例文件"
           >
@@ -34,6 +35,7 @@
             <input
               v-model="saveAsId"
               class="tb-input"
+              aria-label="另存为新测试用例文件名"
               placeholder="输入新文件名 (不含后缀)"
               @keydown.enter.prevent="handleSaveAsConfirm"
             />
@@ -104,7 +106,7 @@
           title="编译预检并启动连续执行测试 (快捷键 Ctrl+Enter)"
           @click="handleRun(false)"
         >
-          ▶ 连续执行测试
+          <UiIcon name="play" :size="12" /> 连续执行测试
         </button>
         <button
           class="ed-btn step-btn"
@@ -112,7 +114,7 @@
           title="以单步断点调试模式启动测试运行"
           @click="handleRun(true)"
         >
-          ⏯ 单步调试运行
+          <UiIcon name="step" :size="13" /> 单步调试运行
         </button>
       </div>
     </div>
@@ -165,7 +167,7 @@
       <aside
         v-show="showLeftLibrary"
         class="left-library-pane"
-        :style="{ width: leftPaneWidth + 'px' }"
+        :style="{ width: effectiveLeftPaneWidth + 'px' }"
       >
         <!-- Upper Section: Testcase Library -->
         <div class="lib-section">
@@ -189,8 +191,12 @@
               v-for="tc in store.testcaseList"
               :key="'card-' + tc.id"
               class="case-lib-card"
+              role="button"
+              tabindex="0"
               :class="{ active: selectedId === tc.id }"
               @click="selectCaseById(tc.id)"
+              @keydown.enter.prevent="selectCaseById(tc.id)"
+              @keydown.space.prevent="selectCaseById(tc.id)"
             >
               <div class="clc-top">
                 <span class="clc-badge" :class="{ standard: isStandardCase(tc.id) }">
@@ -213,7 +219,7 @@
         />
 
         <!-- Lower Section: Scenario Parameters Configuration -->
-        <div class="param-section" :style="{ height: paramPaneHeight + 'px' }">
+        <div class="param-section" :style="{ height: effectiveParamPaneHeight + 'px' }">
           <div class="sec-hdr">
             <strong>场景参数配置</strong>
             <div class="param-hdr-actions">
@@ -324,14 +330,22 @@
 
           <!-- Stage-level Background Event Triggers Strip -->
           <div class="watcher-strip">
-            <div class="watcher-strip-hdr" @click="watchersExpanded = !watchersExpanded">
+            <div
+              class="watcher-strip-hdr"
+              role="button"
+              tabindex="0"
+              :aria-expanded="watchersExpanded"
+              @click="watchersExpanded = !watchersExpanded"
+              @keydown.enter.prevent="watchersExpanded = !watchersExpanded"
+              @keydown.space.prevent="watchersExpanded = !watchersExpanded"
+            >
               <div class="ws-left">
                 <span class="ws-caret">{{ watchersExpanded ? '▾' : '▸' }}</span>
-                <span class="ws-title">⚡ 阶段后台事件触发器</span>
-                <span class="ws-count" :class="{ 'has-items': eventWatchers.length > 0 }">
+                <span class="ws-title"><UiIcon name="bolt" :size="13" /> 阶段后台事件触发器</span>
+                <span class="ws-count tabular-nums" :class="{ 'has-items': eventWatchers.length > 0 }">
                   {{ eventWatchers.length }}
                 </span>
-                <span v-if="triggeredWatcherCount > 0" class="ws-trig-pill">
+                <span v-if="triggeredWatcherCount > 0" class="ws-trig-pill tabular-nums">
                   运行期已命中 {{ triggeredWatcherCount }}
                 </span>
               </div>
@@ -353,17 +367,21 @@
                 v-for="(ew, idx) in eventWatchers"
                 :key="ew.watcher_id || 'ew-' + idx"
                 class="watcher-card"
+                role="button"
+                tabindex="0"
                 :class="[watcherCardClass(ew), { 'is-selected': selectedWatcherId === ew.watcher_id }]"
                 @click="onWatcherCardClick(ew)"
                 @dblclick="openEditWatcherModal(idx)"
-                title="单击定位脚本对应行 · 双击或点右侧「编辑」修改该后台事件触发器"
+                @keydown.enter.prevent="openEditWatcherModal(idx)"
+                @keydown.space.prevent="onWatcherCardClick(ew)"
+                title="单击定位脚本对应行 · 双击或按回车修改该后台事件触发器"
               >
                 <div class="wc-top">
                   <div class="wc-badges">
                     <span class="wc-id">[{{ ew.watcher_id }}]</span>
                     <span class="wc-stage" :class="stageClass(ew.stage)">{{ ew.stage || '测试执行' }}</span>
                     <span class="wc-mon">监测: {{ watcherMonitorNode(ew) }}</span>
-                    <span class="wc-delay">⏱ 延迟 {{ Number(ew.delay_ms || 0) }}ms</span>
+                    <span class="wc-delay tabular-nums"><UiIcon name="clock" :size="11" /> 延迟 {{ Number(ew.delay_ms || 0) }}ms</span>
                     <span class="wc-status" :class="watcherExecStatus(ew).state">
                       {{ watcherExecStatus(ew).label }}
                     </span>
@@ -531,6 +549,7 @@
                       @click.stop="store.toggleBreakpoint(fn.id)"
                     >
                       <title>点击切换条件节点单步断点 ({{ fn.id }})</title>
+                      <circle cx="-96" cy="0" r="11" fill="transparent" />
                       <circle
                         cx="-96"
                         cy="0"
@@ -588,6 +607,7 @@
                       @click.stop="store.toggleBreakpoint(fn.id)"
                     >
                       <title>点击切换单步断点 ({{ fn.id }})</title>
+                      <circle :cx="-boxHalfW(fn) + 13" cy="0" r="11" fill="transparent" />
                       <circle
                         :cx="-boxHalfW(fn) + 13"
                         cy="0"
@@ -830,7 +850,7 @@
       <section
         class="script-pane"
         v-show="showScriptPane"
-        :style="{ width: scriptPaneWidth + 'px' }"
+        :style="{ width: effectiveScriptPaneWidth + 'px' }"
       >
         <div class="pane-hdr">
           <div class="script-hdr-left">
@@ -878,7 +898,7 @@
         <div
           class="diag-panel"
           :class="{ 'is-collapsed': diagCollapsed }"
-          :style="{ height: diagCollapsed ? '30px' : diagPaneHeight + 'px' }"
+          :style="{ height: diagCollapsed ? '30px' : effectiveDiagPaneHeight + 'px' }"
         >
           <div class="diag-hdr" @click="diagCollapsed = !diagCollapsed" title="点击可折叠或展开静态预检面板">
             <span>{{ diagCollapsed ? '▸' : '▾' }} 静态语法与路径预检 (点击行可跳转定位)</span>
@@ -914,7 +934,7 @@
       <div
         v-if="showResourceDrawer"
         class="floating-tree-drawer"
-        :style="{ width: drawerPaneWidth + 'px' }"
+        :style="{ width: effectiveDrawerPaneWidth + 'px' }"
       >
         <PaneSplitter
           class="drawer-splitter"
@@ -991,12 +1011,15 @@ import EventWatcherModal from '@/components/editor/EventWatcherModal.vue'
 import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.vue'
 import MultiNodeSwimlaneTimeline from '@/components/common/MultiNodeSwimlaneTimeline.vue'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
-import { usePersistedPaneSize } from '@/utils/resizableLayout'
+import UiIcon from '@/components/common/UiIcon.vue'
+import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 
 const store = useTestPlatformStore()
 const selectedId = ref(store.currentTestcaseId)
 const saveAsId = ref(store.currentTestcaseId)
 const showSaveAsPopover = ref(false)
+const saveAsWrapRef = ref<HTMLElement | null>(null)
 const centerViewMode = ref<'flowchart' | 'precheck'>('flowchart')
 const showLeftLibrary = ref(true)
 const showScriptPane = ref(true)
@@ -1004,7 +1027,24 @@ const showResourceDrawer = ref(false)
 const diagCollapsed = ref(false)
 const workbenchRef = ref<HTMLElement | null>(null)
 
-// Resizable Pane States (Persisted in localStorage)
+useDismissibleLayer(showSaveAsPopover, {
+  onClose: () => {
+    showSaveAsPopover.value = false
+  },
+  outsideContainerRef: saveAsWrapRef,
+  restoreFocus: false
+})
+
+useDismissibleLayer(showResourceDrawer, {
+  onClose: () => {
+    showResourceDrawer.value = false
+  },
+  restoreFocus: true
+})
+
+// Resizable Pane States (Persisted in localStorage, dynamically clamped to live workbench viewport)
+const { width: workbenchWidth, height: workbenchHeight } = useElementSize(workbenchRef, 1440, 780)
+
 const {
   size: leftPaneWidth,
   setSize: setLeftPaneWidth,
@@ -1021,7 +1061,7 @@ const {
   size: scriptPaneWidth,
   setSize: setScriptPaneWidth,
   resetSize: resetScriptPaneWidth
-} = usePersistedPaneSize('layout.step2.scriptWidth', 445, 280, 1300)
+} = usePersistedPaneSize('layout.step2.scriptWidth', 445, 260, 1300)
 
 const {
   size: diagPaneHeight,
@@ -1033,68 +1073,107 @@ const {
   size: drawerPaneWidth,
   setSize: setDrawerPaneWidth,
   resetSize: resetDrawerPaneWidth
-} = usePersistedPaneSize('layout.step2.drawerWidth', 385, 280, 760)
+} = usePersistedPaneSize('layout.step2.drawerWidth', 385, 260, 760)
+
+const effectiveLeftPaneWidth = computed(() =>
+  clampSize(
+    leftPaneWidth.value,
+    175,
+    Math.max(175, Math.min(520, Math.round(workbenchWidth.value * 0.28)))
+  )
+)
+
+const effectiveScriptPaneWidth = computed(() => {
+  const usedLeft = showLeftLibrary.value ? effectiveLeftPaneWidth.value : 0
+  const minCenterReserve = workbenchWidth.value >= 1280 ? 320 : 250
+  const maxAllowed = Math.max(250, Math.min(1300, workbenchWidth.value - usedLeft - minCenterReserve))
+  return clampSize(scriptPaneWidth.value, 250, maxAllowed)
+})
+
+const effectiveParamPaneHeight = computed(() =>
+  clampSize(
+    paramPaneHeight.value,
+    105,
+    Math.max(115, Math.min(540, Math.round(workbenchHeight.value * 0.46)))
+  )
+)
+
+const effectiveDiagPaneHeight = computed(() =>
+  clampSize(
+    diagPaneHeight.value,
+    58,
+    Math.max(64, Math.min(360, Math.round(workbenchHeight.value * 0.36)))
+  )
+)
+
+const effectiveDrawerPaneWidth = computed(() =>
+  clampSize(
+    drawerPaneWidth.value,
+    260,
+    Math.max(260, Math.min(760, Math.round(workbenchWidth.value * 0.72)))
+  )
+)
 
 let leftSplitOrigin = 252
 function onLeftSplitStart() {
-  leftSplitOrigin = leftPaneWidth.value
+  leftSplitOrigin = effectiveLeftPaneWidth.value
 }
 function onLeftSplitMove(offsetPx: number) {
-  const totalW = workbenchRef.value?.clientWidth || 1400
-  const usedRight = showScriptPane.value ? scriptPaneWidth.value : 0
-  const maxAllowed = Math.max(180, totalW - usedRight - 240)
+  const totalW = workbenchRef.value?.clientWidth || workbenchWidth.value || 1400
+  const usedRight = showScriptPane.value ? effectiveScriptPaneWidth.value : 0
+  const maxAllowed = Math.max(180, Math.min(Math.round(totalW * 0.32), totalW - usedRight - 240))
   setLeftPaneWidth(leftSplitOrigin + offsetPx, maxAllowed)
 }
 
 let paramSplitOrigin = 235
 function onParamSplitStart() {
-  paramSplitOrigin = paramPaneHeight.value
+  paramSplitOrigin = effectiveParamPaneHeight.value
 }
 function onParamSplitMove(offsetPx: number) {
-  const totalH = workbenchRef.value?.clientHeight || 760
-  setParamPaneHeight(paramSplitOrigin - offsetPx, Math.max(140, totalH - 170))
+  const totalH = workbenchRef.value?.clientHeight || workbenchHeight.value || 760
+  setParamPaneHeight(paramSplitOrigin - offsetPx, Math.max(120, Math.round(totalH * 0.48)))
 }
 
 let scriptSplitOrigin = 445
 function onScriptSplitStart() {
-  scriptSplitOrigin = scriptPaneWidth.value
+  scriptSplitOrigin = effectiveScriptPaneWidth.value
 }
 function onScriptSplitMove(offsetPx: number) {
-  const totalW = workbenchRef.value?.clientWidth || 1400
-  const usedLeft = showLeftLibrary.value ? leftPaneWidth.value : 0
-  const maxAllowed = Math.max(300, totalW - usedLeft - 220)
+  const totalW = workbenchRef.value?.clientWidth || workbenchWidth.value || 1400
+  const usedLeft = showLeftLibrary.value ? effectiveLeftPaneWidth.value : 0
+  const maxAllowed = Math.max(260, totalW - usedLeft - 240)
   setScriptPaneWidth(scriptSplitOrigin - offsetPx, maxAllowed)
 }
 
 function applyScriptWidthPreset(preset: 'standard' | 'wide' | 'max') {
-  const totalW = workbenchRef.value?.clientWidth || 1440
-  const usedLeft = showLeftLibrary.value ? leftPaneWidth.value : 0
-  const maxAllowed = Math.max(320, totalW - usedLeft - 200)
+  const totalW = workbenchRef.value?.clientWidth || workbenchWidth.value || 1440
+  const usedLeft = showLeftLibrary.value ? effectiveLeftPaneWidth.value : 0
+  const maxAllowed = Math.max(280, totalW - usedLeft - 240)
   if (preset === 'standard') {
     setScriptPaneWidth(445, maxAllowed)
   } else if (preset === 'wide') {
-    setScriptPaneWidth(Math.round(totalW * 0.54), maxAllowed)
+    setScriptPaneWidth(Math.round(totalW * 0.52), maxAllowed)
   } else {
-    setScriptPaneWidth(Math.round(totalW * 0.72), maxAllowed)
+    setScriptPaneWidth(Math.round(totalW * 0.68), maxAllowed)
   }
 }
 
 let diagSplitOrigin = 112
 function onDiagSplitStart() {
-  diagSplitOrigin = diagPaneHeight.value
+  diagSplitOrigin = effectiveDiagPaneHeight.value
 }
 function onDiagSplitMove(offsetPx: number) {
-  const totalH = workbenchRef.value?.clientHeight || 760
-  setDiagPaneHeight(diagSplitOrigin - offsetPx, Math.max(120, totalH - 180))
+  const totalH = workbenchRef.value?.clientHeight || workbenchHeight.value || 760
+  setDiagPaneHeight(diagSplitOrigin - offsetPx, Math.max(90, Math.round(totalH * 0.4)))
 }
 
 let drawerSplitOrigin = 385
 function onDrawerSplitStart() {
-  drawerSplitOrigin = drawerPaneWidth.value
+  drawerSplitOrigin = effectiveDrawerPaneWidth.value
 }
 function onDrawerSplitMove(offsetPx: number) {
-  const totalW = workbenchRef.value?.clientWidth || 1400
-  setDrawerPaneWidth(drawerSplitOrigin - offsetPx, Math.max(300, Math.round(totalW * 0.75)))
+  const totalW = workbenchRef.value?.clientWidth || workbenchWidth.value || 1400
+  setDrawerPaneWidth(drawerSplitOrigin - offsetPx, Math.max(280, Math.round(totalW * 0.72)))
 }
 
 const flowScrollEl = ref<HTMLElement | null>(null)
@@ -1328,11 +1407,11 @@ watch(() => store.currentTestcaseId, (v) => {
 })
 
 function isStandardCase(id: string): boolean {
-  return /^tc0[1-9]/i.test(id || '')
+  return /^([a-zA-Z]{2,6}\d{1,3})(?:_|-|$)/.test((id || '').trim())
 }
 
 function formatCaseBadge(id: string): string {
-  const m = (id || '').match(/^(tc\d+)/i)
+  const m = (id || '').trim().match(/^([a-zA-Z]{2,6}\d{1,3})(?:_|-|$)/)
   if (m) return m[1].toUpperCase()
   return '自定义'
 }
@@ -3324,12 +3403,115 @@ function insertAssertionTemplate() {
   store.appendDslSnippet(`  步骤 A_CHK [${node}] 断言 ${attrPath} == 1 限时 5000ms`)
 }
 
+function formatFaultArgEntry(
+  name: string,
+  rawType: string | undefined,
+  rawDefault: unknown
+): string | null {
+  const type = (rawType || '').trim()
+  const hasDefault = rawDefault !== undefined && rawDefault !== null && rawDefault !== ''
+
+  if (type === 'Int') {
+    let num = hasDefault ? Number(rawDefault) : NaN
+    if (!Number.isFinite(num)) {
+      if (name === 'duration_ms') num = 5000
+      else if (name === 'delay_ms') num = 100
+      else if (name === 'jitter_ms') num = 15
+      else num = 0
+    } else if (num <= 0) {
+      if (name === 'duration_ms') num = 5000
+      else if (name === 'delay_ms') num = 100
+      else if (name === 'jitter_ms') num = 15
+    }
+    return `${name}: ${Math.trunc(num)}`
+  }
+
+  if (type === 'Double') {
+    let num = hasDefault ? Number(rawDefault) : NaN
+    if (!Number.isFinite(num)) {
+      num = name === 'loss_pct' ? 5.0 : 0.0
+    } else if (num <= 0 && name === 'loss_pct') {
+      num = 5.0
+    }
+    const lit = Number.isInteger(num) ? `${num}.0` : String(num)
+    return `${name}: ${lit}`
+  }
+
+  if (type === 'Bool') {
+    const boolVal = hasDefault
+      ? rawDefault === true || rawDefault === 'true' || rawDefault === 1
+      : true
+    return `${name}: ${boolVal ? 'true' : 'false'}`
+  }
+
+  if (!hasDefault) {
+    if (name === 'duration_ms') return `${name}: 5000`
+    if (name === 'delay_ms') return `${name}: 100`
+    if (name === 'jitter_ms') return `${name}: 15`
+    if (name === 'loss_pct') return `${name}: 5.0`
+    return null
+  }
+
+  return `${name}: ${JSON.stringify(String(rawDefault))}`
+}
+
 function insertFaultTemplate() {
   const node = resolveTemplateNodeName()
   const faultPath = pickDefaultSuggestionPath(store.globalResourcePaths, node, 'fault')
-  store.appendDslSnippet(
-    `  步骤 F_NET [${node}] 注入故障 ${faultPath} { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 }`
+  const cmdMeta = store.globalResourcePaths.find(
+    s => s.path === faultPath && s.resourceType === 'Command'
   )
+  const isProcFault = /进程|容器|服务单元/.test(faultPath)
+
+  let argsLiteral: string
+  if (Array.isArray(cmdMeta?.paramDefs)) {
+    if (cmdMeta.paramDefs.length === 0) {
+      argsLiteral = '{}'
+    } else {
+      const entries: string[] = []
+      for (const p of cmdMeta.paramDefs) {
+        const entry = formatFaultArgEntry(p.name, p.type, p.default)
+        if (entry) entries.push(entry)
+      }
+      argsLiteral = entries.length > 0 ? `{ ${entries.join(', ')} }` : '{}'
+    }
+  } else if (cmdMeta?.params && typeof cmdMeta.params === 'object') {
+    const pairs = Object.entries(cmdMeta.params)
+    if (pairs.length === 0) {
+      argsLiteral = '{}'
+    } else {
+      const entries: string[] = []
+      for (const [pName, pType] of pairs) {
+        const entry = formatFaultArgEntry(pName, pType, undefined)
+        if (entry) entries.push(entry)
+      }
+      argsLiteral = entries.length > 0 ? `{ ${entries.join(', ')} }` : '{}'
+    }
+  } else if (/停止|重启|恢复|清除/.test(faultPath)) {
+    argsLiteral = '{}'
+  } else if (isProcFault || /断连/.test(faultPath)) {
+    argsLiteral = '{ duration_ms: 5000 }'
+  } else {
+    argsLiteral = '{ delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 5000 }'
+  }
+
+  const baseId = isProcFault ? 'F_PROC' : 'F_NET'
+  const usedIds = new Set(allUsedIds.value)
+  const dsl = store.dslText || ''
+  const isStepIdUsed = (id: string) =>
+    usedIds.has(id) ||
+    new RegExp(`(?:^|\\s)(?:步骤|如果|并行)\\s+${escapeRegExp(id)}\\b`).test(dsl)
+
+  let stepId = baseId
+  if (isStepIdUsed(stepId)) {
+    let seq = 2
+    while (isStepIdUsed(`${baseId}_${seq}`)) {
+      seq++
+    }
+    stepId = `${baseId}_${seq}`
+  }
+
+  store.appendDslSnippet(`  步骤 ${stepId} [${node}] 注入故障 ${faultPath} ${argsLiteral}`)
 }
 </script>
 
@@ -3586,7 +3768,7 @@ function insertFaultTemplate() {
   position: absolute;
   top: calc(100% + 5px);
   left: 0;
-  z-index: 60;
+  z-index: var(--z-popover, 220);
   background: #FFFFFF;
   border: 1px solid #CBD5E1;
   border-radius: 6px;
@@ -3652,6 +3834,9 @@ function insertFaultTemplate() {
 }
 
 .ed-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   height: 28px;
   padding: 0 10px;
   border: 1px solid #CBD5E1;
@@ -3661,7 +3846,8 @@ function insertFaultTemplate() {
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.15s ease;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .ed-btn:hover:not(:disabled) {
   border-color: #1D6FE2;
@@ -3981,7 +4167,8 @@ function insertFaultTemplate() {
 /* Center Column: Visual Canvas / Swimlane Precheck */
 .flow-pane {
   flex: 1;
-  min-width: 200px;
+  min-width: 220px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: #F8FAFC;
@@ -3990,11 +4177,37 @@ function insertFaultTemplate() {
 /* Right Column: .tdsl Code Editor (Freely Resizable) */
 .script-pane {
   width: 445px;
-  min-width: 280px;
+  min-width: 250px;
+  overflow: hidden;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   background: #FFFFFF;
+}
+
+@media (max-width: 900px) {
+  .editor-workbench {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .editor-workbench > :deep(.pane-splitter.is-vertical) {
+    display: none;
+  }
+  .left-library-pane {
+    width: 100% !important;
+    max-height: 260px;
+    border-bottom: 1px solid var(--border);
+  }
+  .flow-pane {
+    min-height: 360px;
+    flex: 0 0 380px;
+  }
+  .script-pane {
+    width: 100% !important;
+    min-height: 340px;
+    flex: 0 0 360px;
+    border-top: 1px solid var(--border);
+  }
 }
 
 .script-hdr-left {
@@ -4733,7 +4946,7 @@ function insertFaultTemplate() {
   background: #FFFFFF;
   border-left: 1px solid #CBD5E1;
   box-shadow: var(--shadow-lg);
-  z-index: 80;
+  z-index: var(--z-drawer-inline, 90);
   display: flex;
   flex-direction: row;
   overflow: hidden;

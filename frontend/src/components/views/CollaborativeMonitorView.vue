@@ -190,7 +190,7 @@
     <!-- Empty Banner when No Run Has Started Yet and No History Selected -->
     <section v-else-if="!hasAnyRunContext" class="empty-monitor-banner">
       <div class="empty-card">
-        <div class="empty-icon">⏱</div>
+        <div class="empty-icon"><UiIcon name="clock" :size="30" :stroke-width="1.8" /></div>
         <h3>当前尚未启动协同测试任务</h3>
         <p>
           请在「2. 业务编排与预检」中选择或编写测试用例并启动连续执行或单步调试，此处将实时呈现跨节点执行泳道、核心观测指标滚动曲线与断言核查事件流。
@@ -206,7 +206,7 @@
       <!-- UPPER PANE (Resizable Height): Cross-Node Runtime Swimlane Timeline -->
       <section
         class="upper-swimlane-card"
-        :style="{ flex: `0 0 calc(${upperHeightPct}% - 4px)` }"
+        :style="{ flex: `0 0 calc(${effectiveUpperHeightPct}% - 4px)` }"
       >
         <div class="card-hdr">
           <div class="hdr-title-group">
@@ -255,7 +255,7 @@
         <!-- BOTTOM-LEFT (Resizable): Real-Time Rolling Core Metric Curves -->
         <section
           class="curve-monitor-card"
-          :style="{ flex: `0 0 calc(${lowerLeftPct}% - 4px)` }"
+          :style="{ flex: `0 0 calc(${effectiveLowerLeftPct}% - 4px)` }"
         >
           <div class="card-hdr curve-hdr">
             <div class="hdr-title-group">
@@ -274,7 +274,7 @@
                   {{ store.activeRun.running ? '采样流在线' : '采样已归档' }}
                 </span>
                 <span class="lrc-sep">·</span>
-                <span class="lrc-count">实时点 {{ activeSamples.length }}</span>
+                <span class="lrc-count tabular-nums">实时点 {{ activeSamples.length }}</span>
               </div>
             </div>
 
@@ -575,6 +575,7 @@
                   fill="none"
                   :stroke="ln.color"
                   stroke-width="2"
+                  :stroke-dasharray="ln.dashArray"
                   stroke-linejoin="round"
                   stroke-linecap="round"
                 />
@@ -728,12 +729,16 @@
               v-for="item in mergedFeedEntries"
               :key="item.key"
               class="feed-item"
+              role="button"
+              tabindex="0"
               :data-feed-step-id="item.stepId"
               :class="[
                 'fi-' + item.tone,
                 { highlighted: selectedStepId !== '' && selectedStepId === item.stepId }
               ]"
               @click="onClickFeedEntry(item)"
+              @keydown.enter.prevent="onClickFeedEntry(item)"
+              @keydown.space.prevent="onClickFeedEntry(item)"
             >
               <div class="fi-top">
                 <div class="fi-left-tags">
@@ -797,7 +802,8 @@ import {
 } from '@/utils/displayFormatters'
 import { resolveVerdictDisplay } from '@/utils/reportExporter'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
-import { usePersistedPaneSize } from '@/utils/resizableLayout'
+import UiIcon from '@/components/common/UiIcon.vue'
+import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
 import { requestConfirm, pushToast } from '@/utils/uxFeedback'
 
 const STAGES: StageName[] = ['环境准备', '测试执行', '环境清理']
@@ -813,14 +819,8 @@ const LIGHT_CURVE_PALETTE = [
   '#2563EB'
 ]
 
-const SVG_W = 780
-const SVG_H = 224
 const PLOT_LEFT = 58
-const PLOT_RIGHT = 722
 const PLOT_TOP = 30
-const PLOT_BOTTOM = 196
-const PLOT_W = PLOT_RIGHT - PLOT_LEFT
-const PLOT_H = PLOT_BOTTOM - PLOT_TOP
 
 type ScaleMode = 'raw' | 'normalized' | 'dual'
 
@@ -837,6 +837,18 @@ const lowerPaneRef = ref<HTMLElement | null>(null)
 const curveWrapRef = ref<HTMLElement | null>(null)
 const curveSvgRef = ref<SVGSVGElement | null>(null)
 const feedListRef = ref<HTMLElement | null>(null)
+
+const { height: monitorBenchHeight } = useElementSize(monitorBenchRef, 1440, 740)
+const { width: lowerPaneWidth } = useElementSize(lowerPaneRef, 1380, 360)
+const { width: curveWrapWidth, height: curveWrapHeight } = useElementSize(curveWrapRef, 796, 234)
+
+// True 1:1 responsive SVG pixel viewport (ResizeObserver contentRect already excludes padding)
+const SVG_W = computed(() => Math.max(260, Math.round(curveWrapWidth.value)))
+const SVG_H = computed(() => Math.max(96, Math.round(curveWrapHeight.value)))
+const PLOT_RIGHT = computed(() => SVG_W.value - 54)
+const PLOT_BOTTOM = computed(() => SVG_H.value - 24)
+const PLOT_W = computed(() => Math.max(140, PLOT_RIGHT.value - PLOT_LEFT))
+const PLOT_H = computed(() => Math.max(54, PLOT_BOTTOM.value - PLOT_TOP))
 
 const hoverRatio = ref<number | null>(null)
 const hoverPointerBox = ref<{ relX: number; relY: number; wrapW: number; wrapH: number } | null>(
@@ -855,21 +867,35 @@ const {
   resetSize: resetLowerLeftPct
 } = usePersistedPaneSize('layout.step3.lowerLeftPct', 62, 26, 78)
 
+const effectiveUpperHeightPct = computed(() => {
+  const totalH = Math.max(360, monitorBenchHeight.value)
+  const minPct = Math.min(44, Math.max(20, (150 / totalH) * 100))
+  const maxPct = Math.max(36, Math.min(76, ((totalH - 235) / totalH) * 100))
+  return clampSize(upperHeightPct.value, Math.min(minPct, maxPct), maxPct)
+})
+
+const effectiveLowerLeftPct = computed(() => {
+  const totalW = Math.max(540, lowerPaneWidth.value)
+  const minPct = Math.min(48, Math.max(26, (280 / totalW) * 100))
+  const maxPct = Math.max(52, Math.min(78, ((totalW - 230) / totalW) * 100))
+  return clampSize(lowerLeftPct.value, minPct, maxPct)
+})
+
 let upperSplitOrigin = 46
 function onUpperSplitStart() {
-  upperSplitOrigin = upperHeightPct.value
+  upperSplitOrigin = effectiveUpperHeightPct.value
 }
 function onUpperSplitMove(offsetPx: number) {
-  const h = monitorBenchRef.value?.clientHeight || 740
+  const h = monitorBenchRef.value?.clientHeight || monitorBenchHeight.value || 740
   setUpperHeightPct(upperSplitOrigin + (offsetPx / Math.max(260, h)) * 100)
 }
 
 let lowerLeftOrigin = 62
 function onLowerLeftSplitStart() {
-  lowerLeftOrigin = lowerLeftPct.value
+  lowerLeftOrigin = effectiveLowerLeftPct.value
 }
 function onLowerLeftSplitMove(offsetPx: number) {
-  const w = lowerPaneRef.value?.clientWidth || 1380
+  const w = lowerPaneRef.value?.clientWidth || lowerPaneWidth.value || 1380
   setLowerLeftPct(lowerLeftOrigin + (offsetPx / Math.max(360, w)) * 100)
 }
 
@@ -1671,8 +1697,10 @@ function fmtAxisNum(v: number): string {
 
 const yGridTicks = computed(() => {
   const ratios = [1, 0.75, 0.5, 0.25, 0]
+  const pb = PLOT_BOTTOM.value
+  const ph = PLOT_H.value
   return ratios.map((r) => {
-    const y = Math.round((PLOT_BOTTOM - r * PLOT_H) * 10) / 10
+    const y = Math.round((pb - r * ph) * 10) / 10
     if (scaleMode.value === 'normalized') {
       return { y, leftLabel: r.toFixed(2), rightLabel: '' }
     }
@@ -1694,10 +1722,11 @@ const yGridTicks = computed(() => {
 const xTicks = computed(() => {
   const { minMs, maxMs } = xWindow.value
   const span = Math.max(1, maxMs - minMs)
+  const pw = PLOT_W.value
   return [0, 0.25, 0.5, 0.75, 1].map((r, idx) => {
     const tMs = minMs + r * span
     return {
-      x: Math.round((PLOT_LEFT + r * PLOT_W) * 10) / 10,
+      x: Math.round((PLOT_LEFT + r * pw) * 10) / 10,
       label: `${(tMs / 1000).toFixed(1)}s`,
       anchor: idx === 0 ? 'start' : idx === 4 ? 'end' : 'middle'
     }
@@ -1708,13 +1737,14 @@ function elapsedToX(ms: number): number {
   const { minMs, maxMs } = xWindow.value
   const span = Math.max(1, maxMs - minMs)
   const ratio = (ms - minMs) / span
-  return PLOT_LEFT + Math.max(0, Math.min(1, ratio)) * PLOT_W
+  return PLOT_LEFT + Math.max(0, Math.min(1, ratio)) * PLOT_W.value
 }
 
 const plottedLines = computed(() => {
   const mode = scaleMode.value
   const rawB = rawBounds.value
   const dualB = dualAxisBounds.value
+  let enabledOrder = 0
 
   return activeMetricSeries.value
     .map((meta, idx) => {
@@ -1722,6 +1752,9 @@ const plottedLines = computed(() => {
       if (!enabledSeries.value[k]) return null
       const pts = visiblePointsBySeries.value.get(k)
       if (!pts || pts.length === 0) return null
+      const curOrder = enabledOrder++
+      const isDerived = meta.node_name === '中心评估指标'
+      const dashArray = isDerived ? '6,3' : curOrder >= 3 ? (curOrder % 2 === 1 ? '4,2.5' : '7,2.5,1.8,2.5') : 'none'
 
       const stride = pts.length > 500 ? Math.ceil(pts.length / 500) : 1
       const sampled = stride === 1 ? pts : pts.filter((_, i) => i % stride === 0 || i === pts.length - 1)
@@ -1750,7 +1783,7 @@ const plottedLines = computed(() => {
         }
 
         const clamped = Math.max(0, Math.min(1, normRatio))
-        const cy = Math.round((PLOT_BOTTOM - clamped * PLOT_H) * 10) / 10
+        const cy = Math.round((PLOT_BOTTOM.value - clamped * PLOT_H.value) * 10) / 10
 
         return {
           cx,
@@ -1766,6 +1799,7 @@ const plottedLines = computed(() => {
       return {
         key: k,
         color: seriesColor(idx),
+        dashArray,
         nodeLabel: sanitizeDisplayText(meta.node_name),
         metricLabel: shortMetricDisplayName(meta.metric_path),
         unit,
@@ -1800,7 +1834,7 @@ function clientToCurveSvgX(svgEl: SVGSVGElement, clientX: number, clientY: numbe
   }
   const rect = svgEl.getBoundingClientRect()
   if (rect.width <= 0) return null
-  return ((clientX - rect.left) / rect.width) * SVG_W
+  return ((clientX - rect.left) / rect.width) * SVG_W.value
 }
 
 function onCurveSvgMouseMove(ev: MouseEvent) {
@@ -1811,12 +1845,13 @@ function onCurveSvgMouseMove(ev: MouseEvent) {
     return
   }
   const svgX = clientToCurveSvgX(svgEl, ev.clientX, ev.clientY)
-  if (svgX === null || svgX < PLOT_LEFT - 5 || svgX > PLOT_RIGHT + 5) {
+  const pr = PLOT_RIGHT.value
+  if (svgX === null || svgX < PLOT_LEFT - 5 || svgX > pr + 5) {
     hoverRatio.value = null
     return
   }
-  const clamped = Math.max(PLOT_LEFT, Math.min(PLOT_RIGHT, svgX))
-  hoverRatio.value = (clamped - PLOT_LEFT) / PLOT_W
+  const clamped = Math.max(PLOT_LEFT, Math.min(pr, svgX))
+  hoverRatio.value = (clamped - PLOT_LEFT) / PLOT_W.value
 
   const wrapRect = wrapEl.getBoundingClientRect()
   hoverPointerBox.value = {
@@ -1834,7 +1869,7 @@ function onCurveSvgMouseLeave() {
 const crosshairState = computed(() => {
   if (hoverRatio.value === null || plottedLines.value.length === 0) return null
   const ratio = Math.max(0, Math.min(1, hoverRatio.value))
-  const svgX = Math.round((PLOT_LEFT + ratio * PLOT_W) * 10) / 10
+  const svgX = Math.round((PLOT_LEFT + ratio * PLOT_W.value) * 10) / 10
   const { minMs, maxMs } = xWindow.value
   const hoverMs = minMs + ratio * Math.max(1, maxMs - minMs)
 
@@ -1917,7 +1952,7 @@ const selectedStepCurveMarker = computed(() => {
   const label = `定位步骤 [${sid}] @ +${relSecText}s`
   const pillW = Math.max(122, Math.round(label.length * 7.2 + 16))
   const pillX = Math.round(
-    Math.max(PLOT_LEFT + 2, Math.min(PLOT_RIGHT - pillW - 2, cx - pillW / 2))
+    Math.max(PLOT_LEFT + 2, Math.min(PLOT_RIGHT.value - pillW - 2, cx - pillW / 2))
   )
 
   return {
@@ -2030,7 +2065,7 @@ const renderedEventMarkers = computed(() => {
     markers.push({
       cx,
       labelY: i % 2 === 0 ? PLOT_TOP - 4 : PLOT_TOP + 11,
-      anchor: cx < PLOT_LEFT + 60 ? 'start' : cx > PLOT_RIGHT - 60 ? 'end' : 'middle',
+      anchor: cx < PLOT_LEFT + 60 ? 'start' : cx > PLOT_RIGHT.value - 60 ? 'end' : 'middle',
       color,
       label: shortAct.slice(0, 14),
       tooltip: `${shortAct} @ +${(relMs / 1000).toFixed(2)}s`
@@ -2727,8 +2762,66 @@ const mergedFeedEntries = computed<FeedEntry[]>(() => {
 .lower-split-pane {
   flex: 1 1 0;
   min-height: 150px;
+  min-width: 0;
   display: flex;
   gap: 2px;
+}
+
+@media (max-height: 780px) {
+  .collab-monitor-view {
+    overflow-y: auto;
+  }
+  .monitor-workbench {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .upper-swimlane-card {
+    flex: 0 0 250px !important;
+    height: 250px;
+  }
+  .lower-split-pane {
+    flex: 0 0 300px;
+    height: 300px;
+  }
+  .curve-canvas-wrap {
+    min-height: 165px;
+  }
+}
+
+@media (max-width: 900px) {
+  .collab-monitor-view {
+    overflow-y: auto;
+  }
+  .monitor-workbench {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
+  .upper-swimlane-card {
+    flex: 0 0 270px !important;
+    height: 270px;
+  }
+  .lower-split-pane {
+    flex-direction: column;
+    flex: 0 0 auto;
+    height: auto;
+    gap: 8px;
+  }
+  .lower-split-pane :deep(.pane-splitter.is-vertical) {
+    display: none;
+  }
+  .curve-monitor-card {
+    flex: 0 0 290px !important;
+    height: 290px;
+    width: 100%;
+  }
+  .curve-canvas-wrap {
+    min-height: 165px;
+  }
+  .event-stream-card {
+    flex: 0 0 260px !important;
+    height: 260px;
+    width: 100%;
+  }
 }
 
 .curve-monitor-card {

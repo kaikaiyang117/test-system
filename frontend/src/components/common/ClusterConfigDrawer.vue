@@ -1,14 +1,22 @@
 <template>
-  <div v-if="store.clusterConfigDrawerOpen" class="drawer-backdrop" @click.self="handleClose">
-    <aside class="cluster-drawer" role="dialog" aria-label="被测集群与节点可视化配置">
-      <!-- Drawer Header -->
-      <header class="cd-header">
-        <div class="cd-title-area">
-          <h2>{{ isCreateMode ? '新建被测分布式集群配置档' : '被测集群与受控节点配置' }}</h2>
-          <span class="cd-subtitle">
-            可视化维护被测集群配置档、节点宿主运行模式、属性数据表监控、预设装配及评估指标规则
-          </span>
-        </div>
+  <Teleport to="body">
+    <div v-if="store.clusterConfigDrawerOpen" class="drawer-backdrop" @click.self="handleClose">
+      <aside
+        ref="drawerEl"
+        class="cluster-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cluster-drawer-title"
+        tabindex="-1"
+      >
+        <!-- Drawer Header -->
+        <header class="cd-header">
+          <div class="cd-title-area">
+            <h2 id="cluster-drawer-title">{{ isCreateMode ? '新建被测分布式集群配置档' : '被测集群与受控节点配置' }}</h2>
+            <span class="cd-subtitle">
+              可视化维护被测集群配置档、节点宿主运行模式、属性数据表监控、预设装配及评估指标规则
+            </span>
+          </div>
 
         <div class="cd-hdr-actions">
           <template v-if="!isCreateMode">
@@ -51,7 +59,7 @@
             <button type="button" class="cd-btn" @click="exitCreateMode">返回已有配置档</button>
           </template>
 
-          <button type="button" class="cd-close-x" @click="handleClose" title="关闭配置抽屉">✕</button>
+          <button type="button" class="cd-close-x" @click="handleClose" aria-label="关闭配置抽屉" title="关闭配置抽屉 (Esc)">✕</button>
         </div>
       </header>
 
@@ -119,7 +127,7 @@
                 <label>测试脚本目录 (相对仓库根目录)</label>
                 <input
                   v-model.trim="profileDraft.testcase_dir"
-                  :placeholder="`configs/profiles/${profileDraft.id || 'my-swarm'}/testcases`"
+                  :placeholder="'configs/profiles/' + (profileDraft.id || 'my-swarm') + '/testcases'"
                 />
               </div>
               <div class="field-row">
@@ -132,7 +140,7 @@
           <div class="section-card">
             <div class="card-bar">
               <div>
-                <h3>外部联动桌面工具 (`external_tools`)</h3>
+                <h3>外部联动桌面工具 (external_tools)</h3>
                 <p class="hint">配置后将在顶栏动态渲染工具启动按钮；配置触发关键字后可在运行匹配脚本时自动拉起。</p>
               </div>
               <button type="button" class="cd-btn small" @click="addExternalTool">+ 添加外部工具</button>
@@ -163,11 +171,11 @@
               </div>
               <div class="grid-3">
                 <div class="field-row">
-                  <label>工作目录 (`cwd`)</label>
+                  <label>工作目录 (cwd)</label>
                   <input v-model.trim="tool.cwd" placeholder="/path/to/tool/workdir" />
                 </div>
                 <div class="field-row">
-                  <label>可执行程序 (`command`)</label>
+                  <label>可执行程序 (command)</label>
                   <input v-model.trim="tool.command" placeholder="python3 或 node" />
                 </div>
                 <div class="field-row">
@@ -243,34 +251,34 @@
                 <h4>基础拓扑与分类属性</h4>
                 <div class="grid-3">
                   <div class="field-row">
-                    <label>节点中文名称 (`name`)</label>
+                    <label>节点中文名称 (name)</label>
                     <input v-model.trim="currentNode.name" placeholder="例如 1号侦察无人机" />
                   </div>
                   <div class="field-row">
-                    <label>唯一标识 (`slug`，字母数字短横线)</label>
+                    <label>唯一标识 (slug，字母数字短横线)</label>
                     <input v-model.trim="currentNode.slug" placeholder="例如 uav-recon-1" />
                   </div>
                   <div class="field-row">
-                    <label>节点职责描述 (`role`)</label>
+                    <label>节点职责描述 (role)</label>
                     <input v-model.trim="currentNode.role" placeholder="例如 广域侦察与航迹上报节点" />
                   </div>
                 </div>
 
                 <div class="grid-4">
                   <div class="field-row">
-                    <label>业务通信 IP (`ip`)</label>
+                    <label>业务通信 IP (ip)</label>
                     <input v-model.trim="currentNode.ip" placeholder="127.0.0.1" />
                   </div>
                   <div class="field-row">
-                    <label>管理端主机地址 (`host_ip`)</label>
+                    <label>管理端主机地址 (host_ip)</label>
                     <input v-model.trim="currentNode.host_ip" placeholder="127.0.0.1" />
                   </div>
                   <div class="field-row">
-                    <label>角色分类标签 (`category_label`)</label>
+                    <label>角色分类标签 (category_label)</label>
                     <input v-model.trim="currentNode.category_label" placeholder="例如 空中侦察节点" />
                   </div>
                   <div class="field-row">
-                    <label>类型编码 (`type`，可自定义)</label>
+                    <label>类型编码 (type，可自定义)</label>
                     <input v-model.trim="currentNode.type" list="node-type-presets" placeholder="RPI / VIS / UAV..." />
                     <datalist id="node-type-presets">
                       <option value="RPI" />
@@ -286,14 +294,14 @@
 
                 <div class="grid-3">
                   <div class="field-row">
-                    <label>泳道与徽标颜色 (`lane_color`)</label>
+                    <label>泳道与徽标颜色 (lane_color)</label>
                     <div class="color-pair">
                       <input type="color" v-model="currentNodeColorPicker" class="color-swatch" />
                       <input v-model.trim="currentNode.lane_color" placeholder="#2563EB" />
                     </div>
                   </div>
                   <div class="field-row">
-                    <label>扩展协议插件库 (`plugin_so`)</label>
+                    <label>扩展协议插件库 (plugin_so)</label>
                     <input v-model.trim="currentNode.plugin_so" list="plugin-so-presets" placeholder="留空则仅加载内置驱动" />
                     <datalist id="plugin-so-presets">
                       <option value="" />
@@ -303,7 +311,7 @@
                     </datalist>
                   </div>
                   <div class="field-row">
-                    <label>业务资源子树名 (`business_subtree`)</label>
+                    <label>业务资源子树名 (business_subtree)</label>
                     <input v-model.trim="currentNode.business_subtree" placeholder="协同业务状态" />
                   </div>
                 </div>
@@ -311,7 +319,7 @@
 
               <!-- Host Runtime Mode & Fault Injection Mode -->
               <div class="section-card compact">
-                <h4>宿主运行模式 (`runtime.mode`) 与故障注入载体 (`fault_injection`)</h4>
+                <h4>宿主运行模式 (runtime.mode) 与故障注入载体 (fault_injection)</h4>
                 <div class="grid-2">
                   <div class="field-row">
                     <label>宿主实例运行模式</label>
@@ -322,7 +330,7 @@
                     </select>
                   </div>
                   <div class="field-row">
-                    <label>网络故障注入模式 (`fault_injection.mode`)</label>
+                    <label>网络故障注入模式 (fault_injection.mode)</label>
                     <select v-model="currentNode.fault_injection.mode">
                       <option value="container">容器独立网卡 (container)</option>
                       <option value="host_nic">宿主机物理/虚拟网卡 (host_nic)</option>
@@ -334,11 +342,11 @@
                 <!-- Docker Fields -->
                 <div v-if="currentNode.runtime.mode === 'docker'" class="grid-2">
                   <div class="field-row">
-                    <label>主业务容器名称 (`container_name`)</label>
+                    <label>主业务容器名称 (container_name)</label>
                     <input v-model.trim="currentNodeContainerName" placeholder="例如 app-node-1" />
                   </div>
                   <div class="field-row">
-                    <label>附属缓存容器 (`aux_container`，可选)</label>
+                    <label>附属缓存容器 (aux_container，可选)</label>
                     <input v-model.trim="currentNode.runtime.aux_container" placeholder="留空则无附属容器" />
                   </div>
                 </div>
@@ -346,7 +354,7 @@
                 <!-- Systemd Fields -->
                 <div v-else-if="currentNode.runtime.mode === 'systemd'" class="grid-2">
                   <div class="field-row">
-                    <label>Systemd 服务单元名 (`unit_name`)</label>
+                    <label>Systemd 服务单元名 (unit_name)</label>
                     <input v-model.trim="currentNode.runtime.unit_name" placeholder="例如 swarm-agent@1.service" />
                   </div>
                 </div>
@@ -355,21 +363,21 @@
                 <template v-else>
                   <div class="grid-2">
                     <div class="field-row">
-                      <label>进程命令行匹配串 (`process_match`)</label>
+                      <label>进程命令行匹配串 (process_match)</label>
                       <input v-model.trim="currentNode.runtime.process_match" placeholder="例如 worker.py --role uav-1" />
                     </div>
                     <div class="field-row">
-                      <label>PID 文件路径 (`pid_file`，可选)</label>
+                      <label>PID 文件路径 (pid_file，可选)</label>
                       <input v-model.trim="currentNode.runtime.pid_file" placeholder="runtime/mock_swarm/uav-1.pid" />
                     </div>
                   </div>
                   <div class="grid-2">
                     <div class="field-row">
-                      <label>进程拉起命令 (`start_cmd`，可选)</label>
+                      <label>进程拉起命令 (start_cmd，可选)</label>
                       <input v-model.trim="currentNode.runtime.start_cmd" placeholder="python3 scripts/mock_air_ground_worker.py --role uav-1" />
                     </div>
                     <div class="field-row">
-                      <label>工作目录 (`workdir`)</label>
+                      <label>工作目录 (workdir)</label>
                       <input v-model.trim="currentNode.runtime.workdir" placeholder="/home/mars/thesis-project" />
                     </div>
                   </div>
@@ -377,18 +385,18 @@
 
                 <div v-if="currentNode.fault_injection.mode === 'host_nic'" class="grid-2">
                   <div class="field-row">
-                    <label>受控业务网卡名 (`net_iface`，自动保护 SSH 22 与管理端口 10087)</label>
+                    <label>受控业务网卡名 (net_iface，自动保护 SSH 22 与管理端口 10087)</label>
                     <input v-model.trim="currentNode.fault_injection.net_iface" placeholder="例如 eth1 或 ens33" />
                   </div>
                 </div>
 
                 <div v-if="currentNode.plugin_so === 'libjson_telemetry_ext.so'" class="grid-2">
                   <div class="field-row">
-                    <label>JSON 遥测状态文件路径 (`state_file`)</label>
+                    <label>JSON 遥测状态文件路径 (state_file)</label>
                     <input v-model.trim="currentNode.state_file" placeholder="/home/mars/thesis-project/runtime/mock_swarm/node.json" />
                   </div>
                   <div class="field-row">
-                    <label>本地控制 HTTP 端口 (`control_http_port`，0 为不使用)</label>
+                    <label>本地控制 HTTP 端口 (control_http_port，0 为不使用)</label>
                     <input type="number" v-model.number="currentNode.control_http_port" placeholder="19101" />
                   </div>
                 </div>
@@ -397,7 +405,7 @@
               <!-- Watched Attributes -->
               <div class="section-card compact">
                 <div class="card-bar">
-                  <h4>监控属性映射 (`watched_attributes`: {{ currentNode.watched_attributes.length }})</h4>
+                  <h4>监控属性映射 (watched_attributes: {{ currentNode.watched_attributes.length }})</h4>
                   <button type="button" class="cd-btn small" @click="addWatchedAttr">+ 添加属性</button>
                 </div>
                 <div v-if="currentNode.watched_attributes.length === 0" class="empty-hint">
@@ -407,8 +415,8 @@
                   <table class="mini-tbl">
                     <thead>
                       <tr>
-                        <th>源字段路径 (`source_path`)</th>
-                        <th>资源树属性名 (`local_name`)</th>
+                        <th>源字段路径 (source_path)</th>
+                        <th>资源树属性名 (local_name)</th>
                         <th>数据类型</th>
                         <th>默认值</th>
                         <th></th>
@@ -439,7 +447,7 @@
               <!-- Watched DataTables -->
               <div class="section-card compact">
                 <div class="card-bar">
-                  <h4>监控结构化数据表 (`watched_tables`: {{ currentNode.watched_tables.length }})</h4>
+                  <h4>监控结构化数据表 (watched_tables: {{ currentNode.watched_tables.length }})</h4>
                   <button type="button" class="cd-btn small" @click="addWatchedTable">+ 添加数据表</button>
                 </div>
                 <div v-if="currentNode.watched_tables.length === 0" class="empty-hint">
@@ -452,20 +460,20 @@
                   </div>
                   <div class="grid-3">
                     <div class="field-row">
-                      <label>源路径 (`source_path`)</label>
+                      <label>源路径 (source_path)</label>
                       <input v-model.trim="wt.source_path" placeholder="command_receipts" />
                     </div>
                     <div class="field-row">
-                      <label>资源树表名 (`local_name`)</label>
+                      <label>资源树表名 (local_name)</label>
                       <input v-model.trim="wt.local_name" placeholder="协同指令回执表" />
                     </div>
                     <div class="field-row">
-                      <label>最大缓存行数 (`row_limit`)</label>
+                      <label>最大缓存行数 (row_limit)</label>
                       <input type="number" min="1" v-model.number="wt.row_limit" />
                     </div>
                   </div>
                   <div class="field-row">
-                    <label>列定义（格式 `列名:类型` 逗号分隔，类型支持 Int / Double / String / Bool）</label>
+                    <label>列定义（格式 列名:类型 逗号分隔，类型支持 Int / Double / String / Bool）</label>
                     <input v-model="wt.columnsText" placeholder="seq:Int, timestamp_ms:Int, cmd_type:String, status:String" />
                   </div>
                 </div>
@@ -480,7 +488,7 @@
           <div class="section-card">
             <div class="card-bar">
               <div>
-                <h3>环境预设装配方案 (`assembly_presets`)</h3>
+                <h3>环境预设装配方案 (assembly_presets)</h3>
                 <p class="hint">配置后将在「1. 环境与资源装配」顶部动态渲染一键环境重置/角色装配按钮。</p>
               </div>
               <div class="bar-btns">
@@ -507,34 +515,34 @@
                 </div>
                 <div class="grid-4">
                   <div class="field-row">
-                    <label>预设标识 (`id`)</label>
+                    <label>预设标识 (id)</label>
                     <input v-model.trim="pr.id" placeholder="STD" />
                   </div>
                   <div class="field-row">
-                    <label>按钮文案 (`label`)</label>
+                    <label>按钮文案 (label)</label>
                     <input v-model.trim="pr.label" placeholder="标准编队装配" />
                   </div>
                   <div class="field-row">
-                    <label>执行目标节点 (`target_node`)</label>
+                    <label>执行目标节点 (target_node)</label>
                     <input v-model.trim="pr.target_node" placeholder="地面指挥站" />
                   </div>
                   <div class="field-row">
-                    <label>超时毫秒 (`timeout_ms`)</label>
+                    <label>超时毫秒 (timeout_ms)</label>
                     <input type="number" min="1000" step="1000" v-model.number="pr.timeout_ms" />
                   </div>
                 </div>
                 <div class="grid-2">
                   <div class="field-row">
-                    <label>调用命令路径 (`command_path`)</label>
+                    <label>调用命令路径 (command_path)</label>
                     <input v-model.trim="pr.command_path" placeholder="/root/地面指挥站/协同业务状态/执行空地集群预设装配" />
                   </div>
                   <div class="field-row">
-                    <label>调用参数 JSON (`args`)</label>
+                    <label>调用参数 JSON (args)</label>
                     <input v-model="pr.argsText" placeholder='{"preset_mode": "STANDARD"}' />
                   </div>
                 </div>
                 <div class="field-row">
-                  <label>方案说明 (`description`)</label>
+                  <label>方案说明 (description)</label>
                   <input v-model.trim="pr.description" placeholder="说明该预设方案对集群节点角色与缓存的重置行为" />
                 </div>
               </div>
@@ -547,7 +555,7 @@
           <div class="section-card">
             <div class="card-bar">
               <div>
-                <h3>定量评估指标计算规则 (`metric_rules`)</h3>
+                <h3>定量评估指标计算规则 (metric_rules)</h3>
                 <p class="hint">配置测试运行结束时由中心节点自动配对解算的二维空间定位误差（RMSE/MAE/Max）或故障恢复时延指标。</p>
               </div>
               <div class="bar-btns">
@@ -579,31 +587,31 @@
                 <template v-if="mr.type === 'spatial_error_2d'">
                   <div class="grid-3">
                     <div class="field-row">
-                      <label>指标前缀 (`name_prefix`)</label>
+                      <label>指标前缀 (name_prefix)</label>
                       <input v-model.trim="mr.name_prefix" placeholder="协同跟踪" />
                     </div>
                     <div class="field-row">
-                      <label>派生误差曲线路径 (`derived_sample_path`)</label>
+                      <label>派生误差曲线路径 (derived_sample_path)</label>
                       <input v-model.trim="mr.derived_sample_path" placeholder="/root/中心评估指标/协同跟踪定位误差m" />
                     </div>
                     <div class="field-row">
-                      <label>达标阈值 (`threshold`, 单位 {{ mr.unit || 'm' }})</label>
+                      <label>达标阈值 (threshold, 单位 {{ mr.unit || 'm' }})</label>
                       <input type="number" step="0.5" v-model.number="mr.threshold" />
                     </div>
                   </div>
                   <div class="grid-2">
                     <div class="field-row">
-                      <label>参考基准 X 路径 (`truth_x_path`)</label>
+                      <label>参考基准 X 路径 (truth_x_path)</label>
                       <input v-model.trim="mr.truth_x_path" placeholder="/root/地面指挥站/协同业务状态/目标东向基准m" />
                     </div>
                     <div class="field-row">
-                      <label>参考基准 Y 路径 (`truth_y_path`)</label>
+                      <label>参考基准 Y 路径 (truth_y_path)</label>
                       <input v-model.trim="mr.truth_y_path" placeholder="/root/地面指挥站/协同业务状态/目标北向基准m" />
                     </div>
                   </div>
                   <div class="grid-3">
                     <div class="field-row">
-                      <label>待评节点名 (`candidate_sources[0].node`)</label>
+                      <label>待评节点名 (candidate_sources[0].node)</label>
                       <input v-model.trim="mr.primary_node" placeholder="侦察无人车" />
                     </div>
                     <div class="field-row">
@@ -620,15 +628,15 @@
                 <template v-else-if="mr.type === 'fault_recovery_latency'">
                   <div class="grid-3">
                     <div class="field-row">
-                      <label>故障检出属性后缀 (`detect_attr_suffix`)</label>
+                      <label>故障检出属性后缀 (detect_attr_suffix)</label>
                       <input v-model.trim="mr.detect_attr_suffix" placeholder="协同接管激活" />
                     </div>
                     <div class="field-row">
-                      <label>恢复完成属性后缀 (`recovery_attr_suffix`)</label>
+                      <label>恢复完成属性后缀 (recovery_attr_suffix)</label>
                       <input v-model.trim="mr.recovery_attr_suffix" placeholder="协同接管激活" />
                     </div>
                     <div class="field-row">
-                      <label>恢复耗时指标名称 (`recovery_metric_name`)</label>
+                      <label>恢复耗时指标名称 (recovery_metric_name)</label>
                       <input v-model.trim="mr.recovery_metric_name" placeholder="自主接管恢复耗时" />
                     </div>
                   </div>
@@ -636,7 +644,7 @@
 
                 <template v-else>
                   <div class="field-row">
-                    <label>高级规则 JSON（`{{ mr.type }}`）</label>
+                    <label>高级规则 JSON（{{ mr.type }}）</label>
                     <textarea v-model="mr.rawJsonText" class="code-area" rows="5" spellcheck="false"></textarea>
                   </div>
                 </template>
@@ -665,6 +673,7 @@
       </footer>
     </aside>
   </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -672,8 +681,15 @@ import { ref, computed, watch } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import * as api from '@/services/centerApi'
 import { pushToast, requestConfirm } from '@/utils/uxFeedback'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 
 const store = useTestPlatformStore()
+const drawerEl = ref<HTMLElement | null>(null)
+
+useDismissibleLayer(() => store.clusterConfigDrawerOpen, {
+  onClose: () => handleClose(),
+  initialFocus: () => drawerEl.value
+})
 
 const loading = ref(false)
 const saving = ref(false)
@@ -1466,7 +1482,7 @@ function handleClose() {
   inset: 0;
   background: rgba(15, 23, 42, 0.38);
   backdrop-filter: blur(2px);
-  z-index: 260;
+  z-index: var(--z-cluster-drawer, 600);
   display: flex;
   justify-content: flex-end;
 }
@@ -1484,12 +1500,13 @@ function handleClose() {
 
 .cd-header {
   background: #FFFFFF;
-  padding: 14px 18px;
+  padding: 12px 18px;
   border-bottom: 1px solid #E2E8F0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   flex-shrink: 0;
 }
 
@@ -1508,6 +1525,7 @@ function handleClose() {
 .cd-hdr-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
 }
@@ -1571,6 +1589,8 @@ function handleClose() {
   padding: 8px 18px 0;
   background: #FFFFFF;
   border-bottom: 1px solid #E2E8F0;
+  overflow-x: auto;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
@@ -1952,11 +1972,12 @@ function handleClose() {
 .cd-footer {
   background: #FFFFFF;
   border-top: 1px solid #E2E8F0;
-  padding: 12px 18px;
+  padding: 10px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   flex-shrink: 0;
 }
 
@@ -1979,5 +2000,30 @@ function handleClose() {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+@media (max-width: 960px) {
+  .grid-4 {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .grid-3 {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .nodes-split-pane {
+    flex-direction: column;
+  }
+  .nodes-sidebar {
+    width: 100%;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 680px) {
+  .grid-4,
+  .grid-3,
+  .grid-2 {
+    grid-template-columns: 1fr !important;
+  }
 }
 </style>

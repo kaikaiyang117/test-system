@@ -30,10 +30,14 @@
 ├── configs/                  # 多被测集群配置档注册表 (profiles.json)、中心配置 (center.json)、默认海战8节点配置与通用空地4节点进程簇配置 (profiles/generic-air-ground-4node/)
 ├── testcases/                # 快速回归用例 (tc01 ~ tc06)、1:1 等速标准实验场景 (sc01 ~ sc04) 与离线标准航迹数据集 (datasets/)
 ├── scripts/                  # 集群一键启停、五阶段基线回归、三阶段时间编排验收与表8能力基准套件 (run_benchmark_suite.py)
-└── runtime/                  # 运行日志、PID、SQLite 测试记录库 (test_records.db) 与基准评测报告 (benchmarks/)
+├── runtime/                  # 运行日志、PID、SQLite 测试记录库 (test_records.db) 与基准评测报告 (benchmarks/)
+├── architecture.svg          # 系统总体架构矢量图 (同步导出高清位图 architecture.png)
+└── start.sh                  # 根目录一键启动/状态巡检/停止全套系统的入口脚本
 ```
 
 ## 2. 架构通信与节点并发控制机制
+
+![面向无人群分布式软件簇的非侵入式测试控制系统总体架构图](architecture.svg)
 
 - **中心控制节点 (`test_center` × 1)**：
   - `HTTP 10088`：向桌面客户端提供正式测试 DSL 编译与静态语义检查、启停控制、单步调试、手动操作命令转发、分层判定结论及定量评估指标（`computed_metrics`）历史报告查询接口；
@@ -64,6 +68,21 @@
 | `sc04` | `sc04_runtime_fault_takeover_and_compound_netem.tdsl` | 运行期故障注入容错与复合抗扰：`300.0 s` 南侧伴随艇失能、`3号无人艇` 分层就绪核验与动态角色重绑定、过渡期 `4.0 s` 复合弱网抗扰配对与本地实时门控、阵位恢复与 `binding_version=2` 移交核验 |
 
 ## 4. 编译与运行说明
+
+### 4.0 根目录一键启动全套系统
+
+```bash
+cd /home/mars/thesis-project
+
+# 一键启动（自动检查/编译后端、唤醒被测容器、启动 1+8 集群、打开测试控制桌面端与三维仿真视窗）
+./start.sh
+
+# 查看当前后端集群、受控节点、前端窗口与被测容器在线状态
+./start.sh --status
+
+# 一键停止桌面客户端、三维仿真视窗与全部后台测试服务
+./start.sh --stop
+```
 
 ### 4.1 编译 C++17 后端与动态扩展库
 

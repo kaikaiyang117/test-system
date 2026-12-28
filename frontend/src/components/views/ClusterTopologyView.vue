@@ -6,12 +6,12 @@
         <div class="readiness-pill" :class="{ ready: allNodesOnline }">
           <span class="rp-dot"></span>
           <span class="rp-label">受控节点在线</span>
-          <strong class="rp-val">{{ store.onlineNodeCount }} / {{ store.nodes.length }}</strong>
+          <strong class="rp-val tabular-nums">{{ store.onlineNodeCount }} / {{ store.nodes.length }}</strong>
         </div>
 
         <div class="readiness-pill" :class="{ ready: allBusinessContainersRunning }">
           <span class="rp-label">业务实例运行</span>
-          <strong class="rp-val">{{ runningBusinessContainerCount }} / {{ totalBusinessNodeCount }}</strong>
+          <strong class="rp-val tabular-nums">{{ runningBusinessContainerCount }} / {{ totalBusinessNodeCount }}</strong>
         </div>
 
         <div v-if="simNode" class="readiness-pill" :class="{ ready: simNodeOnline }">
@@ -21,7 +21,7 @@
 
         <div v-if="totalClusterFaults > 0" class="readiness-pill fault-warn">
           <span class="rp-label">当前激活故障</span>
-          <strong class="rp-val">{{ totalClusterFaults }} 项</strong>
+          <strong class="rp-val tabular-nums">{{ totalClusterFaults }} 项</strong>
         </div>
       </div>
 
@@ -121,7 +121,7 @@
     <div ref="step1BodyRef" class="step1-body">
       <div ref="leftColRef" class="topology-main-col">
         <!-- Star Topology SVG Card -->
-        <div class="topo-canvas-card" :style="{ flex: `0 0 calc(${topoTopRatio}% - 5px)` }">
+        <div class="topo-canvas-card" :style="{ flex: `0 0 calc(${effectiveTopoTopRatio}% - 5px)` }">
           <div class="card-hdr">
             <div class="hdr-titles">
               <strong>星型测试控制拓扑视图</strong>
@@ -214,7 +214,15 @@
 
               <!-- Center Orchestration Hub -->
               <circle cx="460" cy="210" r="82" fill="url(#hubGlowLight)" />
-              <g class="hub-group" @click="handleSelectTopoNode('ALL', false)">
+              <g
+                class="hub-group"
+                tabindex="0"
+                role="button"
+                aria-label="中心编排控制端，点击检视全局汇总资源树"
+                @click="handleSelectTopoNode('ALL', false)"
+                @keydown.enter.prevent="handleSelectTopoNode('ALL', false)"
+                @keydown.space.prevent="handleSelectTopoNode('ALL', false)"
+              >
                 <rect
                   x="376"
                   y="179"
@@ -238,7 +246,12 @@
                 v-for="pos in positionedNodes"
                 :key="pos.node.name"
                 class="managed-node"
+                tabindex="0"
+                role="button"
+                :aria-label="`${pos.node.name} (${pos.node.online ? '在线' : '离线'})，点击检视节点资源树`"
                 @click="handleSelectTopoNode(pos.node.name, true)"
+                @keydown.enter.prevent="handleSelectTopoNode(pos.node.name, true)"
+                @keydown.space.prevent="handleSelectTopoNode(pos.node.name, true)"
               >
                 <rect
                   :x="pos.x - 88"
@@ -277,7 +290,7 @@
                   :x="pos.x + 56"
                   :y="pos.y - 11.5"
                   text-anchor="middle"
-                  font-size="9.5"
+                  font-size="10.2"
                   font-weight="600"
                   :fill="typeTextColor(pos.node)"
                 >
@@ -290,7 +303,7 @@
                 </text>
 
                 <!-- Container CPU% & Memory MB -->
-                <text :x="pos.x - 76" :y="pos.y + 23" font-size="10" fill="#64748B">
+                <text :x="pos.x - 76" :y="pos.y + 23" font-size="10.5" fill="#64748B">
                   CPU {{ fmtNodeCpu(pos.node) }} · 内存 {{ fmtNodeMem(pos.node) }}
                 </text>
 
@@ -310,7 +323,7 @@
                     :x="pos.x + 56"
                     :y="pos.y - 30"
                     text-anchor="middle"
-                    font-size="9.5"
+                    font-size="10.2"
                     font-weight="700"
                     fill="#C2410C"
                   >
@@ -355,16 +368,19 @@
                 <tr
                   v-for="n in store.nodes"
                   :key="n.name"
+                  tabindex="0"
                   :class="{ selected: store.selectedNodeName === n.name }"
                   @click="store.selectNode(n.name, true)"
+                  @keydown.enter.prevent="store.selectNode(n.name, true)"
+                  @keydown.space.prevent="store.selectNode(n.name, true)"
                 >
-                  <td class="bold">
+                  <td class="bold nowrap-cell">
                     <span>{{ n.name }}</span>
                     <span v-if="activeFaultMap[n.name] > 0" class="row-fault-tag">
                       激活故障 {{ activeFaultMap[n.name] }}
                     </span>
                   </td>
-                  <td>
+                  <td class="nowrap-cell">
                     <span
                       class="role-tag"
                       :style="{ background: typeBgColor(n), color: typeTextColor(n) }"
@@ -372,11 +388,11 @@
                       {{ typeBadge(n) }}
                     </span>
                   </td>
-                  <td>{{ sanitizeDisplayText(n.role) }}</td>
-                  <td class="mono">{{ n.ip }}</td>
-                  <td class="svc-cell">{{ formatServiceStatus(n) }}</td>
-                  <td class="mono">{{ fmtNodeCpu(n) }} / {{ fmtNodeMem(n) }}</td>
-                  <td>
+                  <td class="ellipsis-cell" :title="sanitizeDisplayText(n.role)">{{ sanitizeDisplayText(n.role) }}</td>
+                  <td class="mono nowrap-cell">{{ n.ip }}</td>
+                  <td class="svc-cell ellipsis-cell" :title="formatServiceStatus(n)">{{ formatServiceStatus(n) }}</td>
+                  <td class="mono nowrap-cell">{{ fmtNodeCpu(n) }} / {{ fmtNodeMem(n) }}</td>
+                  <td class="nowrap-cell">
                     <span class="online-pill" :class="{ on: n.online }">
                       {{ n.online ? '在线' : '离线' }}
                     </span>
@@ -401,7 +417,7 @@
       <div
         v-show="showRightTree"
         class="right-tree-shell"
-        :style="{ width: rightTreeWidth + 'px' }"
+        :style="{ width: effectiveRightTreeWidth + 'px' }"
       >
         <NodeResourceManualPanel />
       </div>
@@ -420,7 +436,7 @@ import type { ManagedNodeStatus, AssemblyPresetConfig } from '@/types/platform'
 import type { TreeNode } from '@/types/tree'
 import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.vue'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
-import { usePersistedPaneSize } from '@/utils/resizableLayout'
+import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
 
 const store = useTestPlatformStore()
 
@@ -428,6 +444,9 @@ const showRightTree = ref(true)
 const step1BodyRef = ref<HTMLElement | null>(null)
 const leftColRef = ref<HTMLElement | null>(null)
 const starSvgRef = ref<SVGSVGElement | null>(null)
+
+const { width: step1BodyWidth } = useElementSize(step1BodyRef, 1440, 820)
+const { height: leftColHeight } = useElementSize(leftColRef, 1020, 760)
 
 const TOPO_VIEWBOX_W = 920
 const TOPO_VIEWBOX_H = 420
@@ -590,7 +609,7 @@ const {
   size: rightTreeWidth,
   setSize: setRightTreeWidth,
   resetSize: resetRightTreeWidth
-} = usePersistedPaneSize('layout.step1.treeWidth', 368, 260, 780)
+} = usePersistedPaneSize('layout.step1.treeWidth', 368, 250, 780)
 
 const {
   size: topoTopRatio,
@@ -598,21 +617,36 @@ const {
   resetSize: resetTopoTopRatio
 } = usePersistedPaneSize('layout.step1.topoTopPct', 56, 24, 78)
 
+const effectiveRightTreeWidth = computed(() =>
+  clampSize(
+    rightTreeWidth.value,
+    250,
+    Math.max(250, Math.min(780, Math.round(step1BodyWidth.value - 380)))
+  )
+)
+
+const effectiveTopoTopRatio = computed(() => {
+  const totalH = Math.max(340, leftColHeight.value)
+  const minPct = Math.min(46, Math.max(24, (165 / totalH) * 100))
+  const maxPct = Math.max(54, Math.min(78, ((totalH - 145) / totalH) * 100))
+  return clampSize(topoTopRatio.value, minPct, maxPct)
+})
+
 let treeSplitOrigin = 368
 function onTreeSplitStart() {
-  treeSplitOrigin = rightTreeWidth.value
+  treeSplitOrigin = effectiveRightTreeWidth.value
 }
 function onTreeSplitMove(offsetPx: number) {
-  const bodyW = step1BodyRef.value?.clientWidth || 1440
-  setRightTreeWidth(treeSplitOrigin - offsetPx, Math.max(280, bodyW - 420))
+  const bodyW = step1BodyRef.value?.clientWidth || step1BodyWidth.value || 1440
+  setRightTreeWidth(treeSplitOrigin - offsetPx, Math.max(250, bodyW - 380))
 }
 
 let topoRowSplitOrigin = 56
 function onTopoRowSplitStart() {
-  topoRowSplitOrigin = topoTopRatio.value
+  topoRowSplitOrigin = effectiveTopoTopRatio.value
 }
 function onTopoRowSplitMove(offsetPx: number) {
-  const colH = leftColRef.value?.clientHeight || 720
+  const colH = leftColRef.value?.clientHeight || leftColHeight.value || 720
   const deltaPct = (offsetPx / Math.max(240, colH)) * 100
   setTopoTopRatio(topoRowSplitOrigin + deltaPct)
 }
@@ -1495,8 +1529,11 @@ async function clearAllOnlineNodeFaults() {
   cursor: pointer;
 }
 
-.managed-node:hover rect:first-of-type {
+.managed-node:hover rect:first-of-type,
+.managed-node:focus-visible rect:first-of-type,
+.hub-group:focus-visible rect:first-of-type {
   stroke: #1D6FE2;
+  stroke-width: 2.4px;
 }
 
 .table-wrap {
@@ -1519,7 +1556,56 @@ async function clearAllOnlineNodeFaults() {
   text-align: left;
   padding: 7px 12px;
   border-bottom: 1px solid var(--border);
+  white-space: nowrap;
   z-index: 1;
+}
+
+.nowrap-cell {
+  white-space: nowrap;
+}
+
+.ellipsis-cell {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-height: 660px) {
+  .topology-main-col {
+    overflow-y: auto;
+  }
+  .topo-canvas-card {
+    min-height: 240px;
+  }
+  .node-table-card {
+    min-height: 200px;
+  }
+}
+
+@media (max-width: 900px) {
+  .step1-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .step1-body > :deep(.pane-splitter.is-vertical) {
+    display: none;
+  }
+  .topology-main-col {
+    min-width: 0;
+    flex: 0 0 auto;
+  }
+  .topo-canvas-card {
+    flex: 0 0 320px !important;
+  }
+  .node-table-card {
+    flex: 0 0 260px;
+  }
+  .right-tree-shell {
+    width: 100% !important;
+    height: 360px;
+    border-top: 1px solid var(--border);
+  }
 }
 
 .node-grid td {

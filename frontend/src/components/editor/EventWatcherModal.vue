@@ -1,66 +1,75 @@
 <template>
-  <div class="modal-mask" v-if="visible" @click.self="$emit('close')">
-    <div class="watcher-modal">
-      <div class="modal-hdr">
-        <h3>{{ mode === 'edit' ? `编辑后台事件触发器 [${targetWatcher?.watcher_id}]` : '新增后台事件触发器' }}</h3>
-        <button class="close-x" @click="$emit('close')" title="关闭">✕</button>
-      </div>
+  <Teleport to="body">
+    <div
+      class="modal-mask"
+      v-if="visible"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="watcher-edit-modal-title"
+      @click.self="$emit('close')"
+    >
+      <div class="watcher-modal" ref="modalCardRef" tabindex="-1">
+        <div class="modal-hdr">
+          <h3 id="watcher-edit-modal-title">{{ mode === 'edit' ? `编辑后台事件触发器 [${targetWatcher?.watcher_id}]` : '新增后台事件触发器' }}</h3>
+          <button type="button" class="close-x" @click="$emit('close')" aria-label="关闭事件触发器编辑弹窗" title="关闭 (Esc)">✕</button>
+        </div>
 
-      <div class="modal-body">
-        <!-- Section 1: Watcher Identity, Stage, Monitor Node & Delay -->
-        <div class="sec-box">
-          <div class="sec-title">1. 状态监听与触发条件配置</div>
+        <div class="modal-body">
+          <!-- Section 1: Watcher Identity, Stage, Monitor Node & Delay -->
+          <div class="sec-box">
+            <div class="sec-title">1. 状态监听与触发条件配置</div>
 
-          <div class="form-grid-2">
-            <div class="form-row">
-              <label>触发器唯一标识</label>
-              <input v-model.trim="form.watcherId" placeholder="例如 W1, W_FUSION, W_FAULT" />
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="watcher-modal-id">触发器唯一标识</label>
+                <input id="watcher-modal-id" v-model.trim="form.watcherId" placeholder="例如 W1, W_FUSION, W_FAULT" />
+              </div>
+              <div class="form-row">
+                <label for="watcher-modal-stage">所属测试阶段</label>
+                <select id="watcher-modal-stage" v-model="form.stage">
+                  <option value="环境准备">环境准备</option>
+                  <option value="测试执行">测试执行</option>
+                  <option value="环境清理">环境清理</option>
+                </select>
+              </div>
             </div>
-            <div class="form-row">
-              <label>所属测试阶段</label>
-              <select v-model="form.stage">
-                <option value="环境准备">环境准备</option>
-                <option value="测试执行">测试执行</option>
-                <option value="环境清理">环境清理</option>
-              </select>
-            </div>
-          </div>
 
-          <div class="form-grid-2">
-            <div class="form-row">
-              <label>监测受控节点 (用于筛选资源树路径)</label>
-              <select v-model="form.monitorNodeName">
-                <option v-for="n in mergedNodeOptions" :key="'mon-' + n" :value="n">{{ n }}</option>
-              </select>
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="watcher-modal-node">监测受控节点 (用于筛选资源树路径)</label>
+                <select id="watcher-modal-node" v-model="form.monitorNodeName">
+                  <option v-for="n in mergedNodeOptions" :key="'mon-' + n" :value="n">{{ n }}</option>
+                </select>
+              </div>
+              <div class="form-row">
+                <label for="watcher-modal-delay">触发延迟 (ms，0 为立即触发)</label>
+                <input id="watcher-modal-delay" type="number" min="0" step="50" v-model.number="form.delayMs" placeholder="200" />
+              </div>
             </div>
-            <div class="form-row">
-              <label>触发延迟 (ms，0 为立即触发)</label>
-              <input type="number" min="0" step="50" v-model.number="form.delayMs" placeholder="200" />
-            </div>
-          </div>
 
-          <!-- Condition Expression with /root/ Resource Path Autocomplete -->
-          <div class="form-row path-field-wrap">
-            <div class="lbl-bar">
-              <label>触发条件表达式 (输入 /root/ 搜索全局观测路径)</label>
-              <button
-                v-if="selectedTreePath"
-                type="button"
-                class="link-btn"
-                @click="insertConditionPath(selectedTreePath)"
-              >
-                填入资源树选中路径
-              </button>
-            </div>
-            <div class="path-combo">
-              <input
-                ref="condInputEl"
-                v-model="form.conditionText"
-                placeholder="/root/<节点名>/<属性> == 1"
-                @focus="showCondDropdown = true"
-                @input="showCondDropdown = true"
-                @blur="hideCondDropdownSoon"
-              />
+            <!-- Condition Expression with /root/ Resource Path Autocomplete -->
+            <div class="form-row path-field-wrap">
+              <div class="lbl-bar">
+                <label for="watcher-modal-cond">触发条件表达式 (输入 /root/ 搜索全局观测路径)</label>
+                <button
+                  v-if="selectedTreePath"
+                  type="button"
+                  class="link-btn"
+                  @click="insertConditionPath(selectedTreePath)"
+                >
+                  填入资源树选中路径
+                </button>
+              </div>
+              <div class="path-combo">
+                <input
+                  id="watcher-modal-cond"
+                  ref="condInputEl"
+                  v-model="form.conditionText"
+                  placeholder="/root/<节点名>/<属性> == 1"
+                  @focus="showCondDropdown = true"
+                  @input="showCondDropdown = true"
+                  @blur="hideCondDropdownSoon"
+                />
               <div class="path-dropdown" v-if="showCondDropdown && filteredConditionSuggestions.length > 0">
                 <div
                   v-for="item in filteredConditionSuggestions"
@@ -250,10 +259,12 @@
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 import type {
   StageName,
   EventWatcherSpec,
@@ -284,12 +295,26 @@ const emit = defineEmits<{
   submit: [watcher: EventWatcherSpec]
 }>()
 
+const modalCardRef = ref<HTMLElement | null>(null)
 const condInputEl = ref<HTMLInputElement | null>(null)
 const showCondDropdown = ref(false)
 const showActionDropdown = ref(false)
 const validationError = ref('')
 let condBlurTimer: ReturnType<typeof setTimeout> | null = null
 let actBlurTimer: ReturnType<typeof setTimeout> | null = null
+
+useDismissibleLayer(() => props.visible, {
+  onClose: () => emit('close'),
+  canEscape: () => {
+    if (showCondDropdown.value || showActionDropdown.value) {
+      showCondDropdown.value = false
+      showActionDropdown.value = false
+      return false
+    }
+    return true
+  },
+  initialFocus: () => modalCardRef.value
+})
 
 const form = ref({
   watcherId: 'W1',
@@ -931,7 +956,7 @@ function handleConfirm() {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1010;
+  z-index: var(--z-modal-top, 1100);
 }
 
 .watcher-modal {
@@ -964,13 +989,21 @@ function handleConfirm() {
 }
 
 .close-x {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
+  border-radius: var(--radius-sm);
   color: #64748B;
   font-size: 15px;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .close-x:hover {
+  background: #E2E8F0;
   color: #0F172A;
 }
 

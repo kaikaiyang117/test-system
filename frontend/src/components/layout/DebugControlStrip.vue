@@ -138,14 +138,15 @@ function viewReport() {
 
 <style scoped>
 .debug-strip {
-  height: 40px;
+  min-height: 40px;
   background: #F8FAFC;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
-  gap: 12px;
+  flex-wrap: wrap;
+  padding: 5px 14px;
+  gap: 8px 12px;
   flex-shrink: 0;
   font-size: 12px;
 }

@@ -46,7 +46,7 @@
           <span class="lg-item"><i class="lg-swatch fault"></i>故障扰动</span>
           <span class="lg-item" v-if="mode === 'plan'"><i class="lg-swatch sample"></i>持续采样覆盖</span>
           <span class="lg-item" v-if="mode === 'runtime'"><i class="lg-swatch fault-band"></i>故障持续窗口</span>
-          <span class="lg-item"><i class="lg-swatch event"></i>⚡ 事件 / ⑂ 分支</span>
+          <span class="lg-item"><i class="lg-swatch event"></i><UiIcon name="bolt" :size="11" /> 事件 / ⑂ 分支</span>
         </div>
 
         <div class="swimlane-actions">
@@ -118,7 +118,7 @@
             title="导出 2x 高清白底论文泳道插图 (.png)"
             @click="exportSwimlanePng"
           >
-            ⬇ 导出 PNG
+            <UiIcon name="download" :size="12" /> 导出 PNG
           </button>
           <button
             type="button"
@@ -127,7 +127,7 @@
             title="导出矢量白底跨节点泳道图 (.svg)"
             @click="exportSwimlaneSvg"
           >
-            ⬇ SVG
+            <UiIcon name="download" :size="12" /> SVG
           </button>
         </div>
       </div>
@@ -718,6 +718,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
+import UiIcon from '@/components/common/UiIcon.vue'
 import type {
   SwimlaneTimelineProps,
   FlowGraphNode,
@@ -2957,7 +2958,7 @@ const swimlanePlanRevSummary = computed(() => {
 
 .swimlane-tooltip {
   position: absolute;
-  z-index: 40;
+  z-index: var(--z-floating, 60);
   max-width: 320px;
   padding: 8px 11px;
   background: #FFFFFF;

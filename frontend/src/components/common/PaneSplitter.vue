@@ -8,8 +8,11 @@
     ]"
     :title="tooltipText"
     role="separator"
+    tabindex="0"
+    :aria-label="tooltipText"
     :aria-orientation="direction"
     @pointerdown="onPointerDown"
+    @keydown="onSplitterKeyDown"
     @dblclick.stop.prevent="emit('reset')"
   >
     <span class="splitter-grip" aria-hidden="true"></span>
@@ -109,6 +112,39 @@ function onPointerDown(ev: PointerEvent) {
   window.addEventListener('pointercancel', stopDrag)
 }
 
+function onSplitterKeyDown(ev: KeyboardEvent) {
+  const step = ev.shiftKey ? 60 : 24
+  if (props.direction === 'vertical') {
+    if (ev.key === 'ArrowLeft') {
+      ev.preventDefault()
+      emit('drag-start')
+      emit('drag-move', -step)
+      emit('drag-end')
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault()
+      emit('drag-start')
+      emit('drag-move', step)
+      emit('drag-end')
+    }
+  } else {
+    if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      emit('drag-start')
+      emit('drag-move', -step)
+      emit('drag-end')
+    } else if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      emit('drag-start')
+      emit('drag-move', step)
+      emit('drag-end')
+    }
+  }
+  if (ev.key === 'Home' || ev.key === 'Enter') {
+    ev.preventDefault()
+    emit('reset')
+  }
+}
+
 onBeforeUnmount(() => {
   stopDrag()
 })
@@ -121,7 +157,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 15;
+  z-index: var(--z-splitter, 20);
   touch-action: none;
   user-select: none;
   transition: background-color 0.14s ease;

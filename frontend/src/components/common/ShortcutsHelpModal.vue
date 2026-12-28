@@ -107,7 +107,7 @@
 
           <div class="shortcuts-footer">
             <span class="footer-hint">提示：非输入状态下按 <kbd>F1</kbd> 或 <kbd>?</kbd> 可随时唤出本指南</span>
-            <button type="button" class="shortcuts-ok-btn" @click="closeShortcutsHelp">
+            <button ref="okBtnRef" type="button" class="shortcuts-ok-btn" @click="closeShortcutsHelp">
               知道了
             </button>
           </div>
@@ -118,8 +118,30 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { shortcutsHelpVisible, closeShortcutsHelp, confirmState } from '@/utils/uxFeedback'
+
+const okBtnRef = ref<HTMLButtonElement | null>(null)
+let previousTriggerEl: HTMLElement | null = null
+
+watch(shortcutsHelpVisible, (visible) => {
+  if (visible) {
+    if (typeof document !== 'undefined') {
+      previousTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
+    nextTick(() => {
+      okBtnRef.value?.focus()
+    })
+  } else if (previousTriggerEl) {
+    const el = previousTriggerEl
+    previousTriggerEl = null
+    nextTick(() => {
+      if (typeof document !== 'undefined' && document.contains(el)) {
+        el.focus({ preventScroll: true })
+      }
+    })
+  }
+})
 
 function handleKeydown(ev: KeyboardEvent) {
   if (!shortcutsHelpVisible.value || confirmState.value.visible) return
@@ -143,7 +165,7 @@ onUnmounted(() => {
 .shortcuts-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9985;
+  z-index: var(--z-help, 9985);
   background: rgba(15, 23, 42, 0.34);
   display: flex;
   align-items: center;

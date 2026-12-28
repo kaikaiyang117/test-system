@@ -1,89 +1,98 @@
 <template>
-  <div class="modal-mask" v-if="visible" @click.self="$emit('close')">
-    <div class="step-modal">
-      <div class="modal-hdr">
-        <h3>{{ modalTitle }}</h3>
-        <button class="close-x" @click="$emit('close')" title="关闭">✕</button>
-      </div>
-
-      <div class="modal-body">
-        <!-- Row 1: Step ID & Stage -->
-        <div class="form-grid-2">
-          <div class="form-row">
-            <label>步骤 / 节点唯一标识 (ID)</label>
-            <input v-model.trim="form.stepId" placeholder="例如 S1, E2, IF_1" />
-          </div>
-          <div class="form-row">
-            <label>所属测试阶段</label>
-            <select v-model="form.stage" :disabled="isLockedBranchStage">
-              <option value="环境准备">环境准备</option>
-              <option value="测试执行">测试执行</option>
-              <option value="环境清理">环境清理</option>
-            </select>
-          </div>
+  <Teleport to="body">
+    <div
+      class="modal-mask"
+      v-if="visible"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="step-edit-modal-title"
+      @click.self="$emit('close')"
+    >
+      <div class="step-modal" ref="modalCardRef" tabindex="-1">
+        <div class="modal-hdr">
+          <h3 id="step-edit-modal-title">{{ modalTitle }}</h3>
+          <button type="button" class="close-x" @click="$emit('close')" aria-label="关闭步骤编辑弹窗" title="关闭 (Esc)">✕</button>
         </div>
 
-        <!-- Branch placement selector when inserting right after a Condition diamond -->
-        <div class="form-row" v-if="mode === 'insert_after' && targetNode?.kind === 'condition'">
-          <label>条件分支插入位置 (相对 {{ targetNode.id }})</label>
-          <select v-model="form.branchPlacement">
-            <option value="then">插入到【满足 (真分支)】内部</option>
-            <option value="else">插入到【不满足 (假分支)】内部</option>
-            <option value="main">插入到【该条件汇合点】之后的主干</option>
-          </select>
-        </div>
+        <div class="modal-body">
+          <!-- Row 1: Step ID & Stage -->
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="step-modal-id">步骤 / 节点唯一标识 (ID)</label>
+              <input id="step-modal-id" ref="stepIdInputRef" v-model.trim="form.stepId" placeholder="例如 S1, E2, IF_1" />
+            </div>
+            <div class="form-row">
+              <label for="step-modal-stage">所属测试阶段</label>
+              <select id="step-modal-stage" v-model="form.stage" :disabled="isLockedBranchStage">
+                <option value="环境准备">环境准备</option>
+                <option value="测试执行">测试执行</option>
+                <option value="环境清理">环境清理</option>
+              </select>
+            </div>
+          </div>
 
-        <!-- Row 2: Step Type & Target Node -->
-        <div class="form-grid-2">
-          <div class="form-row">
-            <label>流程节点类型</label>
-            <select v-model="form.actionKind" @change="onActionKindChange">
-              <option value="call">调用资源命令 (调用)</option>
-              <option value="fault">注入进程/网络故障 (注入故障)</option>
-              <option value="assert">断言检查 (即时 / 限时 / 保持)</option>
-              <option value="condition">跨节点条件分支 (如果 / 否则)</option>
-              <option value="wait">固定延时等待 (等待)</option>
-              <option value="wait_until">条件等待直到 (等待直到)</option>
-              <option v-if="showNativeStatementOption" value="drms">原生资源控制语句</option>
+          <!-- Branch placement selector when inserting right after a Condition diamond -->
+          <div class="form-row" v-if="mode === 'insert_after' && targetNode?.kind === 'condition'">
+            <label for="step-modal-branch">条件分支插入位置 (相对 {{ targetNode.id }})</label>
+            <select id="step-modal-branch" v-model="form.branchPlacement">
+              <option value="then">插入到【满足 (真分支)】内部</option>
+              <option value="else">插入到【不满足 (假分支)】内部</option>
+              <option value="main">插入到【该条件汇合点】之后的主干</option>
             </select>
           </div>
 
-          <div class="form-row" v-if="form.actionKind !== 'condition'">
-            <label>目标受控节点</label>
-            <select v-model="form.nodeName">
-              <option v-for="n in mergedNodeOptions" :key="n" :value="n">{{ n }}</option>
-            </select>
-          </div>
-          <div class="form-row" v-else>
-            <label>条件主观测节点 (按路径自动识别)</label>
-            <input :value="inferredConditionNode" readonly class="readonly-inp" />
-          </div>
-        </div>
+          <!-- Row 2: Step Type & Target Node -->
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="step-modal-kind">流程节点类型</label>
+              <select id="step-modal-kind" v-model="form.actionKind" @change="onActionKindChange">
+                <option value="call">调用资源命令 (调用)</option>
+                <option value="fault">注入进程/网络故障 (注入故障)</option>
+                <option value="assert">断言检查 (即时 / 限时 / 保持)</option>
+                <option value="condition">跨节点条件分支 (如果 / 否则)</option>
+                <option value="wait">固定延时等待 (等待)</option>
+                <option value="wait_until">条件等待直到 (等待直到)</option>
+                <option v-if="showNativeStatementOption" value="drms">原生资源控制语句</option>
+              </select>
+            </div>
 
-        <!-- Resource Path Input with Searchable Suggestions Dropdown -->
-        <div
-          class="form-row path-field-wrap"
-          v-if="['call', 'fault', 'wait_until'].includes(form.actionKind) || (form.actionKind === 'assert' && !form.useCompoundExpr)"
-        >
-          <div class="lbl-bar">
-            <label>目标资源路径</label>
-            <button
-              v-if="selectedTreePath"
-              type="button"
-              class="link-btn"
-              @click="applyPath(selectedTreePath)"
-            >
-              填入资源树当前选中路径
-            </button>
+            <div class="form-row" v-if="form.actionKind !== 'condition'">
+              <label for="step-modal-node">目标受控节点</label>
+              <select id="step-modal-node" v-model="form.nodeName">
+                <option v-for="n in mergedNodeOptions" :key="n" :value="n">{{ n }}</option>
+              </select>
+            </div>
+            <div class="form-row" v-else>
+              <label for="step-modal-cond-node">条件主观测节点 (按路径自动识别)</label>
+              <input id="step-modal-cond-node" :value="inferredConditionNode" readonly class="readonly-inp" />
+            </div>
           </div>
-          <div class="path-combo">
-            <input
-              v-model="form.path"
-              placeholder="/root/<节点名>/<资源路径>"
-              @focus="showPathDropdown = true"
-              @input="showPathDropdown = true"
-              @blur="hidePathDropdownSoon"
-            />
+
+          <!-- Resource Path Input with Searchable Suggestions Dropdown -->
+          <div
+            class="form-row path-field-wrap"
+            v-if="['call', 'fault', 'wait_until'].includes(form.actionKind) || (form.actionKind === 'assert' && !form.useCompoundExpr)"
+          >
+            <div class="lbl-bar">
+              <label for="step-modal-path">目标资源路径</label>
+              <button
+                v-if="selectedTreePath"
+                type="button"
+                class="link-btn"
+                @click="applyPath(selectedTreePath)"
+              >
+                填入资源树当前选中路径
+              </button>
+            </div>
+            <div class="path-combo">
+              <input
+                id="step-modal-path"
+                v-model="form.path"
+                placeholder="/root/<节点名>/<资源路径>"
+                @focus="showPathDropdown = true"
+                @input="showPathDropdown = true"
+                @blur="hidePathDropdownSoon"
+              />
             <div class="path-dropdown" v-if="showPathDropdown && filteredSuggestions.length > 0">
               <div
                 v-for="item in filteredSuggestions"
@@ -132,7 +141,7 @@
             class="json-area"
             rows="2"
             spellcheck="false"
-            placeholder="RETRIEVE FROM /root/<节点名>/<资源路径>;"
+            :placeholder="nativeStatementPlaceholder"
           ></textarea>
         </div>
 
@@ -348,10 +357,12 @@
       </div>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 import type {
   FlowGraphNode,
   FlowNodeKind,
@@ -382,9 +393,23 @@ const emit = defineEmits<{
   submit: [payload: { node: FlowGraphNode; branchPlacement: 'main' | 'then' | 'else' }]
 }>()
 
+const modalCardRef = ref<HTMLElement | null>(null)
+const stepIdInputRef = ref<HTMLInputElement | null>(null)
 const showPathDropdown = ref(false)
 const validationError = ref('')
 let blurTimer: ReturnType<typeof setTimeout> | null = null
+
+useDismissibleLayer(() => props.visible, {
+  onClose: () => emit('close'),
+  canEscape: () => {
+    if (showPathDropdown.value) {
+      showPathDropdown.value = false
+      return false
+    }
+    return true
+  },
+  initialFocus: () => modalCardRef.value
+})
 
 const form = ref({
   stepId: 'S1',
@@ -394,7 +419,7 @@ const form = ref({
   nodeName: '',
   path: '',
   argsJson: '{}',
-  drmsStatement: 'RETRIEVE FROM /root/<节点名>/<资源路径>;',
+  drmsStatement: 'QUERY STATUS;',
   op: '==',
   expected: '1',
   refPath: '',
@@ -446,20 +471,80 @@ const matchedCommandSpec = computed(() =>
   props.pathSuggestions.find(s => s.path === form.value.path && s.resourceType === 'Command') || null
 )
 
-const nativeStatementCommandForNode = computed(() => {
-  const target = form.value.nodeName
+const NATIVE_STMT_PARAM_NAMES = ['sql_cmd', 'statement', 'stmt', 'raw_cmd']
+
+function findNativeStatementCommand(target: string): ResourcePathSuggestion | null {
   if (!target) return null
   return (
     props.pathSuggestions.find((item) => {
       if (item.nodeName !== target || item.resourceType !== 'Command') return false
-      const hasSqlParamDef = Array.isArray(item.paramDefs) && item.paramDefs.some(p => p.name === 'sql_cmd')
-      const hasSqlParamKey = Boolean(item.params && typeof item.params === 'object' && 'sql_cmd' in item.params)
+      const hasStmtParamDef =
+        Array.isArray(item.paramDefs) && item.paramDefs.some(p => NATIVE_STMT_PARAM_NAMES.includes(p.name))
+      const hasStmtParamKey = Boolean(
+        item.params && typeof item.params === 'object' && NATIVE_STMT_PARAM_NAMES.some(k => k in item.params!)
+      )
       const leaf = item.label || item.path.split('/').pop() || ''
       const nameMatches = /^执行.*语句$/.test(leaf)
-      return hasSqlParamDef || hasSqlParamKey || nameMatches
+      return hasStmtParamDef || hasStmtParamKey || nameMatches
     }) || null
   )
-})
+}
+
+const nativeStatementCommandForNode = computed(() => findNativeStatementCommand(form.value.nodeName))
+
+function resolveNativeStmtParamName(cmd: ResourcePathSuggestion | null): string {
+  if (Array.isArray(cmd?.paramDefs) && cmd!.paramDefs.length > 0) {
+    const matched = cmd!.paramDefs.find(p => NATIVE_STMT_PARAM_NAMES.includes(p.name))
+    const chosen = matched?.name || cmd!.paramDefs[0]?.name
+    if (chosen) return chosen
+  } else if (cmd?.params && typeof cmd.params === 'object') {
+    const keys = Object.keys(cmd.params)
+    if (keys.length > 0) {
+      return keys.find(k => NATIVE_STMT_PARAM_NAMES.includes(k)) || keys[0]
+    }
+  }
+  const existingArgs = props.mode === 'edit' ? props.targetNode?.spec?.args : null
+  if (existingArgs && typeof existingArgs === 'object' && !Array.isArray(existingArgs)) {
+    const existingKeys = Object.keys(existingArgs)
+    if (existingKeys.length === 1 && existingKeys[0]) {
+      return existingKeys[0]
+    }
+  }
+  return 'sql_cmd'
+}
+
+function resolveDefaultNativeStatement(nodeName: string, cmd: ResourcePathSuggestion | null): string {
+  if (Array.isArray(cmd?.paramDefs) && cmd!.paramDefs.length > 0) {
+    const p = cmd!.paramDefs.find(item => NATIVE_STMT_PARAM_NAMES.includes(item.name)) || cmd!.paramDefs[0]
+    if (p && typeof p.default === 'string' && p.default.trim()) {
+      return p.default.trim()
+    }
+  }
+  if (cmd?.path && cmd.path.toUpperCase().includes('CRMS')) {
+    return `RETRIEVE FROM /root/${nodeName || '<节点名>'}/业务服务/已加载服务列表;`
+  }
+  return 'QUERY STATUS;'
+}
+
+function isDefaultNativeStatement(raw: string): boolean {
+  const s = raw.trim()
+  if (!s) return true
+  if (s === 'QUERY STATUS;' || s === 'RETRIEVE FROM /root/<节点名>/<资源路径>;') return true
+  if (/^RETRIEVE FROM \/root\/[^/]+\/业务服务\/已加载服务列表;$/.test(s)) return true
+  for (const item of props.pathSuggestions) {
+    if (item.resourceType !== 'Command' || !Array.isArray(item.paramDefs)) continue
+    for (const p of item.paramDefs) {
+      if (typeof p.default === 'string' && p.default.trim() && p.default.trim() === s) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+const nativeStatementPlaceholder = computed(() =>
+  resolveDefaultNativeStatement(form.value.nodeName, nativeStatementCommandForNode.value)
+)
 
 const showNativeStatementOption = computed(() =>
   Boolean(nativeStatementCommandForNode.value) || form.value.actionKind === 'drms'
@@ -468,12 +553,27 @@ const showNativeStatementOption = computed(() =>
 watch(
   () => form.value.nodeName,
   () => {
+    const existingEditedStmt =
+      props.mode === 'edit' &&
+      props.targetNode?.spec?.drms_statement &&
+      (props.targetNode?.node_name === form.value.nodeName || props.targetNode?.spec?.node_name === form.value.nodeName)
+        ? String(props.targetNode.spec.drms_statement)
+        : ''
     if (
       form.value.actionKind === 'drms' &&
       !nativeStatementCommandForNode.value &&
-      !(props.mode === 'edit' && props.targetNode?.spec?.drms_statement && props.targetNode?.spec?.node_name === form.value.nodeName)
+      !existingEditedStmt
     ) {
       form.value.actionKind = 'call'
+    }
+    if (
+      (!existingEditedStmt || form.value.drmsStatement !== existingEditedStmt) &&
+      isDefaultNativeStatement(form.value.drmsStatement)
+    ) {
+      form.value.drmsStatement = resolveDefaultNativeStatement(
+        form.value.nodeName,
+        nativeStatementCommandForNode.value
+      )
     }
   }
 )
@@ -557,7 +657,10 @@ function populateFromExistingNode(fn: FlowGraphNode) {
   form.value.extendedObserveMs = Number(sp.extended_observe_ms || 0)
   const defaultReadable = pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'readable')
   form.value.refPath = pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'reference')
-  form.value.drmsStatement = `RETRIEVE FROM /root/${form.value.nodeName || '<节点名>'}/业务服务/已加载服务列表;`
+  form.value.drmsStatement = resolveDefaultNativeStatement(
+    form.value.nodeName,
+    findNativeStatementCommand(form.value.nodeName)
+  )
 
   if (sp.time_window && typeof sp.time_window === 'object') {
     form.value.enableTimeWindow = true
@@ -657,7 +760,10 @@ function populateForNewStep() {
     props.selectedTreePath ||
     (form.value.actionKind === 'assert' ? defaultReadable : defaultCmd)
   form.value.argsJson = '{}'
-  form.value.drmsStatement = `RETRIEVE FROM /root/${defaultNode || '<节点名>'}/业务服务/已加载服务列表;`
+  form.value.drmsStatement = resolveDefaultNativeStatement(
+    defaultNode,
+    findNativeStatementCommand(defaultNode)
+  )
   form.value.refPath = pickDefaultSuggestionPath(props.pathSuggestions, defaultNode, 'reference')
   form.value.op = '=='
   form.value.expected = '1'
@@ -703,6 +809,11 @@ function onActionKindChange() {
     )
   } else if (k === 'call' && form.value.argsJson.trim() === '') {
     form.value.argsJson = '{}'
+  } else if (k === 'drms' && isDefaultNativeStatement(form.value.drmsStatement)) {
+    form.value.drmsStatement = resolveDefaultNativeStatement(
+      form.value.nodeName,
+      nativeStatementCommandForNode.value
+    )
   }
 }
 
@@ -922,8 +1033,9 @@ function handleConfirm() {
       validationError.value = '原生资源操作语句内容不能为空'
       return
     }
+    const nativeCmd = nativeStatementCommandForNode.value
     const resolvedCmdPath =
-      nativeStatementCommandForNode.value?.path ||
+      nativeCmd?.path ||
       (props.mode === 'edit' && props.targetNode?.spec?.node_name === nodeName
         ? String(props.targetNode?.spec?.path || '')
         : '')
@@ -931,6 +1043,7 @@ function handleConfirm() {
       validationError.value = `目标节点「${nodeName}」未注册原生资源控制语句执行命令`
       return
     }
+    const paramKey = resolveNativeStmtParamName(nativeCmd)
     kind = 'step'
     label = `原生语句: ${stmt.slice(0, 42)}`
     spec = {
@@ -941,7 +1054,7 @@ function handleConfirm() {
       action: 'command',
       category: 'command',
       path: resolvedCmdPath,
-      args: { sql_cmd: stmt },
+      args: { [paramKey]: stmt },
       drms_statement: stmt
     }
   } else if (f.actionKind === 'wait') {
@@ -1108,7 +1221,7 @@ function handleConfirm() {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: var(--z-modal, 1000);
 }
 
 .step-modal {
@@ -1141,13 +1254,21 @@ function handleConfirm() {
 }
 
 .close-x {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   border: none;
+  border-radius: var(--radius-sm);
   color: #64748B;
   font-size: 15px;
   cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .close-x:hover {
+  background: #E2E8F0;
   color: #0F172A;
 }
 

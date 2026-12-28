@@ -1,18 +1,25 @@
 <template>
   <Teleport to="body">
-    <div class="modal-backdrop" v-if="visible" @click.self="$emit('close')">
-      <div class="modal-panel">
+    <div
+      class="modal-backdrop"
+      v-if="visible"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="call-history-modal-title"
+      @click.self="$emit('close')"
+    >
+      <div class="modal-panel" ref="modalPanelRef" tabindex="-1">
         <div class="modal-header">
           <div class="modal-header-left">
-            <h3 class="modal-title">施测指令执行与耗时记录</h3>
+            <h3 id="call-history-modal-title" class="modal-title">施测指令执行与耗时记录</h3>
             <span class="modal-platform-badge">
               {{ nodeFilter === 'ALL' || !nodeFilter ? '全部节点' : nodeFilter }}
             </span>
-            <span class="modal-count">{{ records.length }} 条</span>
+            <span class="modal-count tabular-nums">{{ records.length }} 条</span>
           </div>
           <div class="modal-header-right">
-            <button class="modal-btn" @click="loadHistory">刷新</button>
-            <button class="modal-btn" @click="$emit('close')">关闭</button>
+            <button type="button" class="modal-btn" @click="loadHistory">刷新</button>
+            <button type="button" class="modal-btn" @click="$emit('close')" title="关闭 (Esc)">关闭</button>
           </div>
         </div>
 
@@ -53,17 +60,24 @@ import type { CallHistoryRecord } from '@/types/tree'
 import { fetchCommandHistory } from '@/services/centerApi'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 
 const props = defineProps<{
   visible: boolean
   nodeFilter: string
 }>()
 
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [] }>()
 
 const store = useTestPlatformStore()
 const loading = ref(false)
 const records = ref<CallHistoryRecord[]>([])
+const modalPanelRef = ref<HTMLElement | null>(null)
+
+useDismissibleLayer(() => props.visible, {
+  onClose: () => emit('close'),
+  initialFocus: () => modalPanelRef.value
+})
 
 async function loadHistory() {
   loading.value = true
@@ -96,7 +110,7 @@ function fmtTime(ms: number): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: var(--z-modal, 1000);
 }
 
 .modal-panel {

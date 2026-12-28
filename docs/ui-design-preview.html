@@ -1,0 +1,1692 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="hybrid">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>分布式软件簇测试编排平台 — 界面架构方案对比预览</title>
+  <style>
+    :root {
+      --font-sans: 'Inter', -apple-system, 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'SFMono-Regular', Consolas, monospace;
+
+      /* Paper & Hybrid Clean Canvas Tokens (Default: High-contrast thesis print friendly) */
+      --bg-app: #F4F6F9;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F8FAFC;
+      --bg-muted: #EEF2F6;
+      --bg-hover: #F1F5F9;
+      --bg-active: #EFF6FF;
+
+      --border-subtle: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --border-focus: #2563EB;
+
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-tertiary: #64748B;
+      --text-on-brand: #FFFFFF;
+
+      --brand: #1D4ED8;
+      --brand-hover: #1E40AF;
+      --brand-soft: #DBEAFE;
+      --brand-border: #93C5FD;
+
+      --ok: #15803D;
+      --ok-soft: #DCFCE7;
+      --ok-border: #86EFAC;
+
+      --warn: #B45309;
+      --warn-soft: #FEF3C7;
+      --warn-border: #FCD34D;
+
+      --err: #B91C1C;
+      --err-soft: #FEE2E2;
+      --err-border: #FCA5A5;
+
+      /* Scheme A Sidebar Rail (Dark Slate in Hybrid, Light in Paper, Deep in Dark) */
+      --rail-bg: #0F172A;
+      --rail-surface: #1E293B;
+      --rail-border: #1E293B;
+      --rail-text: #CBD5E1;
+      --rail-text-dim: #64748B;
+      --rail-active-bg: #2563EB;
+      --rail-active-text: #FFFFFF;
+
+      --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+      --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+
+      --radius-sm: 5px;
+      --radius-md: 8px;
+      --radius-lg: 12px;
+    }
+
+    /* Pure Light Mode for Academic Thesis Print Screenshots */
+    html[data-theme="light"] {
+      --rail-bg: #FFFFFF;
+      --rail-surface: #F8FAFC;
+      --rail-border: #E2E8F0;
+      --rail-text: #334155;
+      --rail-text-dim: #64748B;
+      --rail-active-bg: #EFF6FF;
+      --rail-active-text: #1D4ED8;
+    }
+
+    /* Full Dark Mode for Live Defense / Big-Screen Presentation */
+    html[data-theme="dark"] {
+      --bg-app: #090D16;
+      --bg-surface: #111827;
+      --bg-subtle: #0F172A;
+      --bg-muted: #1E293B;
+      --bg-hover: #1E293B;
+      --bg-active: rgba(37, 99, 235, 0.18);
+
+      --border-subtle: #1F2937;
+      --border-strong: #334155;
+      --border-focus: #3B82F6;
+
+      --text-primary: #F8FAFC;
+      --text-secondary: #94A3B8;
+      --text-tertiary: #64748B;
+
+      --brand: #3B82F6;
+      --brand-hover: #2563EB;
+      --brand-soft: rgba(59, 130, 246, 0.16);
+      --brand-border: rgba(96, 165, 250, 0.35);
+
+      --ok: #22C55E;
+      --ok-soft: rgba(34, 197, 94, 0.14);
+      --ok-border: rgba(74, 222, 128, 0.3);
+
+      --warn: #F59E0B;
+      --warn-soft: rgba(245, 158, 11, 0.15);
+      --warn-border: rgba(251, 191, 36, 0.32);
+
+      --err: #EF4444;
+      --err-soft: rgba(239, 68, 68, 0.15);
+      --err-border: rgba(248, 113, 113, 0.32);
+
+      --rail-bg: #070A12;
+      --rail-surface: #111827;
+      --rail-border: #1F2937;
+      --rail-text: #94A3B8;
+      --rail-text-dim: #64748B;
+      --rail-active-bg: #2563EB;
+      --rail-active-text: #FFFFFF;
+
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.45);
+      --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.65);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      color: var(--text-primary);
+      background: var(--bg-app);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    button, select, input {
+      font-family: inherit;
+      font-size: inherit;
+    }
+
+    /* ==================== PROTOTYPE META SWITCHER BAR ==================== */
+    .proto-switcher {
+      height: 42px;
+      background: #090D16;
+      color: #E2E8F0;
+      border-bottom: 1px solid #1E293B;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      gap: 12px;
+      z-index: 100;
+      user-select: none;
+    }
+    .proto-switcher.hidden {
+      display: none;
+    }
+    .proto-restore-fab {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      z-index: 200;
+      background: #0F172A;
+      color: #F8FAFC;
+      border: 1px solid #334155;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+      display: none;
+    }
+    .proto-restore-fab.visible {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ps-left, .ps-center, .ps-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .ps-tag {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      color: #38BDF8;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+    .ps-seg {
+      display: inline-flex;
+      background: #111827;
+      padding: 3px;
+      border-radius: 7px;
+      border: 1px solid #1F2937;
+      gap: 2px;
+    }
+    .ps-btn {
+      border: none;
+      background: transparent;
+      color: #94A3B8;
+      padding: 4px 11px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ps-btn:hover {
+      color: #F8FAFC;
+      background: rgba(255,255,255,0.05);
+    }
+    .ps-btn.active {
+      background: #2563EB;
+      color: #FFFFFF;
+    }
+    .ps-rec {
+      font-size: 10px;
+      padding: 0 5px;
+      border-radius: 3px;
+      background: rgba(255,255,255,0.2);
+      font-weight: 700;
+    }
+    .ps-select {
+      background: #111827;
+      color: #E2E8F0;
+      border: 1px solid #334155;
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 12px;
+      cursor: pointer;
+      outline: none;
+    }
+    .ps-hide-btn {
+      border: 1px solid #334155;
+      background: transparent;
+      color: #94A3B8;
+      padding: 4px 9px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .ps-hide-btn:hover {
+      color: #FFFFFF;
+      border-color: #64748B;
+    }
+
+    /* ==================== APP VIEWPORT CONTAINER ==================== */
+    .preview-root {
+      height: calc(100vh - 42px);
+      width: 100vw;
+      display: flex;
+      overflow: hidden;
+    }
+    .preview-root.fullscreen {
+      height: 100vh;
+    }
+
+    /* Common Reusable UI Atoms (Strictly Hierarchical, No Pill Soup) */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: var(--brand);
+      color: var(--text-on-brand);
+      box-shadow: 0 1px 2px rgba(29, 78, 216, 0.2);
+    }
+    .btn-primary:hover {
+      background: var(--brand-hover);
+    }
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover {
+      background: var(--bg-hover);
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+    }
+    .btn-danger-soft {
+      background: var(--err-soft);
+      color: var(--err);
+      border-color: var(--err-border);
+    }
+
+    .seg-control {
+      display: inline-flex;
+      background: var(--bg-muted);
+      padding: 2px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+    }
+    .seg-item {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .seg-item.active {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-xs);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    .badge-ok { background: var(--ok-soft); color: var(--ok); }
+    .badge-warn { background: var(--warn-soft); color: var(--warn); }
+    .badge-err { background: var(--err-soft); color: var(--err); }
+    .badge-brand { background: var(--brand-soft); color: var(--brand); }
+    .badge-neutral { background: var(--bg-muted); color: var(--text-secondary); }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot-ok { background: var(--ok); }
+    .dot-warn { background: var(--warn); }
+    .dot-err { background: var(--err); }
+    .dot-brand { background: var(--brand); }
+
+    svg.ico {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    .sa-logo {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #2563EB, #1D4ED8);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .sa-drawer {
+      width: 340px;
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      box-shadow: -4px 0 16px rgba(15, 23, 42, 0.04);
+    }
+    .sa-drawer.closed {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- Top Prototype Comparison Bar (For Design Review Only) -->
+  <div id="protoBar" class="proto-switcher">
+    <div class="ps-left">
+      <span class="ps-tag">UI 原型对比预览</span>
+      <div class="ps-seg" role="tablist">
+        <button class="ps-btn" onclick="setScheme('B')" id="btnSchemeB">
+          方案 B：极简顶栏工作流骨架
+        </button>
+        <button class="ps-btn active" onclick="setScheme('C')" id="btnSchemeC">
+          方案 C：单屏多视口仪器台骨架
+        </button>
+      </div>
+    </div>
+
+    <div class="ps-center">
+      <span style="font-size:11.5px;color:#94A3B8;">被测系统工作区 (验证去绑定):</span>
+      <select id="profileSelect" class="ps-select" onchange="setProfile(this.value)">
+        <option value="microservice">通用分布式微服务簇 (4节点 · Process)</option>
+        <option value="heterogeneous">异构容器与外部基准簇 (8节点 · Docker+Process)</option>
+      </select>
+    </div>
+
+    <div class="ps-right">
+      <div class="ps-seg">
+        <button class="ps-btn active" id="thHybrid" onclick="setTheme('hybrid')">深色栏+浅画布</button>
+        <button class="ps-btn" id="thLight" onclick="setTheme('light')">纯浅色(论文)</button>
+        <button class="ps-btn" id="thDark" onclick="setTheme('dark')">全暗色(答辩)</button>
+      </div>
+      <button class="ps-hide-btn" onclick="toggleProtoBar(false)" title="隐藏此黑色预览条，查看 1:1 真实窗口效果">
+        全屏纯净预览
+      </button>
+    </div>
+  </div>
+
+  <button id="restoreFab" class="proto-restore-fab" onclick="toggleProtoBar(true)">
+    ▲ 显示方案切换控制条
+  </button>
+
+  <div id="appViewport" class="preview-root"></div>
+
+  <style>
+    /* ==================== SHARED WORKBENCH CARDS & CANVAS VIEWS ==================== */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-xs);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .card-hdr {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg-subtle);
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-body {
+      padding: 16px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* Metric Summary Strip (Clean 4-column KPI without pill clutter) */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .kpi-box {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-lbl {
+      font-size: 11.5px;
+      color: var(--text-tertiary);
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .kpi-val {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.3px;
+    }
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--text-tertiary);
+    }
+
+    /* View 1: Star Topology Hero + Clean Node Cards */
+    .topo-hero {
+      flex: 1;
+      min-height: 360px;
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 14px;
+    }
+    .topo-svg-stage {
+      background: radial-gradient(circle at 50% 50%, var(--bg-active) 0%, var(--bg-surface) 72%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      min-height: 320px;
+    }
+    .node-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .node-table th {
+      text-align: left;
+      padding: 9px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .node-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+    }
+    .node-table tr {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .node-table tbody tr:hover {
+      background: var(--bg-hover);
+    }
+    .node-table tbody tr.selected {
+      background: var(--bg-active);
+    }
+
+    /* Right Inspector Drawer (Resource Tree & Manual Command) */
+    .drawer-hdr {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-subtle);
+    }
+    .drawer-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tree-group {
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .tree-group-hdr {
+      padding: 7px 10px;
+      background: var(--bg-subtle);
+      font-size: 12px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .tree-row {
+      padding: 7px 10px;
+      font-size: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tree-row:last-child {
+      border-bottom: none;
+    }
+    .tree-key {
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tree-type-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-weight: 700;
+    }
+    .tag-attr { background: var(--warn-soft); color: var(--warn); }
+    .tag-tbl  { background: var(--brand-soft); color: var(--brand); }
+    .tag-cmd  { background: var(--ok-soft); color: var(--ok); }
+
+    /* View 2: Clean Authoring IDE (Case Sidebar + Flow Canvas + DSL Code) */
+    .authoring-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 220px 1.15fr 1fr;
+      gap: 12px;
+    }
+    .case-item {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .case-item:hover { background: var(--bg-hover); }
+    .case-item.active {
+      background: var(--bg-active);
+      border-left: 3px solid var(--brand);
+      padding-left: 9px;
+    }
+    .flow-stage-lane {
+      margin-bottom: 14px;
+    }
+    .flow-stage-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .flow-stage-title::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--border-subtle);
+    }
+    .flow-node {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-left: 3.5px solid var(--brand);
+      border-radius: 6px;
+      padding: 9px 12px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .flow-node:hover {
+      border-color: var(--brand);
+      box-shadow: var(--shadow-sm);
+    }
+    .flow-node.assert-node { border-left-color: var(--ok); }
+    .flow-node.fault-node { border-left-color: var(--warn); }
+
+    .code-pane {
+      background: #0D1321;
+      color: #E2E8F0;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      padding: 14px 16px;
+      overflow: auto;
+      height: 100%;
+    }
+    .code-ln {
+      color: #475569;
+      display: inline-block;
+      width: 26px;
+      user-select: none;
+    }
+    .kw { color: #60A5FA; font-weight: 600; }
+    .str { color: #34D399; }
+    .num { color: #FBBF24; }
+    .cmt { color: #64748B; font-style: italic; }
+
+    /* View 3: Multi-Node Timeline Swimlane (Single Hero Focus!) */
+    .swimlane-wrap {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      overflow: hidden;
+    }
+    .sl-ruler {
+      display: grid;
+      grid-template-columns: 168px 1fr;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: 11px;
+      color: var(--text-tertiary);
+      font-family: var(--font-mono);
+    }
+    .sl-ticks {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 16px;
+      border-left: 1px solid var(--border-subtle);
+    }
+    .sl-row {
+      display: grid;
+      grid-template-columns: 168px 1fr;
+      border-bottom: 1px solid var(--border-subtle);
+      min-height: 44px;
+    }
+    .sl-row:last-child { border-bottom: none; }
+    .sl-node-cell {
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      background: var(--bg-subtle);
+    }
+    .sl-track-cell {
+      position: relative;
+      border-left: 1px solid var(--border-subtle);
+      background: repeating-linear-gradient(
+        90deg,
+        transparent,
+        transparent calc(20% - 1px),
+        var(--border-subtle) calc(20% - 1px),
+        var(--border-subtle) 20%
+      );
+    }
+    .sl-bar {
+      position: absolute;
+      top: 8px;
+      height: 26px;
+      border-radius: 4px;
+      padding: 0 8px;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .sl-bar.done { background: var(--brand-soft); color: var(--brand); border: 1px solid var(--brand-border); }
+    .sl-bar.run  { background: var(--brand); color: #FFFFFF; }
+    .sl-bar.fault { background: var(--warn-soft); color: var(--warn); border: 1px dashed var(--warn); }
+    .sl-bar.ok   { background: var(--ok-soft); color: var(--ok); border: 1px solid var(--ok-border); }
+    .sl-playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #EF4444;
+      z-index: 5;
+    }
+
+    /* ==================== SCHEME B: REFINED TOP WORKFLOW SHELL ==================== */
+    .scheme-b {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-app);
+    }
+    .sb-topbar {
+      height: 52px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .sb-stepper {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .sb-step {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sb-step:hover { background: var(--bg-hover); }
+    .sb-step.active {
+      background: var(--bg-active);
+      color: var(--brand);
+    }
+    .sb-step-idx {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg-muted);
+      color: var(--text-secondary);
+    }
+    .sb-step.active .sb-step-idx {
+      background: var(--brand);
+      color: #FFFFFF;
+    }
+    .sb-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 20px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .sb-page-hdr {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding-bottom: 4px;
+    }
+
+    /* ==================== SCHEME C: DOCKED INSTRUMENT WORKBENCH ==================== */
+    .scheme-c {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-app);
+    }
+    .sc-menubar {
+      height: 38px;
+      background: var(--rail-bg);
+      color: var(--rail-text);
+      border-bottom: 1px solid var(--rail-border);
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .sc-dock-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 250px 1fr 300px;
+      grid-template-rows: 1.15fr 0.85fr;
+      gap: 1px;
+      background: var(--border-strong);
+    }
+    .sc-pane {
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .sc-pane-left { grid-row: 1 / 3; grid-column: 1; }
+    .sc-pane-center { grid-row: 1; grid-column: 2; }
+    .sc-pane-bottom { grid-row: 2; grid-column: 2; }
+    .sc-pane-right { grid-row: 1 / 3; grid-column: 3; }
+
+    .sc-tabbar {
+      height: 32px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .sc-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-tertiary);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+    }
+    .sc-tab.active {
+      color: var(--brand);
+      border-bottom-color: var(--brand);
+      background: var(--bg-surface);
+    }
+    .sc-statusbar {
+      height: 24px;
+      background: #1D4ED8;
+      color: #FFFFFF;
+      font-size: 11px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+  </style>
+  <script>
+    const ICONS = {
+      cluster: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M9.7 10.1 6.6 7.4M14.3 10.1l3.1-2.7M9.7 13.9l-3.1 2.7M14.3 13.9l3.1 2.7"/></svg>',
+      flow: '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="6" rx="1.5"/><rect x="14" y="15" width="7" height="6" rx="1.5"/><path d="M10 6h4a2 2 0 0 1 2 2v7"/><path d="M7 9v7a2 2 0 0 0 2 2h5"/></svg>',
+      timeline: '<svg class="ico" viewBox="0 0 24 24"><path d="M3 6h11M3 12h18M8 18h13"/><circle cx="17" cy="6" r="2"/><circle cx="6" cy="18" r="2"/></svg>',
+      report: '<svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="m9 10 2 2 4-4"/></svg>',
+      play: '<svg class="ico" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>',
+      drawer: '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>',
+      download: '<svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+      sliders: '<svg class="ico" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>'
+    };
+
+    const PROFILES = {
+      microservice: {
+        name: '通用订单风控微服务簇',
+        meta: '4 受控节点 · 本地进程模式 (Process)',
+        centerEndpoint: '127.0.0.1:10088',
+        activeCaseId: 'TC-03',
+        activeCaseName: '主备节点断连故障注入与会话接管时延验证',
+        cases: [
+          { id: 'TC-01', title: '全节点基线健康核查与目录树挂载校验', steps: 6 },
+          { id: 'TC-02', title: '高并发全链路编排吞吐与一致性测试', steps: 9 },
+          { id: 'TC-03', title: '主备节点断连故障注入与会话接管时延验证', steps: 11 },
+          { id: 'TC-04', title: '弱网高抖动(120ms/15%)下长稳态保持断言', steps: 8 }
+        ],
+        nodes: [
+          { name: '边缘接入网关', slug: 'gateway-01', ip: '10.20.1.11', mode: 'Process', group: '入口路由层', cpu: '14.2%', mem: '128 MB', clock: '+0.4 ms', color: '#2563EB',
+            attrs: [['服务就绪状态', 'READY'], ['活跃连接池', '248'], ['平均转发时延ms', '3.8']],
+            tables: [['路由转发表', '12 行 · 游标 #892']],
+            cmds: ['热重载路由规则', '注入端口延迟故障', '清除全部故障'] },
+          { name: '交易编排核心', slug: 'order-core', ip: '10.20.1.12', mode: 'Process', group: '核心业务层', cpu: '28.6%', mem: '312 MB', clock: '-0.6 ms', color: '#1D4ED8',
+            attrs: [['主从角色', 'PRIMARY'], ['事务提交速率tps', '1,420'], ['挂起队列深度', '2']],
+            tables: [['分布式事务状态表', '64 行 · 游标 #4105'], ['节点订阅视图表', '4 行 · 游标 #44']],
+            cmds: ['触发主备角色切换', '卸载动态扩展模块', '注入网卡丢包故障'] },
+          { name: '实时风控引擎', slug: 'risk-engine', ip: '10.20.1.13', mode: 'Process', group: '核心业务层', cpu: '19.5%', mem: '256 MB', clock: '+0.9 ms', color: '#0D9488',
+            attrs: [['规则集版本', 'v2.4.1'], ['替补接管就绪', '1 (TRUE)'], ['单笔推理耗时ms', '6.1']],
+            tables: [['风控命中审计表', '19 行 · 游标 #302']],
+            cmds: ['切换备用规则快照', '清除全部故障'] },
+          { name: '流量回放基准源', slug: 'traffic-ref', ip: '127.0.0.1', mode: 'Reference', group: '外部基准源', cpu: '8.1%', mem: '94 MB', clock: '0.0 ms', color: '#D97706',
+            attrs: [['回放推进倍率', '1.0x 等速'], ['已发基准帧数', '1,800'], ['客观期望吞吐tps', '1,420']],
+            tables: [['基准真值对照表', '1,800 行 · 只读隔离']],
+            cmds: ['重置测试基线数据集', '启动等速同步回放'] }
+        ],
+        metrics: [
+          { label: '综合评定结论', val: 'PASS', sub: '6态判定: 达标且时效合规', tone: 'ok' },
+          { label: '故障检出耗时', val: '412 ms', sub: '约束上限 ≤ 800 ms', tone: 'brand' },
+          { label: '备用接管恢复耗时', val: '1,284 ms', sub: '约束区间 [500, 2000] ms', tone: 'brand' },
+          { label: '输出偏差 RMSE', val: '0.004', sub: '配对样本 420 点 · 阈值 ≤ 0.05', tone: 'ok' }
+        ]
+      },
+      heterogeneous: {
+        name: '异构容器协同软件簇',
+        meta: '8 受控节点 · Docker 容器 + 外部基准源',
+        centerEndpoint: '127.0.0.1:10088',
+        activeCaseId: 'SC-04',
+        activeCaseName: '运行期节点失能容错接管与复合弱网抗扰验证',
+        cases: [
+          { id: 'TC-01', title: '八节点基线在线核查与业务表挂载校验', steps: 8 },
+          { id: 'SC-01', title: '集群有序重置与单机服务模块热重载同步', steps: 10 },
+          { id: 'SC-02', title: '四源离线数据包 1.0s 周期同步回放一致性', steps: 12 },
+          { id: 'SC-04', title: '运行期节点失能容错接管与复合弱网抗扰验证', steps: 15 }
+        ],
+        nodes: [
+          { name: '中心指控节点', slug: 'coord-01', ip: '172.28.10.21', mode: 'Container', group: '指控汇聚层', cpu: '16.4%', mem: '218 MB', clock: '+0.3 ms', color: '#15803D',
+            attrs: [['容器状态', 'running'], ['全局绑定版本', '2'], ['态势汇聚有效', '1']],
+            tables: [['全局态势汇总表', '28 行 · 游标 #1204']],
+            cmds: ['执行初始化脚本', '重启附属服务', '清除全部故障'] },
+          { name: '广域感知节点 A', slug: 'sense-a', ip: '172.28.10.22', mode: 'Container', group: '前端感知层', cpu: '21.0%', mem: '174 MB', clock: '-0.8 ms', color: '#2563EB',
+            attrs: [['容器状态', 'running'], ['采样上报周期ms', '1000'], ['链路质量', '99.4%']],
+            tables: [['局部观测数据表', '142 行 · 游标 #940']],
+            cmds: ['启动离线同步回放', '注入网卡丢包故障'] },
+          { name: '抵近核验节点 B', slug: 'sense-b', ip: '172.28.10.23', mode: 'Container', group: '前端感知层', cpu: '18.7%', mem: '168 MB', clock: '+0.5 ms', color: '#2563EB',
+            attrs: [['容器状态', 'running'], ['核验任务激活', '1'], ['响应延迟ms', '11.2']],
+            tables: [['核验事件记录表', '16 行 · 游标 #88']],
+            cmds: ['触发核验互操作', '卸载基础服务模块'] },
+          { name: '协同主节点 01', slug: 'exec-01', ip: '172.28.10.24', mode: 'Container', group: '协同执行层', cpu: '31.2%', mem: '296 MB', clock: '+0.2 ms', color: '#1D4ED8',
+            attrs: [['容器状态', 'running'], ['融合输出有效', '1'], ['从属失能已检出', '1']],
+            tables: [['多源融合状态表', '320 行 · 游标 #3410'], ['成员职责绑定表', '7 行 · 游标 #19']],
+            cmds: ['切换替补节点绑定', '停止基础服务', '清除全部故障'] },
+          { name: '协同从节点 02', slug: 'exec-02', ip: '172.28.10.25', mode: 'Container', group: '协同执行层', cpu: '12.5%', mem: '182 MB', clock: '-1.1 ms', color: '#1D4ED8',
+            attrs: [['容器状态', 'running'], ['业务网卡故障', '已自动恢复'], ['协同偏置误差', '1.8']],
+            tables: [['本地执行状态表', '210 行 · 游标 #2100']],
+            cmds: ['注入业务网断连(带超时恢复)', '清除全部故障'] },
+          { name: '备份接管节点 03', slug: 'exec-03', ip: '172.28.10.26', mode: 'Container', group: '协同执行层', cpu: '24.8%', mem: '205 MB', clock: '+0.6 ms', color: '#1D4ED8',
+            attrs: [['容器状态', 'running'], ['替补接管已就位', '1'], ['稳态驻留时长ms', '4200']],
+            tables: [['本地执行状态表', '198 行 · 游标 #1980']],
+            cmds: ['激活替补接管策略', '清除全部故障'] },
+          { name: '跨域中继节点', slug: 'relay-01', ip: '172.28.10.27', mode: 'Container', group: '通信中继层', cpu: '15.1%', mem: '146 MB', clock: '-0.4 ms', color: '#0D9488',
+            attrs: [['容器状态', 'running'], ['有效保序转发帧', '512'], ['丢帧乱序计数', '0']],
+            tables: [['跨域中继转发表', '512 行 · 游标 #512']],
+            cmds: ['注入弱网抖动(80ms±20ms)', '清除全部故障'] },
+          { name: '外部环境基准源', slug: 'env-ref', ip: '127.0.0.1', mode: 'Reference', group: '客观基准层', cpu: '22.3%', mem: '340 MB', clock: '0.0 ms', color: '#D97706',
+            attrs: [['步进同步状态', '1:1 等速锁定'], ['参考时钟帧', '36,400'], ['真值写保护隔离', 'ENABLED']],
+            tables: [['客观基准真值表', '8 行 · 只读严格隔离']],
+            cmds: ['重置集群预设基线 A', '重置集群预设基线 B'] }
+        ],
+        metrics: [
+          { label: '综合评定结论', val: 'PASS', sub: '三层递进判定全部通过', tone: 'ok' },
+          { label: '故障检出耗时', val: '640 ms', sub: '时间窗约束 ≤ 1,500 ms', tone: 'brand' },
+          { label: '替补接管恢复耗时', val: '2,890 ms', sub: '时间窗约束 ≤ 5,000 ms', tone: 'brand' },
+          { label: '协同输出误差 RMSE', val: '4.18', sub: '配对样本 312 点 · 阈值 ≤ 25.0', tone: 'ok' }
+        ]
+      }
+    };
+
+    const state = {
+      scheme: 'C',
+      profileKey: 'microservice',
+      theme: 'hybrid',
+      activeTab: 'topology',
+      selectedNodeIdx: 0,
+      drawerOpen: true,
+      scLeftTab: 'nodes',
+      scBottomTab: 'swimlane'
+    };
+
+    function getProf() {
+      return PROFILES[state.profileKey];
+    }
+
+    /* ==================== SHARED INNER VIEW BUILDERS ==================== */
+    function buildTopologyCanvas() {
+      const p = getProf();
+      const sel = p.nodes[state.selectedNodeIdx] || p.nodes[0];
+      const cx = 240, cy = 165, r = 112;
+      const nodesSvg = p.nodes.map((n, idx) => {
+        const ang = (idx / p.nodes.length) * Math.PI * 2 - Math.PI / 2;
+        const x = cx + Math.cos(ang) * r;
+        const y = cy + Math.sin(ang) * r;
+        const isSel = idx === state.selectedNodeIdx;
+        return `
+          <line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="${isSel ? '#2563EB' : '#CBD5E1'}" stroke-width="${isSel ? 2.2 : 1.3}" stroke-dasharray="${n.mode === 'Reference' ? '4 3' : ''}"/>
+          <g onclick="selectNode(${idx})" style="cursor:pointer">
+            <circle cx="${x}" cy="${y}" r="${isSel ? 21 : 18}" fill="${isSel ? '#EFF6FF' : 'var(--bg-surface)'}" stroke="${isSel ? '#2563EB' : n.color}" stroke-width="${isSel ? 2.6 : 1.8}"/>
+            <circle cx="${x + 13}" cy="${y - 13}" r="4" fill="#16A34A"/>
+            <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-primary)" class="mono">N${idx + 1}</text>
+            <text x="${x}" y="${y + 33}" text-anchor="middle" font-size="11" font-weight="${isSel ? '700' : '500'}" fill="var(--text-primary)">${n.name}</text>
+          </g>
+        `;
+      }).join('');
+
+      const rowsHtml = p.nodes.map((n, idx) => `
+        <tr class="${idx === state.selectedNodeIdx ? 'selected' : ''}" onclick="selectNode(${idx})">
+          <td>
+            <div style="font-weight:600;">${n.name}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-tertiary);">${n.slug} · ${n.ip}</div>
+          </td>
+          <td><span class="badge badge-neutral">${n.mode}</span></td>
+          <td><span class="badge badge-ok"><span class="dot dot-ok"></span>在线</span></td>
+          <td class="mono">${n.cpu} / ${n.mem}</td>
+          <td class="mono" style="color:var(--text-secondary);">${n.clock}</td>
+        </tr>
+      `).join('');
+
+      return `
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <span class="kpi-lbl">受控节点代理在线 <span class="dot dot-ok"></span></span>
+            <span class="kpi-val">${p.nodes.length} / ${p.nodes.length}</span>
+            <span class="kpi-sub">TCP 10087 管理通道隔离正常</span>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">宿主运行载体就绪</span>
+            <span class="kpi-val">100%</span>
+            <span class="kpi-sub">${p.meta}</span>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">四时间戳时钟同步极差</span>
+            <span class="kpi-val">1.5 ms</span>
+            <span class="kpi-sub">跨节点时间窗断言基线就绪</span>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">当前激活故障规则</span>
+            <span class="kpi-val">0 项</span>
+            <span class="kpi-sub">steady_clock 自动恢复守护中</span>
+          </div>
+        </div>
+
+        <div class="topo-hero">
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title">${ICONS.cluster} 主从控制星型拓扑（点击节点按需检视资源树）</span>
+              <span class="badge badge-brand">管理网与业务网物理/逻辑解耦</span>
+            </div>
+            <div class="card-body topo-svg-stage">
+              <svg viewBox="0 0 480 330" width="100%" height="310">
+                ${nodesSvg}
+                <rect x="${cx - 44}" y="${cy - 24}" width="88" height="48" rx="10" fill="#1D4ED8"/>
+                <text x="${cx}" y="${cy - 3}" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">中心控制端</text>
+                <text x="${cx}" y="${cy + 13}" text-anchor="middle" font-size="9.5" fill="#BFDBFE" class="mono">test_center</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title">受控节点运行健康矩阵</span>
+              <span style="font-size:11.5px;color:var(--text-tertiary);">当前选中：<strong>${sel.name}</strong></span>
+            </div>
+            <div style="overflow:auto;flex:1;">
+              <table class="node-table">
+                <thead>
+                  <tr><th>受控节点</th><th>载体形态</th><th>状态</th><th>CPU / 内存</th><th>时钟偏移</th></tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildInspectorDrawer() {
+      const p = getProf();
+      const n = p.nodes[state.selectedNodeIdx] || p.nodes[0];
+      return `
+        <div class="drawer-hdr">
+          <div>
+            <div style="font-weight:700;font-size:13.5px;">${n.name}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-tertiary);">/root/${n.name} · ${n.mode}</div>
+          </div>
+          <button class="btn btn-ghost" onclick="toggleDrawer()" title="收起抽屉">✕</button>
+        </div>
+        <div class="drawer-body">
+          <div class="tree-group">
+            <div class="tree-group-hdr"><span>实时属性 (Attributes)</span><span class="mono" style="color:var(--text-tertiary);">${n.attrs.length}</span></div>
+            ${n.attrs.map(a => `
+              <div class="tree-row">
+                <span class="tree-key"><span class="tree-type-tag tag-attr">ATTR</span>${a[0]}</span>
+                <strong class="mono">${a[1]}</strong>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="tree-group">
+            <div class="tree-group-hdr"><span>挂载数据表 (DataTables)</span><span class="mono" style="color:var(--text-tertiary);">${n.tables.length}</span></div>
+            ${n.tables.map(t => `
+              <div class="tree-row">
+                <span class="tree-key"><span class="tree-type-tag tag-tbl">TABLE</span>${t[0]}</span>
+                <span class="mono" style="font-size:11px;color:var(--brand);">${t[1]}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="tree-group">
+            <div class="tree-group-hdr"><span>受控操作命令 (Commands)</span><span class="mono" style="color:var(--text-tertiary);">${n.cmds.length}</span></div>
+            ${n.cmds.map(c => `
+              <div class="tree-row">
+                <span class="tree-key"><span class="tree-type-tag tag-cmd">CMD</span>${c}</span>
+                <button class="btn btn-secondary" style="height:24px;padding:0 8px;font-size:11px;">调用</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function buildAuthoringCanvas() {
+      const p = getProf();
+      const nMain = p.nodes[1]?.name || p.nodes[0].name;
+      const nBackup = p.nodes[2]?.name || p.nodes[0].name;
+      const nRef = p.nodes[p.nodes.length - 1].name;
+      return `
+        <div class="authoring-grid">
+          <div class="card">
+            <div class="card-hdr"><span class="card-title">测试用例库</span><span class="badge badge-neutral">${p.cases.length}</span></div>
+            <div style="overflow-y:auto;flex:1;">
+              ${p.cases.map(c => `
+                <div class="case-item ${c.id === p.activeCaseId ? 'active' : ''}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong class="mono" style="font-size:11.5px;color:var(--brand);">${c.id}</strong>
+                    <span style="font-size:11px;color:var(--text-tertiary);">${c.steps} 步</span>
+                  </div>
+                  <div style="font-size:12px;font-weight:500;line-height:1.35;">${c.title}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title">${ICONS.flow} 三阶段流程编排画布</span>
+              <div class="seg-control">
+                <button class="seg-item active">结构流程图</button>
+                <button class="seg-item">STN 跨节点计划预检</button>
+              </div>
+            </div>
+            <div class="card-body" style="overflow-y:auto;">
+              <div class="flow-stage-lane">
+                <div class="flow-stage-title">阶段一 · 环境准备 (Setup)</div>
+                <div class="flow-node">
+                  <div><strong>S1. 基线环境核查与历史故障清零</strong><div style="font-size:11px;color:var(--text-tertiary);">并发核查 ${p.nodes.length} 节点在线 · 开启 400ms 周期采样</div></div>
+                  <span class="badge badge-neutral">全部节点</span>
+                </div>
+              </div>
+              <div class="flow-stage-lane">
+                <div class="flow-stage-title">阶段二 · 测试执行与时空约束断言 (Execution)</div>
+                <div class="flow-node">
+                  <div><strong>S2. 启动基准负载同步输入</strong><div style="font-size:11px;color:var(--text-tertiary);">时间窗口 [0ms, 500ms] · 锁定参考时间零点 T0</div></div>
+                  <span class="badge badge-brand">${nRef}</span>
+                </div>
+                <div class="flow-node fault-node">
+                  <div><strong>S3. 注入受控故障 (限时 6,000ms 自动恢复)</strong><div style="font-size:11px;color:var(--text-tertiary);">相对 S2 +2.0s 触发 · steady_clock 硬件单调时钟保护</div></div>
+                  <span class="badge badge-warn">${nMain}</span>
+                </div>
+                <div class="flow-node assert-node">
+                  <div><strong>S4. 跨节点接管时效与稳态保持断言</strong><div style="font-size:11px;color:var(--text-tertiary);">限时 2000ms 达成接管就位，并持续保持稳态 ≥ 2000ms</div></div>
+                  <span class="badge badge-ok">${nBackup}</span>
+                </div>
+              </div>
+              <div class="flow-stage-lane" style="margin-bottom:0;">
+                <div class="flow-stage-title">阶段三 · 环境清理 (Teardown)</div>
+                <div class="flow-node">
+                  <div><strong>S5. 强制回收残留规则并归档采样批次</strong><div style="font-size:11px;color:var(--text-tertiary);">无论测试成败均必定执行</div></div>
+                  <span class="badge badge-neutral">全局保障</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title">TestFlowDSL 双向同步脚本</span>
+              <span class="badge badge-ok">✓ ANTLR4 静态校验通过</span>
+            </div>
+            <div class="code-pane">
+              <div><span class="code-ln">01</span><span class="cmt"># 零业务耦合：所有目标路径均来自当前工作区资源树</span></div>
+              <div><span class="code-ln">02</span><span class="kw">测试用例</span> <span class="str">"${p.activeCaseName}"</span> {</div>
+              <div><span class="code-ln">03</span>  <span class="kw">采样周期</span> <span class="num">400ms</span></div>
+              <div><span class="code-ln">04</span></div>
+              <div><span class="code-ln">05</span>  <span class="kw">阶段</span> 环境准备 {</div>
+              <div><span class="code-ln">06</span>    <span class="kw">步骤</span> S1 <span class="kw">在</span> <span class="str">"${nRef}"</span> <span class="kw">调用</span> <span class="str">"/root/${nRef}/重置基线"</span></div>
+              <div><span class="code-ln">07</span>  }</div>
+              <div><span class="code-ln">08</span></div>
+              <div><span class="code-ln">09</span>  <span class="kw">阶段</span> 测试执行 {</div>
+              <div><span class="code-ln">10</span>    <span class="kw">步骤</span> S2 <span class="kw">时间窗口</span> [<span class="num">0ms</span>, <span class="num">500ms</span>]</div>
+              <div><span class="code-ln">11</span>      <span class="kw">在</span> <span class="str">"${nRef}"</span> <span class="kw">调用</span> <span class="str">"/root/${nRef}/启动同步输入"</span></div>
+              <div><span class="code-ln">12</span></div>
+              <div><span class="code-ln">13</span>    <span class="kw">步骤</span> S3 <span class="kw">时间窗口</span> [<span class="num">2000ms</span>, <span class="num">2200ms</span>] <span class="kw">相对</span> S2</div>
+              <div><span class="code-ln">14</span>      <span class="kw">在</span> <span class="str">"${nMain}"</span> <span class="kw">注入故障</span> duration=<span class="num">6000ms</span></div>
+              <div><span class="code-ln">15</span></div>
+              <div><span class="code-ln">16</span>    <span class="kw">断言</span> S4 <span class="kw">限时</span> <span class="num">2000ms</span> <span class="kw">保持</span> <span class="num">2000ms</span>:</div>
+              <div><span class="code-ln">17</span>      <span class="str">"/root/${nBackup}/替补接管就绪"</span> == <span class="num">1</span></div>
+              <div><span class="code-ln">18</span>  }</div>
+              <div><span class="code-ln">19</span>}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildMonitorCanvas() {
+      const p = getProf();
+      const bars = [
+        { left: '3%', w: '14%', cls: 'done', txt: 'S1 基线核查' },
+        { left: '20%', w: '24%', cls: 'done', txt: 'S2 协同稳态运行' },
+        { left: '45%', w: '22%', cls: 'fault', txt: 'S3 故障注入窗口 (6.0s)' },
+        { left: '53%', w: '26%', cls: 'run', txt: 'S4 替补接管与保持断言...' },
+        { left: '18%', w: '64%', cls: 'ok', txt: '1:1 参考基准持续采样对标' }
+      ];
+      return `
+        <div class="swimlane-wrap">
+          <div class="card-hdr">
+            <span class="card-title">${ICONS.timeline} 跨节点协同执行时序泳道（Multi-Node Timeline）</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="badge badge-brand">阶段二：测试执行中 · 进度 8 / 11 步</span>
+              <span class="mono" style="font-weight:700;color:var(--brand);">T + 14.8 s</span>
+            </div>
+          </div>
+          <div class="sl-ruler">
+            <div style="padding:7px 12px;font-weight:700;">受控节点泳道</div>
+            <div class="sl-ticks"><span>0.0s</span><span>5.0s</span><span>10.0s</span><span>15.0s</span><span>20.0s</span></div>
+          </div>
+          <div style="position:relative;">
+            ${p.nodes.slice(0, 6).map((n, i) => {
+              const b = bars[i % bars.length];
+              return `
+                <div class="sl-row">
+                  <div class="sl-node-cell">
+                    <strong style="font-size:12px;">${n.name}</strong>
+                    <span class="mono" style="font-size:10.5px;color:var(--text-tertiary);">${n.slug}</span>
+                  </div>
+                  <div class="sl-track-cell">
+                    <div class="sl-bar ${b.cls}" style="left:${b.left};width:${b.w};">${b.txt}</div>
+                    <div class="sl-playhead" style="left:74%;"></div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px;flex:1;min-height:190px;">
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title">关键指标实时滚动曲线 (400ms 周期增量推送)</span>
+              <span class="mono" style="font-size:11px;color:var(--text-tertiary);">当前值: 3.82 · 阈值上限: 25.0</span>
+            </div>
+            <div class="card-body" style="display:flex;align-items:center;">
+              <svg viewBox="0 0 520 125" width="100%" height="120">
+                <line x1="30" y1="22" x2="505" y2="22" stroke="#EF4444" stroke-dasharray="4 4" stroke-width="1"/>
+                <text x="34" y="17" font-size="10" fill="#EF4444" class="mono">断言阈值上限 (Threshold)</text>
+                <line x1="30" y1="105" x2="505" y2="105" stroke="var(--border-strong)" stroke-width="1"/>
+                <polyline fill="none" stroke="#2563EB" stroke-width="2.3"
+                  points="30,92 80,88 130,90 180,86 225,42 260,36 300,64 345,84 395,87 445,85 495,86"/>
+                <rect x="218" y="24" width="60" height="80" fill="rgba(245,158,11,0.12)"/>
+                <text x="222" y="118" font-size="10" fill="#D97706" class="mono">故障扰动区</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr"><span class="card-title">事件触发与分层断言流</span><span class="badge badge-ok">实时同步</span></div>
+            <div class="card-body mono" style="font-size:11.5px;line-height:1.8;overflow-y:auto;">
+              <div><span style="color:var(--text-tertiary);">[00.00s]</span> 广播参考零点 T0，分片预分发 plan_rev#1 就绪</div>
+              <div><span style="color:var(--brand);">[02.01s]</span> 执行 S3：注入受控故障 (注册 6000ms 自动恢复定时器)</div>
+              <div><span style="color:var(--warn);">[02.42s]</span> 事件命中 W1：主节点检出下游失能 (耗时 412ms)</div>
+              <div><span style="color:var(--ok);">[03.29s]</span> 断言达成 S4：备份节点接管就位并进入稳态保持观察窗</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildReportCanvas() {
+      const p = getProf();
+      return `
+        <div class="kpi-grid">
+          ${p.metrics.map(m => `
+            <div class="kpi-box">
+              <span class="kpi-lbl">${m.label}</span>
+              <span class="kpi-val" style="color:var(--${m.tone === 'ok' ? 'ok' : 'brand'});">${m.val}</span>
+              <span class="kpi-sub">${m.sub}</span>
+            </div>
+          `).join('')}
+        </div>
+
+        <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:14px;flex:1;">
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title">三层递进判定与 [Δt_min, Δt_max] 双端误差评定表</span>
+              <span class="badge badge-ok">6态评定：PASS (准时达标)</span>
+            </div>
+            <div style="overflow:auto;">
+              <table class="node-table">
+                <thead>
+                  <tr><th>断言步骤</th><th>观测目标</th><th>约束时间窗</th><th>实测误差区间</th><th>子项结论</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>A1 基线收敛</strong></td>
+                    <td class="mono">${p.nodes[0].name}</td>
+                    <td class="mono">[0, 1000] ms</td>
+                    <td class="mono">[+118, +124] ms</td>
+                    <td><span class="badge badge-ok">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>A2 失能检出</strong></td>
+                    <td class="mono">${p.nodes[1].name}</td>
+                    <td class="mono">[100, 1500] ms</td>
+                    <td class="mono">[+408, +416] ms</td>
+                    <td><span class="badge badge-ok">PASS</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>A3 替补接管保持</strong></td>
+                    <td class="mono">${p.nodes[2].name}</td>
+                    <td class="mono">保持 ≥ 2000 ms</td>
+                    <td class="mono">持续 4,200 ms</td>
+                    <td><span class="badge badge-ok">PASS</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <span class="card-title">被测输出 vs 客观基准真值对比曲线</span>
+              <div class="seg-control">
+                <button class="seg-item active">误差收敛曲线</button>
+                <button class="seg-item">双轨叠加对比</button>
+              </div>
+            </div>
+            <div class="card-body" style="display:flex;flex-direction:column;justify-content:center;">
+              <svg viewBox="0 0 480 165" width="100%" height="160">
+                <line x1="35" y1="30" x2="460" y2="30" stroke="#EF4444" stroke-dasharray="4 3"/>
+                <line x1="35" y1="138" x2="460" y2="138" stroke="var(--border-strong)"/>
+                <polyline fill="none" stroke="#16A34A" stroke-width="2.2"
+                  points="35,120 95,116 155,118 205,54 245,48 295,108 355,119 415,121 458,120"/>
+                <text x="40" y="24" font-size="10.5" fill="#EF4444" class="mono">容许误差上限</text>
+                <text x="200" y="154" font-size="10.5" fill="var(--text-tertiary)" class="mono">故障注入与动态接管恢复区间</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const VIEW_META = {
+      topology: {
+        title: '集群拓扑与资源检视',
+        sub: '星型主从控制通道 · 异构节点状态汇聚与按需资源树操作',
+        cta: '进入测试编排 →',
+        next: 'editor'
+      },
+      editor: {
+        title: '测试流程与 DSL 编排',
+        sub: '三阶段流程图与 TestFlowDSL 双向无损同步 · STN 时序静态预检',
+        cta: '▶ 启动测试执行',
+        next: 'monitor'
+      },
+      monitor: {
+        title: '跨节点协同执行监控',
+        sub: '参考时间零点对齐 · 多节点并发泳道推进与周期采样流',
+        cta: '查看量化评定报告 →',
+        next: 'reports'
+      },
+      reports: {
+        title: '测试评定报告与指标复盘',
+        sub: '三层递进判定结论 · [Δt_min, Δt_max] 双端误差区间与基准对标曲线',
+        cta: '导出 Markdown / CSV 报告',
+        next: 'topology'
+      }
+    };
+
+    function getInnerViewHtml() {
+      if (state.activeTab === 'topology') return buildTopologyCanvas();
+      if (state.activeTab === 'editor') return buildAuthoringCanvas();
+      if (state.activeTab === 'monitor') return buildMonitorCanvas();
+      return buildReportCanvas();
+    }
+
+    /* ==================== SCHEME B: CLEAN TOP STEPPER WORKFLOW ==================== */
+    function renderSchemeB() {
+      const p = getProf();
+      const vm = VIEW_META[state.activeTab];
+      const showDrawer = state.drawerOpen && state.activeTab === 'topology';
+
+      return `
+        <div class="scheme-b">
+          <header class="sb-topbar">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div class="sa-logo">${ICONS.cluster}</div>
+              <div>
+                <div style="font-weight:700;font-size:13.5px;">分布式软件簇测试编排系统</div>
+                <div style="font-size:11px;color:var(--text-tertiary);">工作区：${p.name} (${p.nodes.length}/${p.nodes.length} 在线)</div>
+              </div>
+            </div>
+
+            <nav class="sb-stepper">
+              <button class="sb-step ${state.activeTab === 'topology' ? 'active' : ''}" onclick="setTab('topology')">
+                <span class="sb-step-idx">1</span>集群与资源
+              </button>
+              <button class="sb-step ${state.activeTab === 'editor' ? 'active' : ''}" onclick="setTab('editor')">
+                <span class="sb-step-idx">2</span>测试编排
+              </button>
+              <button class="sb-step ${state.activeTab === 'monitor' ? 'active' : ''}" onclick="setTab('monitor')">
+                <span class="sb-step-idx">3</span>协同执行
+              </button>
+              <button class="sb-step ${state.activeTab === 'reports' ? 'active' : ''}" onclick="setTab('reports')">
+                <span class="sb-step-idx">4</span>评定报告
+              </button>
+            </nav>
+
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="badge badge-ok"><span class="dot dot-ok"></span>中心端 ${p.centerEndpoint}</span>
+              <button class="btn btn-secondary">工作区配置</button>
+            </div>
+          </header>
+
+          <div style="flex:1;min-height:0;display:flex;overflow:hidden;">
+            <div class="sb-body">
+              <div class="sb-page-hdr">
+                <div>
+                  <h2 style="font-size:17px;font-weight:700;margin-bottom:2px;">${vm.title}</h2>
+                  <p style="font-size:12px;color:var(--text-tertiary);">${vm.sub}</p>
+                </div>
+                <div style="display:flex;gap:8px;">
+                  ${state.activeTab === 'topology' ? `
+                    <button class="btn btn-secondary">环境预设动作 ▾</button>
+                    <button class="btn btn-secondary" onclick="toggleDrawer()">${state.drawerOpen ? '隐藏资源抽屉' : '显示资源抽屉'}</button>
+                  ` : ''}
+                  <button class="btn btn-primary" onclick="setTab('${vm.next}')">${vm.cta}</button>
+                </div>
+              </div>
+              ${getInnerViewHtml()}
+            </div>
+
+            <aside class="sa-drawer ${showDrawer ? '' : 'closed'}">
+              ${buildInspectorDrawer()}
+            </aside>
+          </div>
+        </div>
+      `;
+    }
+
+    /* ==================== SCHEME C: SINGLE-SCREEN DOCKED INSTRUMENT ==================== */
+    function renderSchemeC() {
+      const p = getProf();
+      const nMain = p.nodes[1]?.name || p.nodes[0].name;
+      const nBackup = p.nodes[2]?.name || p.nodes[0].name;
+
+      return `
+        <div class="scheme-c">
+          <header class="sc-menubar">
+            <div style="display:flex;align-items:center;gap:14px;">
+              <strong style="color:#FFFFFF;display:flex;align-items:center;gap:6px;">${ICONS.cluster} 分布式软件簇测试仪器工作台</strong>
+              <span style="color:#64748B;">|</span>
+              <span>工作区：<strong style="color:#E2E8F0;">${p.name}</strong></span>
+              <span>当前用例：<strong class="mono" style="color:#38BDF8;">${p.activeCaseId}</strong> ${p.activeCaseName}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <button class="btn btn-primary" style="height:26px;font-size:11.5px;padding:0 10px;">▶ 连续运行</button>
+              <button class="btn btn-secondary" style="height:26px;font-size:11.5px;padding:0 10px;">单步步进</button>
+              <button class="btn btn-danger-soft" style="height:26px;font-size:11.5px;padding:0 10px;">终止清理</button>
+            </div>
+          </header>
+
+          <div class="sc-dock-grid">
+            <!-- Left Explorer Dock -->
+            <section class="sc-pane sc-pane-left">
+              <div class="sc-tabbar">
+                <button class="sc-tab ${state.scLeftTab === 'nodes' ? 'active' : ''}" onclick="setScLeft('nodes')">受控节点 (${p.nodes.length})</button>
+                <button class="sc-tab ${state.scLeftTab === 'cases' ? 'active' : ''}" onclick="setScLeft('cases')">用例库 (${p.cases.length})</button>
+              </div>
+              <div style="overflow-y:auto;flex:1;">
+                ${state.scLeftTab === 'nodes' ? p.nodes.map((n, idx) => `
+                  <div class="case-item ${idx === state.selectedNodeIdx ? 'active' : ''}" onclick="selectNode(${idx})">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <strong style="font-size:12px;">${n.name}</strong>
+                      <span class="badge badge-ok" style="font-size:10px;padding:1px 5px;">${n.mode}</span>
+                    </div>
+                    <div class="mono" style="font-size:11px;color:var(--text-tertiary);">${n.ip} · CPU ${n.cpu}</div>
+                  </div>
+                `).join('') : p.cases.map(c => `
+                  <div class="case-item ${c.id === p.activeCaseId ? 'active' : ''}">
+                    <strong class="mono" style="font-size:11px;color:var(--brand);">${c.id}</strong>
+                    <div style="font-size:12px;">${c.title}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </section>
+
+            <!-- Center Upper Stage: Flow + DSL Split -->
+            <section class="sc-pane sc-pane-center">
+              <div class="sc-tabbar">
+                <button class="sc-tab active">编排流程图 & TestFlowDSL</button>
+                <button class="sc-tab" onclick="setScheme('B');setTab('topology')">切至星型拓扑大图 ↗</button>
+              </div>
+              <div style="display:grid;grid-template-columns:1.1fr 1fr;flex:1;min-height:0;overflow:hidden;">
+                <div style="padding:12px;overflow-y:auto;border-right:1px solid var(--border-subtle);">
+                  <div class="flow-stage-title">测试执行核心序列</div>
+                  <div class="flow-node"><div><strong>S1-S2. 基线核查与参考零点锁定</strong></div><span class="badge badge-brand">DONE</span></div>
+                  <div class="flow-node fault-node"><div><strong>S3. ${nMain} 受控故障注入 (6.0s)</strong></div><span class="badge badge-warn">ACTIVE</span></div>
+                  <div class="flow-node assert-node"><div><strong>S4. ${nBackup} 接管就位与稳态保持断言</strong></div><span class="badge badge-ok">WATCHING</span></div>
+                </div>
+                <div class="code-pane" style="font-size:11.5px;">
+                  <div><span class="code-ln">01</span><span class="kw">测试用例</span> <span class="str">"${p.activeCaseName}"</span> {</div>
+                  <div><span class="code-ln">02</span>  <span class="kw">采样周期</span> <span class="num">400ms</span></div>
+                  <div><span class="code-ln">03</span>  <span class="kw">步骤</span> S3 <span class="kw">在</span> <span class="str">"${nMain}"</span> <span class="kw">注入故障</span> <span class="num">6000ms</span></div>
+                  <div><span class="code-ln">04</span>  <span class="kw">断言</span> S4 <span class="kw">限时</span> <span class="num">2000ms</span> <span class="kw">保持</span> <span class="num">2000ms</span>:</div>
+                  <div><span class="code-ln">05</span>    <span class="str">"/root/${nBackup}/替补接管就绪"</span> == <span class="num">1</span></div>
+                  <div><span class="code-ln">06</span>}</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Center Bottom Instrument Dock: Swimlane / Telemetry -->
+            <section class="sc-pane sc-pane-bottom">
+              <div class="sc-tabbar">
+                <button class="sc-tab ${state.scBottomTab === 'swimlane' ? 'active' : ''}" onclick="setScBottom('swimlane')">跨节点实时时序泳道</button>
+                <button class="sc-tab ${state.scBottomTab === 'metrics' ? 'active' : ''}" onclick="setScBottom('metrics')">采样曲线与分层评定指标</button>
+              </div>
+              <div style="overflow:auto;flex:1;padding:8px 12px;">
+                ${state.scBottomTab === 'swimlane' ? p.nodes.slice(0, 4).map((n, i) => `
+                  <div class="sl-row" style="min-height:36px;">
+                    <div class="sl-node-cell" style="padding:4px 8px;"><strong style="font-size:11.5px;">${n.name}</strong></div>
+                    <div class="sl-track-cell">
+                      <div class="sl-bar ${i === 1 ? 'fault' : i === 2 ? 'run' : 'done'}" style="top:5px;height:24px;left:${10 + i * 14}%;width:32%;">
+                        ${i === 1 ? '故障注入窗' : i === 2 ? '替补接管保持观察...' : '协同采样同步中'}
+                      </div>
+                      <div class="sl-playhead" style="left:68%;"></div>
+                    </div>
+                  </div>
+                `).join('') : `
+                  <div class="kpi-grid">
+                    ${p.metrics.map(m => `
+                      <div class="kpi-box" style="padding:8px 12px;">
+                        <span class="kpi-lbl">${m.label}</span>
+                        <span class="kpi-val" style="font-size:16px;">${m.val}</span>
+                        <span class="kpi-sub">${m.sub}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
+            </section>
+
+            <!-- Right Inspector Dock -->
+            <section class="sc-pane sc-pane-right">
+              ${buildInspectorDrawer()}
+            </section>
+          </div>
+
+          <footer class="sc-statusbar mono">
+            <span>● 中心服务 ${p.centerEndpoint} 已连接 · 在线节点 ${p.nodes.length}/${p.nodes.length} · PathLockManager 读写无冲突</span>
+            <span>采样周期 400ms · 时钟同步极差 1.5ms · SQLite 归档就绪</span>
+          </footer>
+        </div>
+      `;
+    }
+
+    /* ==================== INTERACTION CONTROLLERS ==================== */
+    function render() {
+      const root = document.getElementById('appViewport');
+      if (state.scheme === 'B') root.innerHTML = renderSchemeB();
+      else root.innerHTML = renderSchemeC();
+
+      ['B', 'C'].forEach(s => {
+        document.getElementById('btnScheme' + s).classList.toggle('active', state.scheme === s);
+      });
+      ['Hybrid', 'Light', 'Dark'].forEach(t => {
+        document.getElementById('th' + t).classList.toggle('active', state.theme === t.toLowerCase());
+      });
+    }
+
+    window.setScheme = function(s) { state.scheme = s; render(); };
+    window.setProfile = function(k) { state.profileKey = k; state.selectedNodeIdx = 0; render(); };
+    window.setTheme = function(t) {
+      state.theme = t;
+      document.documentElement.setAttribute('data-theme', t);
+      render();
+    };
+    window.setTab = function(tab) { state.activeTab = tab; render(); };
+    window.selectNode = function(idx) {
+      state.selectedNodeIdx = idx;
+      state.drawerOpen = true;
+      render();
+    };
+    window.toggleDrawer = function() { state.drawerOpen = !state.drawerOpen; render(); };
+    window.setScLeft = function(t) { state.scLeftTab = t; render(); };
+    window.setScBottom = function(t) { state.scBottomTab = t; render(); };
+    window.toggleProtoBar = function(show) {
+      document.getElementById('protoBar').classList.toggle('hidden', !show);
+      document.getElementById('appViewport').classList.toggle('fullscreen', !show);
+      document.getElementById('restoreFab').classList.toggle('visible', !show);
+    };
+
+    render();
+  
+  </script>
+</body>
+</html>

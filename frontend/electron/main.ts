@@ -121,10 +121,10 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1520,
     height: 920,
-    minWidth: 1180,
-    minHeight: 720,
+    minWidth: 920,
+    minHeight: 600,
     icon: getAppIconPath(),
-    backgroundColor: '#001E35',
+    backgroundColor: '#F3F5F8',
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,

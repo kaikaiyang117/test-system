@@ -1,11 +1,16 @@
 <template>
-  <li class="tree-node">
+  <li class="tree-node" role="none">
     <div
       class="tree-node-row"
+      role="treeitem"
+      tabindex="0"
+      :aria-expanded="hasVisibleChildren ? expanded : undefined"
+      :aria-selected="isSelected"
       :class="{ selected: isSelected, 'has-children': hasVisibleChildren }"
       :style="{ paddingLeft: depth * 15 + 4 + 'px' }"
       @click="handleClick"
       @dblclick="handleDoubleClick"
+      @keydown="handleRowKeyDown"
     >
       <!-- Toggle (preserve .tree-toggle, .expanded, .empty for E2E) -->
       <span
@@ -179,7 +184,7 @@
     </div>
 
     <!-- Children -->
-    <ul class="tree-children" v-if="hasVisibleChildren" :class="{ expanded: expanded }">
+    <ul class="tree-children" role="group" v-if="hasVisibleChildren" :class="{ expanded: expanded }">
       <RecursiveTreeNode
         v-for="child in visibleChildren"
         :key="child.resourceName"
@@ -315,6 +320,25 @@ function handleDoubleClick() {
     toggleExpand()
   }
 }
+
+function handleRowKeyDown(ev: KeyboardEvent) {
+  if (ev.key === 'Enter' || ev.key === ' ') {
+    ev.preventDefault()
+    ev.stopPropagation()
+    handleClick()
+    if (props.node.resourceType === 'ResourceObject' && hasVisibleChildren.value && ev.key === 'Enter') {
+      toggleExpand()
+    }
+  } else if (ev.key === 'ArrowRight' && hasVisibleChildren.value && !expanded.value) {
+    ev.preventDefault()
+    ev.stopPropagation()
+    expanded.value = true
+  } else if (ev.key === 'ArrowLeft' && hasVisibleChildren.value && expanded.value) {
+    ev.preventDefault()
+    ev.stopPropagation()
+    expanded.value = false
+  }
+}
 </script>
 
 <script lang="ts">
@@ -351,19 +375,23 @@ export default { name: 'RecursiveTreeNode' }
 }
 
 .tree-toggle {
-  width: 14px;
-  height: 14px;
+  position: relative;
+  width: 18px;
+  height: 22px;
+  margin-left: -2px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--text-dim);
   cursor: pointer;
   flex-shrink: 0;
-  transition: transform 0.15s ease;
+  border-radius: 3px;
+  transition: transform 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
 .tree-toggle:hover {
   color: var(--accent);
+  background: rgba(29, 111, 226, 0.08);
 }
 
 .tree-toggle.expanded {

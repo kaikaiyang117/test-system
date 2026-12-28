@@ -1,5 +1,5 @@
 <template>
-  <aside class="resource-dock">
+  <aside ref="dockRef" class="resource-dock">
     <div class="dock-hdr">
       <strong>节点资源树与手动施测</strong>
       <div class="dock-hdr-btns">
@@ -10,7 +10,7 @@
 
     <!-- Node Selector -->
     <div class="node-picker">
-      <select v-model="pickedNode" @change="onPickNode" class="node-select">
+      <select v-model="pickedNode" @change="onPickNode" class="node-select" aria-label="切换资源树目标受控节点">
         <option value="ALL">全局汇总资源树 ({{ store.nodes.length }} 个受控节点)</option>
         <option v-for="n in store.nodes" :key="n.name" :value="n.name">
           {{ n.online ? '●' : '○' }} {{ n.name }} ({{ n.ip }})
@@ -20,7 +20,7 @@
 
     <!-- Recursive Resource Tree -->
     <div class="tree-scroll">
-      <ul class="tree-root" v-if="store.currentTree">
+      <ul class="tree-root" role="tree" aria-label="节点资源树" v-if="store.currentTree">
         <RecursiveTreeNode
           :node="store.currentTree"
           :depth="0"
@@ -45,7 +45,7 @@
     <div
       class="manual-box"
       v-if="store.selectedTreeNode"
-      :style="{ height: manualBoxHeight + 'px' }"
+      :style="{ height: effectiveManualBoxHeight + 'px' }"
     >
       <div class="mb-path-row">
         <span class="mb-type" :class="typeBadgeClass(store.selectedTreeNode)">
@@ -68,10 +68,10 @@
         </div>
         <div class="cmd-params" v-if="paramSpecs.length > 0">
           <div v-for="p in paramSpecs" :key="p.name" class="param-field">
-            <label :title="sanitizeDisplayText(p.description || p.name)">
+            <label :for="'manual-cmd-param-' + p.name" :title="sanitizeDisplayText(p.description || p.name)">
               {{ p.name }} <em>({{ p.type }})</em>
             </label>
-            <input v-model="cmdArgs[p.name]" :placeholder="String(p.default ?? '')" />
+            <input :id="'manual-cmd-param-' + p.name" v-model="cmdArgs[p.name]" :placeholder="String(p.default ?? '')" />
           </div>
         </div>
         <button
@@ -131,11 +131,14 @@ import RecursiveTreeNode from './RecursiveTreeNode.vue'
 import DataTableSheet from './DataTableSheet.vue'
 import CallHistoryModal from './CallHistoryModal.vue'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
-import { usePersistedPaneSize } from '@/utils/resizableLayout'
+import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
 
 const store = useTestPlatformStore()
 const pickedNode = ref(store.selectedNodeName)
 const showHistory = ref(false)
+const dockRef = ref<HTMLElement | null>(null)
+
+const { height: dockHeight } = useElementSize(dockRef, 368, 760)
 
 const {
   size: manualBoxHeight,
@@ -143,12 +146,16 @@ const {
   resetSize: resetManualBoxHeight
 } = usePersistedPaneSize('layout.tree.manualHeight', 225, 110, 500)
 
+const effectiveManualBoxHeight = computed(() =>
+  clampSize(manualBoxHeight.value, 110, Math.max(115, Math.min(500, Math.round(dockHeight.value * 0.52))))
+)
+
 let manualSplitOrigin = 225
 function onManualSplitStart() {
-  manualSplitOrigin = manualBoxHeight.value
+  manualSplitOrigin = effectiveManualBoxHeight.value
 }
 function onManualSplitMove(offsetPx: number) {
-  setManualBoxHeight(manualSplitOrigin - offsetPx)
+  setManualBoxHeight(manualSplitOrigin - offsetPx, Math.max(115, Math.round(dockHeight.value * 0.52)))
 }
 
 const cmdArgs = ref<Record<string, string>>({})

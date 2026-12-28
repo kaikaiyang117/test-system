@@ -14,7 +14,7 @@
     <aside
       v-show="showRunsSidebar"
       class="runs-sidebar"
-      :style="{ width: runsSidebarWidth + 'px' }"
+      :style="{ width: effectiveRunsSidebarWidth + 'px' }"
     >
       <div class="side-hdr">
         <strong>测试运行批次</strong>
@@ -45,11 +45,15 @@
       <div class="live-entry-wrap" v-if="hasLiveRunContext">
         <div
           class="live-run-card"
+          role="button"
+          tabindex="0"
           :class="{
             active: !isCompareMode && isLiveMode,
             running: Boolean(store.activeRun.running)
           }"
           @click="handleSelectLiveCard"
+          @keydown.enter.prevent="handleSelectLiveCard"
+          @keydown.space.prevent="handleSelectLiveCard"
         >
           <div class="rc-top">
             <span class="live-dot-wrap">
@@ -181,6 +185,8 @@
               v-for="r in sec.runs"
               :key="r.run_id"
               class="run-card"
+              role="button"
+              tabindex="0"
               :class="{
                 'in-group': sec.isGroup,
                 active: !isCompareMode && !isLiveMode && store.selectedReportRunId === r.run_id,
@@ -188,6 +194,8 @@
                 'cmp-selected-b': isCompareMode && compareRunIdB === r.run_id
               }"
               @click="handleRunCardClick(r.run_id)"
+              @keydown.enter.prevent="handleRunCardClick(r.run_id)"
+              @keydown.space.prevent="handleRunCardClick(r.run_id)"
             >
               <div v-if="isCompareMode" class="cmp-pick-row" @click.stop>
                 <label class="cmp-chk-label">
@@ -233,8 +241,12 @@
                 </span>
               </div>
 
-              <!-- Custom Batch Remark Tag / Inline Editor -->
-              <div class="rc-note-row" @click.stop>
+              <!-- Custom Batch Remark Editor / Active Tag (only shown when editing or when a remark exists) -->
+              <div
+                v-if="(editingNoteRunId === r.run_id && editingNoteContext === 'sidebar') || getRunNote(r.run_id)"
+                class="rc-note-row"
+                @click.stop
+              >
                 <div
                   v-if="editingNoteRunId === r.run_id && editingNoteContext === 'sidebar'"
                   class="note-inline-box"
@@ -255,37 +267,33 @@
                     取消
                   </button>
                 </div>
-                <template v-else>
-                  <span
-                    v-if="getRunNote(r.run_id)"
-                    class="batch-note-pill"
-                    title="点击编辑批次备注标签"
-                    @click="startEditRunNote(r.run_id, 'sidebar')"
-                  >
-                    🏷 {{ getRunNote(r.run_id) }}
-                  </span>
-                  <button
-                    v-else
-                    type="button"
-                    class="add-note-mini-btn"
-                    title="为该运行批次添加自定义实验方案或工况备注"
-                    @click="startEditRunNote(r.run_id, 'sidebar')"
-                  >
-                    + 备注
-                  </button>
-                  <span class="rc-id-short mono" :title="r.run_id">{{ r.run_id }}</span>
-                </template>
+                <span
+                  v-else-if="getRunNote(r.run_id)"
+                  class="batch-note-pill"
+                  title="点击编辑批次备注标签"
+                  @click="startEditRunNote(r.run_id, 'sidebar')"
+                >
+                  <UiIcon name="tag" :size="11" /> {{ getRunNote(r.run_id) }}
+                </span>
               </div>
 
-              <div class="rc-meta">
-                <span>{{ formatShortDateTime(r.start_epoch_ms) }}</span>
-                <span>耗时 {{ ((r.duration_ms || 0) / 1000).toFixed(2) }}s</span>
-              </div>
-              <div class="rc-stats">
-                <span>步骤 {{ r.passed_steps }}/{{ r.total_steps }} · 断言 {{ r.passed_assertions }}/{{ r.total_assertions }}</span>
-                <span class="rc-cat-mini">
-                  {{ resolveVerdictDisplay(r).categoryLabel }}
+              <div class="rc-meta tabular-nums">
+                <span class="rc-meta-left">
+                  <span>{{ formatCompactDateTime(r.start_epoch_ms) }}</span>
+                  <span class="rc-dot-sep">·</span>
+                  <span>{{ ((r.duration_ms || 0) / 1000).toFixed(1) }}s</span>
+                  <span class="rc-dot-sep">·</span>
+                  <span>断言 {{ r.passed_assertions }}/{{ r.total_assertions }}</span>
                 </span>
+                <button
+                  v-if="!getRunNote(r.run_id) && !(editingNoteRunId === r.run_id && editingNoteContext === 'sidebar')"
+                  type="button"
+                  class="add-note-mini-btn hover-note-btn"
+                  title="为该运行批次添加实验方案或工况备注"
+                  @click.stop="startEditRunNote(r.run_id, 'sidebar')"
+                >
+                  +备注
+                </button>
               </div>
             </div>
           </template>
@@ -326,14 +334,14 @@
             title="导出包含两批次工况备注、三层递进判定结论对比与定量指标差值表的 Markdown 报告"
             @click="handleExportCompareMarkdown"
           >
-            ⬇ 导出对比报告 (.md)
+            <UiIcon name="download" :size="12" /> 导出对比报告 (.md)
           </button>
           <button
             class="aux-btn"
             :disabled="!compareRunIdA || !compareRunIdB"
             @click="swapCompareBatches"
           >
-            ⇄ 交换基准 A / 对比 B
+            <UiIcon name="swap" :size="12" /> 交换基准 A / 对比 B
           </button>
           <button class="aux-btn primary-outline" @click="isCompareMode = false">
             返回单批次评定报告
@@ -370,7 +378,7 @@
                   class="batch-note-pill"
                   title="点击在左侧列表或单批次页可修改备注"
                 >
-                  🏷 {{ getRunNote(compareDetailA.run.run_id) }}
+                  <UiIcon name="tag" :size="11" /> {{ getRunNote(compareDetailA.run.run_id) }}
                 </span>
               </div>
               <div class="slot-meta">
@@ -403,7 +411,7 @@
                   class="batch-note-pill"
                   title="点击在左侧列表或单批次页可修改备注"
                 >
-                  🏷 {{ getRunNote(compareDetailB.run.run_id) }}
+                  <UiIcon name="tag" :size="11" /> {{ getRunNote(compareDetailB.run.run_id) }}
                 </span>
               </div>
               <div class="slot-meta">
@@ -453,13 +461,13 @@
                   <td class="dim-col">批次备注标签</td>
                   <td>
                     <span v-if="compareDetailA && getRunNote(compareDetailA.run.run_id)" class="batch-note-pill">
-                      🏷 {{ getRunNote(compareDetailA.run.run_id) }}
+                      <UiIcon name="tag" :size="11" /> {{ getRunNote(compareDetailA.run.run_id) }}
                     </span>
                     <span v-else class="text-dim">无备注</span>
                   </td>
                   <td>
                     <span v-if="compareDetailB && getRunNote(compareDetailB.run.run_id)" class="batch-note-pill">
-                      🏷 {{ getRunNote(compareDetailB.run.run_id) }}
+                      <UiIcon name="tag" :size="11" /> {{ getRunNote(compareDetailB.run.run_id) }}
                     </span>
                     <span v-else class="text-dim">无备注</span>
                   </td>
@@ -582,13 +590,22 @@
 
     <!-- RIGHT PANE MODE 2: Single-Batch 3-Tier Pyramid Formal Evaluation Report -->
     <main class="report-main" v-else-if="displayRunSummary">
-      <!-- ==================== 【第一层：测试验收结论总览区】 ==================== -->
+      <!-- ==================== 【第一区：核心验收结论与关键指标总览】 ==================== -->
       <section class="tier-overview-block">
-        <!-- 1.1 Report Header Card -->
-        <div class="summary-bar">
-          <div class="sum-left">
+        <!-- 1.1 Hero Conclusion Card -->
+        <div class="summary-bar" :class="'hero-tone-' + currentVerdictInfo.codeTone">
+          <div class="hero-top-row">
             <div class="title-row">
-              <span class="tier-pill">第一层 · 验收结论总览</span>
+              <span
+                class="big-verdict"
+                :class="'tone-' + currentVerdictInfo.codeTone"
+                :title="verdictTooltipText"
+              >
+                {{ currentVerdictInfo.codeLabel }}
+              </span>
+              <span class="cat-badge" :class="'cat-' + currentVerdictInfo.categoryTone">
+                {{ currentVerdictInfo.categoryLabel }}
+              </span>
               <span v-if="isLiveMode" class="live-tag">
                 {{ store.activeRun.running ? '● 实时采集中' : '实时运行快照' }}
               </span>
@@ -598,10 +615,13 @@
               <span
                 v-if="getRunNote(displayRunSummary.run_id) && !(editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header')"
                 class="batch-note-pill hdr-note-pill"
+                role="button"
+                tabindex="0"
                 title="点击编辑当前批次的实验方案或工况备注"
                 @click="startEditRunNote(displayRunSummary.run_id, 'header')"
+                @keydown.enter.prevent="startEditRunNote(displayRunSummary.run_id, 'header')"
               >
-                🏷 {{ getRunNote(displayRunSummary.run_id) }} ✎
+                <UiIcon name="tag" :size="11" /> {{ getRunNote(displayRunSummary.run_id) }} <UiIcon name="edit" :size="11" />
               </span>
               <button
                 v-else-if="!(editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header')"
@@ -614,88 +634,230 @@
               </button>
             </div>
 
-            <!-- Inline Header Note Editor -->
-            <div
-              v-if="editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header'"
-              class="hdr-note-editor"
-            >
-              <div class="hdr-note-input-row">
-                <input
-                  v-model="editingNoteDraft"
-                  type="text"
-                  class="note-inline-input hdr-input"
-                  placeholder="输入当前批次备注（如：方案A / 高丢包弱网）..."
-                  maxlength="40"
-                  @keydown.enter.prevent="commitRunNote(displayRunSummary.run_id)"
-                  @keydown.esc.prevent="cancelEditRunNote"
-                />
+            <div class="export-btns">
+              <!-- Configurable Reference Baseline Threshold Popover Trigger -->
+              <div class="bl-popover-anchor" @click.stop>
                 <button
                   type="button"
-                  class="note-act-btn save"
-                  @click="commitRunNote(displayRunSummary.run_id)"
+                  class="baseline-cfg-btn"
+                  :class="{ active: showBaselinePopover }"
+                  :aria-expanded="showBaselinePopover"
+                  title="自定义或开关定量评估指标的参考基线阈值（实时更新指标卡片与导出报告）"
+                  @click="showBaselinePopover = !showBaselinePopover"
                 >
-                  保存备注
+                  <UiIcon name="sliders" :size="13" /> 基线阈值
                 </button>
-                <button
-                  v-if="getRunNote(displayRunSummary.run_id)"
-                  type="button"
-                  class="note-act-btn clear"
-                  @click="clearRunNote(displayRunSummary.run_id)"
-                >
-                  清除
-                </button>
-                <button type="button" class="note-act-btn" @click="cancelEditRunNote">
-                  取消
-                </button>
+
+                <div v-if="showBaselinePopover" class="baseline-popover">
+                  <div class="bl-pop-hdr">
+                    <strong>定量评估参考基线设置</strong>
+                    <button
+                      type="button"
+                      class="bl-pop-close"
+                      title="关闭弹窗"
+                      @click="showBaselinePopover = false"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <p class="bl-pop-note">
+                    参考基线用于辅助标识定量指标对标状态并同步写入导出报告，不修改任何原始采样与底层业务断言结论。
+                  </p>
+
+                  <label class="bl-toggle-row">
+                    <input
+                      type="checkbox"
+                      v-model="benchmarkConfig.enabled"
+                      @change="handleBenchmarkConfigChange"
+                    />
+                    <span>显示参考基线对标</span>
+                  </label>
+
+                  <div class="bl-fields-grid" :class="{ muted: !benchmarkConfig.enabled }">
+                    <label class="bl-field">
+                      <span>RMSE 参考基线 ({{ benchmarkSpatialUnit }})</span>
+                      <input
+                        type="number"
+                        min="0.5"
+                        step="0.5"
+                        :disabled="!benchmarkConfig.enabled"
+                        v-model.number="benchmarkConfig.rmseMaxM"
+                        @change="handleBenchmarkConfigChange"
+                      />
+                    </label>
+                    <label class="bl-field">
+                      <span>MAE 参考基线 ({{ benchmarkSpatialUnit }})</span>
+                      <input
+                        type="number"
+                        min="0.5"
+                        step="0.5"
+                        :disabled="!benchmarkConfig.enabled"
+                        v-model.number="benchmarkConfig.maeMaxM"
+                        @change="handleBenchmarkConfigChange"
+                      />
+                    </label>
+                    <label class="bl-field">
+                      <span>峰值误差基线 ({{ benchmarkSpatialUnit }})</span>
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        :disabled="!benchmarkConfig.enabled"
+                        v-model.number="benchmarkConfig.peakErrorMaxM"
+                        @change="handleBenchmarkConfigChange"
+                      />
+                    </label>
+                    <label class="bl-field">
+                      <span>故障检出时限 (ms)</span>
+                      <input
+                        type="number"
+                        min="100"
+                        step="100"
+                        :disabled="!benchmarkConfig.enabled"
+                        v-model.number="benchmarkConfig.detectMaxMs"
+                        @change="handleBenchmarkConfigChange"
+                      />
+                    </label>
+                    <label class="bl-field bl-field-wide">
+                      <span>故障接管恢复时限 (ms)</span>
+                      <input
+                        type="number"
+                        min="200"
+                        step="500"
+                        :disabled="!benchmarkConfig.enabled"
+                        v-model.number="benchmarkConfig.recoveryMaxMs"
+                        @change="handleBenchmarkConfigChange"
+                      />
+                    </label>
+                  </div>
+
+                  <div class="bl-pop-actions">
+                    <button type="button" class="aux-btn" @click="resetBenchmarkToDefaults">
+                      恢复默认
+                    </button>
+                    <button
+                      type="button"
+                      class="aux-btn primary-outline"
+                      @click="showBaselinePopover = false"
+                    >
+                      完成
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div class="hdr-note-presets">
-                <span class="preset-hint">快捷标签：</span>
-                <button
-                  v-for="preset in BATCH_NOTE_PRESETS"
-                  :key="preset"
-                  type="button"
-                  class="preset-chip"
-                  @click="editingNoteDraft = preset"
-                >
-                  {{ preset }}
-                </button>
-              </div>
+
+              <button
+                class="exp-btn"
+                @click="handleExportMarkdown"
+                title="导出包含三层递进判定结论、定量评估指标对标、分阶段业务核查与时序记录的评定报告"
+              >
+                <UiIcon name="download" :size="12" /> 导出评定报告 (.md)
+              </button>
+              <button
+                class="exp-btn"
+                @click="handleExportCsv"
+                :disabled="displaySamples.length === 0"
+                title="导出带 UTF-8 BOM 的多节点原始采样序列 CSV 文件"
+              >
+                <UiIcon name="download" :size="12" /> 导出采样数据 (.csv)
+              </button>
+            </div>
+          </div>
+
+          <!-- Inline Header Note Editor -->
+          <div
+            v-if="editingNoteRunId === displayRunSummary.run_id && editingNoteContext === 'header'"
+            class="hdr-note-editor"
+          >
+            <div class="hdr-note-input-row">
+              <input
+                v-model="editingNoteDraft"
+                type="text"
+                class="note-inline-input hdr-input"
+                placeholder="输入当前批次备注（如：方案A / 高丢包弱网）..."
+                maxlength="40"
+                @keydown.enter.prevent="commitRunNote(displayRunSummary.run_id)"
+                @keydown.esc.prevent="cancelEditRunNote"
+              />
+              <button
+                type="button"
+                class="note-act-btn save"
+                @click="commitRunNote(displayRunSummary.run_id)"
+              >
+                保存备注
+              </button>
+              <button
+                v-if="getRunNote(displayRunSummary.run_id)"
+                type="button"
+                class="note-act-btn clear"
+                @click="clearRunNote(displayRunSummary.run_id)"
+              >
+                清除
+              </button>
+              <button type="button" class="note-act-btn" @click="cancelEditRunNote">
+                取消
+              </button>
+            </div>
+            <div class="hdr-note-presets">
+              <span class="preset-hint">快捷标签：</span>
+              <button
+                v-for="preset in BATCH_NOTE_PRESETS"
+                :key="preset"
+                type="button"
+                class="preset-chip"
+                @click="editingNoteDraft = preset"
+              >
+                {{ preset }}
+              </button>
+            </div>
+          </div>
+
+          <!-- At-a-Glance Scannable KPI Strip -->
+          <div class="hero-kpi-strip">
+            <div class="kpi-pills-left">
+              <span class="kpi-chip">
+                <span class="kpi-lbl">总耗时</span>
+                <strong class="mono tabular-nums">{{ (displayDurationMs / 1000).toFixed(2) }} s</strong>
+              </span>
+              <span class="kpi-chip">
+                <span class="kpi-lbl">执行步骤</span>
+                <strong class="mono tabular-nums">{{ displayRunSummary.passed_steps }}/{{ displayRunSummary.total_steps }}</strong>
+              </span>
+              <span class="kpi-chip">
+                <span class="kpi-lbl">业务断言</span>
+                <strong class="mono tabular-nums">{{ displayRunSummary.passed_assertions }}/{{ displayRunSummary.total_assertions }}</strong>
+              </span>
+              <span class="kpi-chip" :title="participatingNodesSummary">
+                <span class="kpi-lbl">参测节点</span>
+                <strong class="tabular-nums">{{ participatingNodes.length || '-' }} 个</strong>
+              </span>
+              <span class="kpi-chip kpi-scenario" :title="perturbationSummary">
+                <span class="kpi-lbl">施测工况</span>
+                <strong>{{ perturbationSummary }}</strong>
+              </span>
             </div>
 
-            <div class="rep-meta-grid">
-              <span>
-                批次编号: <strong class="mono">{{ displayRunSummary.run_id }}</strong>
-              </span>
-              <span>
-                开始时间: <strong class="mono">{{ formatFullDateTime(displayRunSummary.start_epoch_ms) }}</strong>
-              </span>
-              <span>
-                总执行耗时: <strong class="mono">{{ (displayDurationMs / 1000).toFixed(2) }} s</strong>
-              </span>
-              <span>
-                步骤 / 断言:
-                <strong class="mono">
-                  {{ displayRunSummary.passed_steps }}/{{ displayRunSummary.total_steps }}
-                </strong>
-                ·
-                <strong class="mono">
-                  {{ displayRunSummary.passed_assertions }}/{{ displayRunSummary.total_assertions }}
-                </strong>
-              </span>
+            <div class="kpi-meta-right">
+              <span class="meta-time mono tabular-nums">{{ formatFullDateTime(displayRunSummary.start_epoch_ms) }}</span>
+              <button
+                type="button"
+                class="engine-meta-toggle"
+                :class="{ active: showEngineDetails || hasAbnormalTemporalBadge }"
+                @click="showEngineDetails = !showEngineDetails"
+                title="展开或收起批次号、参测节点清单及时钟同步等底层调度信息"
+              >
+                {{ showEngineDetails ? '收起调度信息 ▴' : '批次与调度信息 ▾' }}
+              </button>
             </div>
+          </div>
 
-            <div class="rep-context-rows">
-              <div class="ctx-item">
-                <span class="ctx-label">参测节点统计</span>
-                <span class="ctx-val">{{ participatingNodesSummary }}</span>
-              </div>
-              <div class="ctx-item">
-                <span class="ctx-label">施测扰动概况</span>
-                <span class="ctx-val">{{ perturbationSummary }}</span>
-              </div>
+          <!-- Progressive Disclosure: Engine & Clock Sync Metadata (Collapsed by default unless warning exists) -->
+          <div v-if="showEngineDetails || hasAbnormalTemporalBadge" class="engine-details-drawer">
+            <div class="edd-line">
+              <span>批次编号: <strong class="mono">{{ displayRunSummary.run_id }}</strong></span>
+              <span class="rc-dot-sep">·</span>
+              <span>{{ participatingNodesSummary }}</span>
             </div>
-
-            <!-- Temporal & Dispatch Benchmark Badges -->
             <div v-if="temporalBenchmarkBadges.length > 0" class="temporal-bench-strip">
               <span
                 v-for="tb in temporalBenchmarkBadges"
@@ -707,39 +869,6 @@
                 <span class="tb-lbl">{{ tb.label }}</span>
                 <strong class="tb-val mono">{{ tb.value }}</strong>
               </span>
-            </div>
-          </div>
-
-          <div class="sum-right">
-            <div class="verdict-stack">
-              <span class="cat-badge" :class="'cat-' + currentVerdictInfo.categoryTone">
-                {{ currentVerdictInfo.categoryLabel }}
-              </span>
-              <span
-                class="big-verdict"
-                :class="'tone-' + currentVerdictInfo.codeTone"
-                :title="verdictTooltipText"
-              >
-                {{ currentVerdictInfo.codeLabel }}
-              </span>
-            </div>
-
-            <div class="export-btns">
-              <button
-                class="exp-btn"
-                @click="handleExportMarkdown"
-                title="导出包含三层递进判定结论、定量评估指标对标、分阶段业务核查与时序记录的评定报告"
-              >
-                导出评定报告 (.md)
-              </button>
-              <button
-                class="exp-btn"
-                @click="handleExportCsv"
-                :disabled="displaySamples.length === 0"
-                title="导出带 UTF-8 BOM 的多节点原始采样序列 CSV 文件"
-              >
-                导出采样数据 (.csv)
-              </button>
             </div>
           </div>
         </div>
@@ -778,128 +907,7 @@
           <div class="rc-callout-detail">{{ failureRootCause.detail }}</div>
         </div>
 
-        <!-- 1.4 定量评估参考基线配置条 & 核心定量评估指标对标卡 (Preserving .metrics-grid .metric-card, .mc-name, .mc-val) -->
-        <div class="baseline-toolbar-row">
-          <div class="bl-summary-left">
-            <span class="bl-summary-title">定量评估对标口径：</span>
-            <span v-if="benchmarkConfig.enabled" class="bl-summary-chip enabled">
-              可配置参考基线已启用（RMSE ≤ {{ benchmarkConfig.rmseMaxM }}m · MAE ≤ {{ benchmarkConfig.maeMaxM }}m · 检出 ≤ {{ benchmarkConfig.detectMaxMs }}ms · 恢复 ≤ {{ benchmarkConfig.recoveryMaxMs }}ms）
-            </span>
-            <span v-else class="bl-summary-chip disabled">
-              参考基线对标已关闭（仅展示实测客观统计值）
-            </span>
-          </div>
-
-          <div class="bl-popover-anchor" @click.stop>
-            <button
-              type="button"
-              class="baseline-cfg-btn"
-              :class="{ active: showBaselinePopover }"
-              title="自定义或开关定量评估指标的参考基线阈值（实时更新指标卡片与导出报告）"
-              @click="showBaselinePopover = !showBaselinePopover"
-            >
-              ⚙ 基线阈值
-            </button>
-
-            <div v-if="showBaselinePopover" class="baseline-popover">
-              <div class="bl-pop-hdr">
-                <strong>定量评估参考基线设置</strong>
-                <button
-                  type="button"
-                  class="bl-pop-close"
-                  title="关闭弹窗"
-                  @click="showBaselinePopover = false"
-                >
-                  ×
-                </button>
-              </div>
-              <p class="bl-pop-note">
-                参考基线用于辅助标识定量指标对标状态并同步写入导出报告，不修改任何原始采样与底层业务断言结论。
-              </p>
-
-              <label class="bl-toggle-row">
-                <input
-                  type="checkbox"
-                  v-model="benchmarkConfig.enabled"
-                  @change="handleBenchmarkConfigChange"
-                />
-                <span>显示参考基线对标</span>
-              </label>
-
-              <div class="bl-fields-grid" :class="{ muted: !benchmarkConfig.enabled }">
-                <label class="bl-field">
-                  <span>RMSE 参考基线 (m)</span>
-                  <input
-                    type="number"
-                    min="0.5"
-                    step="0.5"
-                    :disabled="!benchmarkConfig.enabled"
-                    v-model.number="benchmarkConfig.rmseMaxM"
-                    @change="handleBenchmarkConfigChange"
-                  />
-                </label>
-                <label class="bl-field">
-                  <span>MAE 参考基线 (m)</span>
-                  <input
-                    type="number"
-                    min="0.5"
-                    step="0.5"
-                    :disabled="!benchmarkConfig.enabled"
-                    v-model.number="benchmarkConfig.maeMaxM"
-                    @change="handleBenchmarkConfigChange"
-                  />
-                </label>
-                <label class="bl-field">
-                  <span>峰值误差基线 (m)</span>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    :disabled="!benchmarkConfig.enabled"
-                    v-model.number="benchmarkConfig.peakErrorMaxM"
-                    @change="handleBenchmarkConfigChange"
-                  />
-                </label>
-                <label class="bl-field">
-                  <span>故障检出时限 (ms)</span>
-                  <input
-                    type="number"
-                    min="100"
-                    step="100"
-                    :disabled="!benchmarkConfig.enabled"
-                    v-model.number="benchmarkConfig.detectMaxMs"
-                    @change="handleBenchmarkConfigChange"
-                  />
-                </label>
-                <label class="bl-field bl-field-wide">
-                  <span>替补接管恢复时限 (ms)</span>
-                  <input
-                    type="number"
-                    min="200"
-                    step="500"
-                    :disabled="!benchmarkConfig.enabled"
-                    v-model.number="benchmarkConfig.recoveryMaxMs"
-                    @change="handleBenchmarkConfigChange"
-                  />
-                </label>
-              </div>
-
-              <div class="bl-pop-actions">
-                <button type="button" class="aux-btn" @click="resetBenchmarkToDefaults">
-                  恢复默认
-                </button>
-                <button
-                  type="button"
-                  class="aux-btn primary-outline"
-                  @click="showBaselinePopover = false"
-                >
-                  完成
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <!-- 1.4 核心定量评估指标对标卡 (Rendered ONLY when quantitative metrics exist — no orphaned baseline bar!) -->
         <div class="metrics-grid" v-if="enrichedComputedMetrics.length > 0">
           <div
             v-for="(item, idx) in enrichedComputedMetrics"
@@ -915,200 +923,30 @@
               </span>
             </div>
             <div class="mc-val-row">
-              <span class="mc-val">{{ formatMetricVal(item.raw.metric_value) }}</span>
+              <span class="mc-val tabular-nums">{{ formatMetricVal(item.raw.metric_value) }}</span>
               <span class="mc-unit" v-if="item.raw.unit">{{ item.raw.unit }}</span>
             </div>
             <div class="mc-bench-row">
               <span class="mc-bench-pill">
-                {{ item.benchmark.benchmarkLabel }} · {{ item.benchmark.statusText }}
+                {{ item.benchmark.benchmarkLabel }}
               </span>
             </div>
             <div class="mc-detail">{{ cleanUiText(item.raw.detail || '自动配对统计指标') }}</div>
           </div>
         </div>
         <div class="live-metrics-hint" v-else-if="isLiveMode && store.activeRun.running">
-          测试正在运行中：执行阶段结束后中心节点将按集群 metric_rules 配置自动配对汇总定量评估误差（RMSE / MAE）以及故障检出与恢复耗时指标。
+          测试正在运行中：执行阶段结束后中心节点将自动配对汇总定量评估误差与恢复耗时指标。
         </div>
       </section>
 
-      <!-- ==================== 【子项 6 态执行分离与双端误差区间三维判定表】 ==================== -->
-      <section
-        v-if="selectedRunDetail?.test_item_outcomes && selectedRunDetail.test_item_outcomes.length > 0"
-        class="panel-card item-outcomes-section"
-      >
-        <div class="sec-hdr">
-          <div class="hdr-left">
-            <span class="tier-pill">三维区间判定</span>
-            <strong>测试子项 6 态执行分离与双端误差区间 [Δt_min, Δt_max] 判定表</strong>
-          </div>
-          <div class="outcomes-summary-chips">
-            <span class="os-chip">共 {{ enrichedItemOutcomes.length }} 项子项</span>
-            <span class="os-chip os-exec">已执行 {{ itemOutcomeStats.executedCount }}</span>
-            <span v-if="itemOutcomeStats.adjustedCount > 0" class="os-chip os-adjust">
-              动态调整 {{ itemOutcomeStats.adjustedCount }}
-            </span>
-            <span v-if="itemOutcomeStats.cancelledCount > 0" class="os-chip os-warn">
-              已取消 {{ itemOutcomeStats.cancelledCount }}
-            </span>
-            <span v-if="itemOutcomeStats.onTimeCount > 0" class="os-chip os-pass">
-              按时达标 {{ itemOutcomeStats.onTimeCount }}
-            </span>
-            <span v-if="itemOutcomeStats.inconclusiveCount > 0" class="os-chip os-warn">
-              证据不足 {{ itemOutcomeStats.inconclusiveCount }}
-            </span>
-            <span v-if="tableWindowSnapshotStat" class="os-chip os-snap" :title="tableWindowSnapshotStat.tooltip">
-              {{ tableWindowSnapshotStat.label }}
-            </span>
-          </div>
-        </div>
-
-        <div class="tbl-wrap">
-          <table class="rep-table outcomes-table">
-            <thead>
-              <tr>
-                <th style="width: 195px">测试子项</th>
-                <th style="width: 155px">执行状态 (6 态)</th>
-                <th style="width: 98px">施测有效</th>
-                <th style="width: 108px">功能达标</th>
-                <th style="width: 245px">双端误差区间 [Δt_min, Δt_max] vs δ_biz</th>
-                <th style="width: 138px">时效判定结论</th>
-                <th>判定说明</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="row in enrichedItemOutcomes"
-                :key="row.raw.item_id"
-                :class="'outcome-row-' + row.timingInfo.tone"
-              >
-                <td>
-                  <div class="io-name-cell">
-                    <div class="io-id-line">
-                      <span class="io-id-code mono">{{ row.raw.item_id }}</span>
-                      <span v-if="row.raw.optional_flag" class="io-opt-tag is-opt">可选子项</span>
-                      <span v-else class="io-opt-tag is-req">必选核验</span>
-                    </div>
-                    <div class="io-title-txt">{{ row.displayName }}</div>
-                  </div>
-                </td>
-
-                <td>
-                  <span
-                    class="exec-status-badge"
-                    :class="'es-' + row.execInfo.tone"
-                    :title="row.execInfo.code"
-                  >
-                    {{ row.execInfo.label }}
-                  </span>
-                </td>
-
-                <td>
-                  <span
-                    class="bool-layer-pill"
-                    :class="
-                      row.raw.stimulus_valid
-                        ? 'bl-ok'
-                        : !row.execInfo.isExecuted
-                          ? 'bl-skip'
-                          : 'bl-fail'
-                    "
-                  >
-                    {{
-                      row.raw.stimulus_valid
-                        ? '✓ 有效'
-                        : !row.execInfo.isExecuted
-                          ? '— 未施测'
-                          : '✗ 无效'
-                    }}
-                  </span>
-                </td>
-
-                <td>
-                  <div class="func-cell-stack">
-                    <span
-                      class="bool-layer-pill"
-                      :class="
-                        row.raw.functional_pass
-                          ? 'bl-ok'
-                          : !row.execInfo.isExecuted
-                            ? 'bl-skip'
-                            : 'bl-fail'
-                      "
-                    >
-                      {{
-                        row.raw.functional_pass
-                          ? '✓ 达标'
-                          : !row.execInfo.isExecuted
-                            ? '— 未核验'
-                            : '✗ 未达标'
-                      }}
-                    </span>
-                    <span v-if="row.raw.late_recovered" class="late-rec-mini">扩展期晚恢复</span>
-                  </div>
-                </td>
-
-                <td>
-                  <div v-if="row.hasTimingInterval" class="interval-compare-cell">
-                    <div class="ic-top-text mono">
-                      <strong class="ic-bounds">[{{ row.dtMinText }}, {{ row.dtMaxText }}] ms</strong>
-                      <span class="ic-vs">
-                        vs δ_biz {{ row.hasDeadline ? `${row.deadlineText} ms` : '无时限' }}
-                      </span>
-                    </div>
-                    <div v-if="row.hasDeadline" class="ic-bar-track" :title="row.barTooltip">
-                      <div
-                        class="ic-bar-range"
-                        :class="'ic-tone-' + row.barTone"
-                        :style="{
-                          left: row.barLeftPct + '%',
-                          width: row.barWidthPct + '%'
-                        }"
-                      ></div>
-                      <div
-                        class="ic-obs-tick"
-                        :style="{ left: row.obsPct + '%' }"
-                      ></div>
-                      <div
-                        class="ic-deadline-marker"
-                        :style="{ left: row.deadlinePct + '%' }"
-                        :title="`业务响应时限 δ_biz = ${row.deadlineText} ms`"
-                      ></div>
-                    </div>
-                    <div class="ic-sub-text mono">
-                      观测 s = {{ row.dtObsText }} ms · 区间宽 {{ row.intervalWidthText }} ms
-                    </div>
-                  </div>
-                  <div v-else class="interval-empty-text mono">
-                    —{{ row.hasDeadline ? `（δ_biz = ${row.deadlineText} ms）` : '（未进入时效核验）' }}
-                  </div>
-                </td>
-
-                <td>
-                  <span
-                    class="timing-outcome-badge"
-                    :class="'to-' + row.timingInfo.tone"
-                    :title="row.timingInfo.code"
-                  >
-                    {{ row.timingInfo.label }}
-                  </span>
-                </td>
-
-                <td class="io-detail-cell">
-                  {{ row.cleanDetail }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- ==================== 【第二层：分标签过程证据分析区】 ==================== -->
-      <section class="panel-card evidence-section">
+      <!-- ==================== 【第二区（首屏核心视觉区）：可视化过程曲线与多维证据】 ==================== -->
+      <section ref="evidenceSectionRef" class="panel-card evidence-section">
         <div class="evidence-tabs-bar">
           <div class="evidence-tabs-left">
-            <span class="tier-pill">第二层 · 过程证据分析</span>
             <div class="evidence-tab-list" role="tablist">
               <button
+                role="tab"
+                :aria-selected="activeEvidenceTab === 'curve'"
                 class="evidence-tab"
                 :class="{ active: activeEvidenceTab === 'curve' }"
                 @click="activeEvidenceTab = 'curve'"
@@ -1116,6 +954,8 @@
                 核心业务与状态曲线
               </button>
               <button
+                role="tab"
+                :aria-selected="activeEvidenceTab === 'swimlane'"
                 class="evidence-tab"
                 :class="{ active: activeEvidenceTab === 'swimlane' }"
                 @click="activeEvidenceTab = 'swimlane'"
@@ -1123,13 +963,31 @@
                 跨节点执行泳道复盘
               </button>
               <button
+                role="tab"
+                :aria-selected="activeEvidenceTab === 'resource'"
                 class="evidence-tab"
                 :class="{ active: activeEvidenceTab === 'resource' }"
                 @click="activeEvidenceTab = 'resource'"
               >
                 节点实例资源开销
-                <span v-if="resourceMetricSeries.length > 0" class="tab-mini-cnt">
+                <span v-if="resourceMetricSeries.length > 0" class="tab-mini-cnt tabular-nums">
                   {{ resourceNodeStats.length }}
+                </span>
+              </button>
+              <button
+                v-if="enrichedItemOutcomes.length > 0"
+                role="tab"
+                :aria-selected="activeEvidenceTab === 'outcomes'"
+                class="evidence-tab"
+                :class="{ active: activeEvidenceTab === 'outcomes' }"
+                @click="activeEvidenceTab = 'outcomes'"
+              >
+                时效区间判定表
+                <span
+                  class="tab-mini-cnt tabular-nums"
+                  :class="{ 'is-warn': itemOutcomeAbnormalCount > 0 }"
+                >
+                  {{ enrichedItemOutcomes.length }}
                 </span>
               </button>
             </div>
@@ -1197,7 +1055,7 @@
               title="导出带标题与图例的 2x 高清白底论文插图 PNG"
               @click="handleExportCurvePng"
             >
-              ⬇ 导出曲线 (.png)
+              <UiIcon name="download" :size="12" /> 导出曲线 (.png)
             </button>
           </div>
         </div>
@@ -1217,7 +1075,7 @@
                   title="点击或双击曲线图恢复全时段显示"
                   @click="resetCurveZoom"
                 >
-                  🔍 已局部放大 [{{ (zoomRangeMs.startMs / 1000).toFixed(1) }}s ~ {{ (zoomRangeMs.endMs / 1000).toFixed(1) }}s] · 重置全时段
+                  <UiIcon name="search" :size="12" /> 已局部放大 [{{ (zoomRangeMs.startMs / 1000).toFixed(1) }}s ~ {{ (zoomRangeMs.endMs / 1000).toFixed(1) }}s] · 重置全时段
                 </button>
                 <span v-else class="curve-interact-hint">
                   悬停十字读数 · 横向框选放大时段
@@ -1235,6 +1093,7 @@
               <label
                 v-for="(s, idx) in displayMetricSeries"
                 :key="seriesKey(s)"
+                v-show="showAllSeriesPills || Boolean(enabledSeries[seriesKey(s)])"
                 class="series-chk"
                 :class="{
                   checked: Boolean(enabledSeries[seriesKey(s)]),
@@ -1258,7 +1117,6 @@
                   <em v-if="inferMetricUnit(s.metric_path)" class="unit-hint">
                     ({{ inferMetricUnit(s.metric_path) }})
                   </em>
-                  <span class="cnt-txt">· {{ s.sample_count }}</span>
                 </span>
                 <span
                   v-if="scaleMode === 'dual' && enabledSeries[seriesKey(s)]"
@@ -1270,6 +1128,19 @@
                   [{{ resolvedSeriesAxisMap[seriesKey(s)] === 'right' ? '右轴' : '左轴' }}]
                 </span>
               </label>
+
+              <button
+                v-if="uncheckedSeriesCount > 0 || showAllSeriesPills"
+                type="button"
+                class="more-series-toggle-btn"
+                @click="showAllSeriesPills = !showAllSeriesPills"
+              >
+                {{
+                  showAllSeriesPills
+                    ? '收起未选曲线 ▴'
+                    : `+ 展开其余 ${uncheckedSeriesCount} 条可选指标 ▾`
+                }}
+              </button>
             </div>
           </div>
 
@@ -1278,7 +1149,6 @@
               <svg
                 ref="curveSvgRef"
                 :viewBox="`0 0 ${SVG_W} ${SVG_H}`"
-                preserveAspectRatio="none"
                 class="curve-svg"
                 :style="{ height: SVG_H + 'px' }"
                 @mousemove="onCurveSvgMouseMove"
@@ -1466,6 +1336,7 @@
                     fill="none"
                     :stroke="ln.color"
                     stroke-width="2"
+                    :stroke-dasharray="ln.dashArray"
                     stroke-linejoin="round"
                   />
                   <circle
@@ -1733,14 +1604,167 @@
             该测试运行批次未采集受控节点容器或主机的 CPU / 内存资源开销采样项。
           </div>
         </div>
+
+        <!-- Sub-tab 4: 时效区间判定表 (Progressive Disclosure for 6-state & [Δt_min, Δt_max] interval table) -->
+        <div v-else-if="activeEvidenceTab === 'outcomes'" class="evidence-pane outcomes-pane">
+          <div class="outcomes-toolbar">
+            <div class="outcomes-summary-chips">
+              <span class="os-chip">共 {{ enrichedItemOutcomes.length }} 项核查</span>
+              <span class="os-chip os-exec">已执行 {{ itemOutcomeStats.executedCount }}</span>
+              <span v-if="itemOutcomeStats.adjustedCount > 0" class="os-chip os-adjust">
+                动态调整 {{ itemOutcomeStats.adjustedCount }}
+              </span>
+              <span v-if="itemOutcomeStats.cancelledCount > 0" class="os-chip os-warn">
+                已取消 {{ itemOutcomeStats.cancelledCount }}
+              </span>
+              <span v-if="itemOutcomeStats.onTimeCount > 0" class="os-chip os-pass">
+                按时达标 {{ itemOutcomeStats.onTimeCount }}
+              </span>
+              <span v-if="itemOutcomeStats.inconclusiveCount > 0" class="os-chip os-warn">
+                证据不足 {{ itemOutcomeStats.inconclusiveCount }}
+              </span>
+              <span v-if="tableWindowSnapshotStat" class="os-chip os-snap" :title="tableWindowSnapshotStat.tooltip">
+                {{ tableWindowSnapshotStat.label }}
+              </span>
+            </div>
+
+            <div class="outcomes-filter-actions">
+              <label class="evt-chk">
+                <input type="checkbox" v-model="outcomesOnlyKeyItems" />
+                <span>仅看带时限或异常项</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="tbl-wrap" v-if="displayedItemOutcomes.length > 0">
+            <table class="rep-table outcomes-table">
+              <thead>
+                <tr>
+                  <th style="width: 280px">核查子项（自然语义）</th>
+                  <th style="width: 130px">执行状态</th>
+                  <th style="width: 108px">功能核验</th>
+                  <th style="width: 235px">响应误差区间 [Δt_min, Δt_max]</th>
+                  <th style="width: 120px">时效结论</th>
+                  <th>实测结果摘要</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="row in displayedItemOutcomes"
+                  :key="row.raw.item_id"
+                  :class="'outcome-row-' + row.timingInfo.tone"
+                >
+                  <td>
+                    <div class="io-name-cell" :title="row.rawTitle">
+                      <div class="io-id-line">
+                        <span class="io-id-code mono">{{ row.raw.item_id }}</span>
+                        <span v-if="row.raw.optional_flag" class="io-opt-tag is-opt">可选</span>
+                      </div>
+                      <div class="io-title-txt">{{ row.displayName }}</div>
+                    </div>
+                  </td>
+
+                  <td>
+                    <span
+                      class="exec-status-badge"
+                      :class="'es-' + row.execInfo.tone"
+                      :title="row.execInfo.code"
+                    >
+                      {{ row.execInfo.label }}
+                    </span>
+                  </td>
+
+                  <td>
+                    <div class="func-cell-stack">
+                      <span
+                        class="bool-layer-pill"
+                        :class="
+                          row.raw.functional_pass && row.raw.stimulus_valid
+                            ? 'bl-ok'
+                            : !row.execInfo.isExecuted
+                              ? 'bl-skip'
+                              : 'bl-fail'
+                        "
+                      >
+                        {{
+                          !row.execInfo.isExecuted
+                            ? '— 未核验'
+                            : !row.raw.stimulus_valid
+                              ? '✗ 施测无效'
+                              : row.raw.functional_pass
+                                ? '✓ 达标'
+                                : '✗ 未达标'
+                        }}
+                      </span>
+                      <span v-if="row.raw.late_recovered" class="late-rec-mini">扩展期晚恢复</span>
+                    </div>
+                  </td>
+
+                  <td>
+                    <div v-if="row.hasTimingInterval" class="interval-compare-cell">
+                      <div class="ic-top-text mono tabular-nums">
+                        <strong class="ic-bounds">[{{ row.dtMinText }}, {{ row.dtMaxText }}] ms</strong>
+                        <span class="ic-vs">
+                          {{ row.hasDeadline ? `时限 ≤ ${row.deadlineText} ms` : '即时核查（无时限）' }}
+                        </span>
+                      </div>
+                      <div v-if="row.hasDeadline" class="ic-bar-track" :title="row.barTooltip">
+                        <div
+                          class="ic-bar-range"
+                          :class="'ic-tone-' + row.barTone"
+                          :style="{
+                            left: row.barLeftPct + '%',
+                            width: row.barWidthPct + '%'
+                          }"
+                        ></div>
+                        <div
+                          class="ic-obs-tick"
+                          :style="{ left: row.obsPct + '%' }"
+                        ></div>
+                        <div
+                          class="ic-deadline-marker"
+                          :style="{ left: row.deadlinePct + '%' }"
+                          :title="`业务响应时限 δ_biz = ${row.deadlineText} ms`"
+                        ></div>
+                      </div>
+                      <div class="ic-sub-text mono tabular-nums">
+                        观测 {{ row.dtObsText }} ms · 误差带 {{ row.intervalWidthText }} ms
+                      </div>
+                    </div>
+                    <div v-else class="interval-empty-text mono">
+                      —{{ row.hasDeadline ? `（时限 ≤ ${row.deadlineText} ms）` : '（未进入时效核验）' }}
+                    </div>
+                  </td>
+
+                  <td>
+                    <span
+                      class="timing-outcome-badge"
+                      :class="'to-' + row.timingInfo.tone"
+                      :title="row.timingInfo.code"
+                    >
+                      {{ row.timingInfo.label }}
+                    </span>
+                  </td>
+
+                  <td class="io-detail-cell">
+                    {{ row.cleanDetail }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="empty-chart">
+            全部核查子项均为无时限即时达标项，取消勾选右上角「仅看带时限或异常项」可查看全部 {{ enrichedItemOutcomes.length }} 项明细。
+          </div>
+        </div>
       </section>
 
-      <!-- ==================== 【第三层：分阶段核查清单】 ==================== -->
+      <!-- ==================== 【第三区：分阶段执行与断言核查明细（默认按需展开）】 ==================== -->
       <section class="panel-card checklist-section">
         <div class="sec-hdr">
           <div class="hdr-left">
-            <span class="tier-pill">第三层 · 分阶段核查清单</span>
-            <strong>三阶段执行与业务状态断言核查清单</strong>
+            <strong>分阶段执行操作与断言核查明细</strong>
+            <span class="checklist-hint">（点击任意阶段展开具体步骤与断言记录；存在异常的阶段自动展开）</span>
           </div>
           <label class="raw-debug-toggle">
             <input type="checkbox" v-model="showRawDebugDetails" />
@@ -1904,19 +1928,19 @@ import {
   matchMetricBenchmark,
   isFormalBusinessRun,
   DEFAULT_BENCHMARK_CONFIG,
+  deriveProfileDefaultBenchmarkConfig,
   loadBenchmarkConfig,
   saveBenchmarkConfig,
   type BenchmarkThresholdConfig
 } from '@/utils/displayFormatters'
 import { pushToast } from '@/utils/uxFeedback'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
-import { usePersistedPaneSize } from '@/utils/resizableLayout'
+import UiIcon from '@/components/common/UiIcon.vue'
+import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 
-const SVG_W = 920
 const PLOT_LEFT = 72
-const PLOT_RIGHT = 846
 const PLOT_TOP = 42
-const PLOT_W = PLOT_RIGHT - PLOT_LEFT
 
 const RES_SVG_H = 226
 const RES_PLOT_TOP = 30
@@ -1925,7 +1949,7 @@ const RES_PLOT_H = RES_PLOT_BOTTOM - RES_PLOT_TOP
 
 type ScaleMode = 'raw' | 'normalized' | 'dual'
 type BatchCategory = 'formal' | 'all'
-type EvidenceTab = 'curve' | 'swimlane' | 'resource'
+type EvidenceTab = 'curve' | 'swimlane' | 'resource' | 'outcomes'
 
 interface LoadedRunDetailBundle {
   run: TestRunSummary
@@ -2043,44 +2067,93 @@ function clearRunNote(runId: string) {
 }
 
 const showBaselinePopover = ref(false)
-const benchmarkConfig = reactive<BenchmarkThresholdConfig>(loadBenchmarkConfig())
+useDismissibleLayer(showBaselinePopover, {
+  onClose: () => {
+    showBaselinePopover.value = false
+  },
+  restoreFocus: false
+})
+const currentProfileDefaultBenchmark = computed<BenchmarkThresholdConfig>(() =>
+  deriveProfileDefaultBenchmarkConfig(
+    Array.isArray(store.clusterConfig?.metric_rules) ? store.clusterConfig.metric_rules : undefined
+  )
+)
+
+const benchmarkConfig = reactive<BenchmarkThresholdConfig>(
+  loadBenchmarkConfig(
+    store.activeProfileId,
+    Array.isArray(store.clusterConfig?.metric_rules) ? store.clusterConfig.metric_rules : undefined
+  )
+)
+
+const benchmarkSpatialUnit = computed(
+  () => benchmarkConfig.spatialUnit || currentProfileDefaultBenchmark.value.spatialUnit || 'm'
+)
+
+watch(
+  [() => store.activeProfileId, () => store.clusterConfig?.metric_rules],
+  () => {
+    Object.assign(
+      benchmarkConfig,
+      loadBenchmarkConfig(
+        store.activeProfileId,
+        Array.isArray(store.clusterConfig?.metric_rules)
+          ? store.clusterConfig.metric_rules
+          : undefined
+      )
+    )
+  },
+  { deep: true }
+)
 
 function sanitizePositiveCfgField(val: number, fallback: number): number {
   return Number.isFinite(val) && val > 0 ? Number(val) : fallback
 }
 
 function handleBenchmarkConfigChange() {
+  const defs = currentProfileDefaultBenchmark.value
   benchmarkConfig.rmseMaxM = sanitizePositiveCfgField(
     benchmarkConfig.rmseMaxM,
-    DEFAULT_BENCHMARK_CONFIG.rmseMaxM
+    defs.rmseMaxM
   )
   benchmarkConfig.maeMaxM = sanitizePositiveCfgField(
     benchmarkConfig.maeMaxM,
-    DEFAULT_BENCHMARK_CONFIG.maeMaxM
+    defs.maeMaxM
   )
   benchmarkConfig.peakErrorMaxM = sanitizePositiveCfgField(
     benchmarkConfig.peakErrorMaxM,
-    DEFAULT_BENCHMARK_CONFIG.peakErrorMaxM
+    defs.peakErrorMaxM
   )
   benchmarkConfig.detectMaxMs = sanitizePositiveCfgField(
     benchmarkConfig.detectMaxMs,
-    DEFAULT_BENCHMARK_CONFIG.detectMaxMs
+    defs.detectMaxMs
   )
   benchmarkConfig.recoveryMaxMs = sanitizePositiveCfgField(
     benchmarkConfig.recoveryMaxMs,
-    DEFAULT_BENCHMARK_CONFIG.recoveryMaxMs
+    defs.recoveryMaxMs
   )
-  saveBenchmarkConfig({ ...benchmarkConfig })
+  benchmarkConfig.spatialUnit = defs.spatialUnit || 'm'
+  saveBenchmarkConfig(
+    { ...benchmarkConfig },
+    store.activeProfileId,
+    Array.isArray(store.clusterConfig?.metric_rules) ? store.clusterConfig.metric_rules : undefined
+  )
 }
 
 function resetBenchmarkToDefaults() {
-  Object.assign(benchmarkConfig, DEFAULT_BENCHMARK_CONFIG)
-  saveBenchmarkConfig({ ...benchmarkConfig })
+  const defs = currentProfileDefaultBenchmark.value
+  Object.assign(benchmarkConfig, defs)
+  saveBenchmarkConfig(
+    { ...benchmarkConfig },
+    store.activeProfileId,
+    Array.isArray(store.clusterConfig?.metric_rules) ? store.clusterConfig.metric_rules : undefined
+  )
+  const u = defs.spatialUnit || 'm'
   pushToast({
-    title: '已恢复默认参考基线阈值',
-    detail: 'RMSE ≤ 25m · MAE ≤ 20m · 检出 ≤ 5000ms · 恢复 ≤ 20000ms',
+    title: '已恢复当前集群默认参考基线阈值',
+    detail: `RMSE ≤ ${defs.rmseMaxM}${u} · MAE ≤ ${defs.maeMaxM}${u} · 峰值 ≤ ${defs.peakErrorMaxM}${u} · 检出 ≤ ${defs.detectMaxMs}ms · 恢复 ≤ ${defs.recoveryMaxMs}ms`,
     tone: 'info',
-    durationMs: 2600
+    durationMs: 2800
   })
 }
 
@@ -2095,6 +2168,10 @@ const dragZoom = reactive({
 
 const showRunsSidebar = ref(true)
 const reportsViewRef = ref<HTMLElement | null>(null)
+const evidenceSectionRef = ref<HTMLElement | null>(null)
+
+const { width: reportsViewWidth } = useElementSize(reportsViewRef, 1440, 860)
+const { width: evidenceSectionWidth } = useElementSize(evidenceSectionRef, 940, 360)
 
 const {
   size: runsSidebarWidth,
@@ -2102,11 +2179,24 @@ const {
   resetSize: resetRunsSidebarWidth
 } = usePersistedPaneSize('layout.step4.sidebarWidth', 268, 200, 560)
 
+const effectiveRunsSidebarWidth = computed(() =>
+  clampSize(
+    runsSidebarWidth.value,
+    200,
+    Math.max(210, Math.min(560, Math.round(reportsViewWidth.value * 0.35)))
+  )
+)
+
 const {
   size: curveChartHeight,
   setSize: setCurveChartHeight,
   resetSize: resetCurveChartHeight
 } = usePersistedPaneSize('layout.step4.curveHeight', 264, 190, 620)
+
+// True 1:1 responsive SVG pixel viewport so window/sidebar resizing never distorts typography or data points
+const SVG_W = computed(() => Math.max(460, Math.round(evidenceSectionWidth.value - 22)))
+const PLOT_RIGHT = computed(() => SVG_W.value - 74)
+const PLOT_W = computed(() => Math.max(240, PLOT_RIGHT.value - PLOT_LEFT))
 
 const SVG_H = computed(() => Math.round(curveChartHeight.value))
 const PLOT_BOTTOM = computed(() => SVG_H.value - 36)
@@ -2114,11 +2204,11 @@ const PLOT_H = computed(() => Math.max(80, PLOT_BOTTOM.value - PLOT_TOP))
 
 let sidebarSplitOrigin = 268
 function onSidebarSplitStart() {
-  sidebarSplitOrigin = runsSidebarWidth.value
+  sidebarSplitOrigin = effectiveRunsSidebarWidth.value
 }
 function onSidebarSplitMove(offsetPx: number) {
-  const w = reportsViewRef.value?.clientWidth || 1440
-  setRunsSidebarWidth(sidebarSplitOrigin + offsetPx, Math.max(240, w - 480))
+  const w = reportsViewRef.value?.clientWidth || reportsViewWidth.value || 1440
+  setRunsSidebarWidth(sidebarSplitOrigin + offsetPx, Math.max(210, Math.round(w * 0.35)))
 }
 
 let curveHeightOrigin = 264
@@ -2136,6 +2226,9 @@ const compareDetailCache = reactive<Record<string, LoadedRunDetailBundle>>({})
 
 const activeEvidenceTab = ref<EvidenceTab>('curve')
 const showRawDebugDetails = ref(false)
+const showEngineDetails = ref(false)
+const showAllSeriesPills = ref(false)
+const outcomesOnlyKeyItems = ref(false)
 const stageExpandedOverrides = ref<Record<string, boolean>>({})
 
 const scaleMode = ref<ScaleMode>('dual')
@@ -2150,10 +2243,27 @@ const nowTickMs = ref(Date.now())
 let liveClockTimer: ReturnType<typeof setInterval> | null = null
 
 function isGuaranteedFormalRun(r: TestRunSummary): boolean {
-  if (isFormalBusinessRun(r)) return true
+  if (isFormalBusinessRun(r, store.testcaseList)) return true
   const name = (r.case_name || '').trim()
   const rid = (r.run_id || '').trim()
-  if (/tc0[1-9]/i.test(name) || /tc0[1-9]/i.test(rid)) return true
+  const devPrefixes = [
+    '阶段一',
+    '阶段二',
+    '阶段三',
+    '阶段四',
+    '阶段五',
+    '单测_',
+    'smoke_',
+    'test_lock',
+    '语法错误'
+  ]
+  if (devPrefixes.some((p) => name.includes(p) || rid.includes(p))) return false
+  if (
+    /^[a-zA-Z]{2,6}\d{1,3}(?:_|-|\s|:|$)/i.test(name) ||
+    /^[a-zA-Z]{2,6}\d{1,3}(?:_|-|$)/i.test(rid)
+  ) {
+    return true
+  }
   return false
 }
 
@@ -2662,6 +2772,21 @@ const selectedRunDetail = computed<TestRunDetailResponse | null>(() => {
   return store.selectedRunDetail
 })
 
+const clusterHasSimNode = computed<boolean>(() => {
+  const liveHasSim = store.nodes.some(
+    (n) =>
+      n.type === 'SIM' ||
+      String(n.config?.plugin_so || '').includes('sim_replay')
+  )
+  if (liveHasSim) return true
+  const cfgNodes = Array.isArray(store.clusterConfig?.nodes) ? store.clusterConfig.nodes : []
+  return cfgNodes.some(
+    (n: any) =>
+      n?.type === 'SIM' ||
+      String(n?.plugin_so || '').includes('sim_replay')
+  )
+})
+
 const temporalBenchmarkBadges = computed(() => {
   const r = displayRunSummary.value
   if (!r) return []
@@ -2722,7 +2847,11 @@ const temporalBenchmarkBadges = computed(() => {
     })
   }
 
-  if (r.sim_step_sync_ok !== undefined && r.sim_step_sync_ok !== null) {
+  if (
+    r.sim_step_sync_ok !== undefined &&
+    r.sim_step_sync_ok !== null &&
+    (clusterHasSimNode.value || r.sim_step_sync_ok === false)
+  ) {
     const ok = Boolean(r.sim_step_sync_ok)
     badges.push({
       key: 'sim_step_sync_ok',
@@ -2738,15 +2867,66 @@ const temporalBenchmarkBadges = computed(() => {
   return badges
 })
 
+const hasAbnormalTemporalBadge = computed(() =>
+  temporalBenchmarkBadges.value.some((b) => b.tone === 'warn')
+)
+
 function fmtIntervalMs(val?: number): string {
   if (val === undefined || val === null || !Number.isFinite(Number(val))) return '0.0'
   const num = Number(val)
   return Number.isInteger(num) ? `${num}.0` : num.toFixed(1)
 }
 
+function formatHumanOutcomeTitle(rawName: string | undefined, fallbackId: string): string {
+  const raw = (rawName || '').trim()
+  if (!raw) return sanitizeDisplayText(fallbackId)
+  const stripped = raw.replace(/^断言\s+/, '').trim()
+  if (stripped.includes('/root/')) {
+    return formatHumanAssertionExpression(stripped)
+  }
+  return cleanUiText(stripped)
+}
+
+function formatHumanOutcomeDetail(rawDetail: string | undefined, fallbackLabel: string): string {
+  if (!rawDetail) return fallbackLabel
+  let txt = rawDetail.trim()
+  // Extract measured right/left values from "... [PASS_ON_TIME] | 1 == 1; 在线已连接 == 在线已连接"
+  const pipeIdx = txt.indexOf('|')
+  let measuredHint = ''
+  if (pipeIdx !== -1) {
+    const rhs = txt.slice(pipeIdx + 1).trim()
+    txt = txt.slice(0, pipeIdx).trim()
+    const pairs = rhs
+      .split(/[;；]/)
+      .map((seg) => seg.trim())
+      .filter(Boolean)
+    const vals: string[] = []
+    for (const p of pairs) {
+      const m = p.match(/^(.+?)\s*(?:==|!=|>=|<=|>|<)\s*(.+)$/)
+      if (m) {
+        const v = sanitizeDisplayText(m[1].trim().replace(/^"|"$/g, ''))
+        if (v && !vals.includes(v)) vals.push(v)
+      }
+    }
+    if (vals.length > 0) {
+      measuredHint = `（实测：${vals.join('，')}）`
+    }
+  }
+  txt = txt
+    .replace(/\[[A-Z0-9_]+\]/g, '')
+    .replace(/\(无时限约束子项\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const base = cleanUiText(txt) || fallbackLabel
+  return measuredHint && !base.includes('实测') ? `${base}${measuredHint}` : base
+}
+
 const enrichedItemOutcomes = computed(() => {
   const list: TestItemOutcomeRecord[] = selectedRunDetail.value?.test_item_outcomes || []
-  return list.map((item) => {
+  const sorted = [...list].sort((a, b) =>
+    String(a.item_id || '').localeCompare(String(b.item_id || ''), 'zh-CN', { numeric: true })
+  )
+  return sorted.map((item) => {
     const execInfo = resolveExecStatusDisplay(item.exec_status)
     const timingInfo = resolveTimingOutcomeDisplay(item.timing_outcome)
     const dtMin = Math.max(0, Number(item.dt_min_ms || 0))
@@ -2785,11 +2965,19 @@ const enrichedItemOutcomes = computed(() => {
       ? `真实响应区间 [${dtMinText}, ${dtMaxText}] ms（观测 s = ${dtObsText} ms） vs 业务时限 δ_biz = ${deadlineText} ms`
       : `真实响应区间 [${dtMinText}, ${dtMaxText}] ms（观测 s = ${dtObsText} ms）`
 
+    const isAbnormal =
+      !item.stimulus_valid ||
+      !item.functional_pass ||
+      timingInfo.tone !== 'pass' ||
+      execInfo.code !== 'EXECUTED_AS_PLANNED'
+
     return {
       raw: item,
-      displayName: sanitizeDisplayText(item.item_name || item.item_id),
+      rawTitle: sanitizeDisplayText(item.item_name || item.item_id),
+      displayName: formatHumanOutcomeTitle(item.item_name, item.item_id),
       execInfo,
       timingInfo,
+      isAbnormal,
       hasDeadline,
       hasTimingInterval,
       dtMinText,
@@ -2803,9 +2991,18 @@ const enrichedItemOutcomes = computed(() => {
       deadlinePct,
       barTone,
       barTooltip,
-      cleanDetail: cleanUiText(item.detail || timingInfo.label)
+      cleanDetail: formatHumanOutcomeDetail(item.detail, timingInfo.label)
     }
   })
+})
+
+const itemOutcomeAbnormalCount = computed(() =>
+  enrichedItemOutcomes.value.filter((r) => r.isAbnormal).length
+)
+
+const displayedItemOutcomes = computed(() => {
+  if (!outcomesOnlyKeyItems.value) return enrichedItemOutcomes.value
+  return enrichedItemOutcomes.value.filter((r) => r.hasDeadline || r.isAbnormal)
 })
 
 const itemOutcomeStats = computed(() => {
@@ -3069,6 +3266,10 @@ watch(activeDisplayRunId, () => {
   userManuallyToggledSeries.value = false
   manualAxisOverrides.value = {}
   stageExpandedOverrides.value = {}
+  showEngineDetails.value = false
+  if (activeEvidenceTab.value === 'outcomes' && enrichedItemOutcomes.value.length === 0) {
+    activeEvidenceTab.value = 'curve'
+  }
   zoomRangeMs.value = null
   hoverPlotX.value = null
   dragZoom.active = false
@@ -3128,6 +3329,10 @@ function applyAllBusinessSeriesPreset() {
 
 const activeCheckedSeriesCount = computed(() =>
   displayMetricSeries.value.filter(s => Boolean(enabledSeries.value[seriesKey(s)])).length
+)
+
+const uncheckedSeriesCount = computed(() =>
+  Math.max(0, displayMetricSeries.value.length - activeCheckedSeriesCount.value)
 )
 
 function flipSeriesAxis(key: string) {
@@ -3411,10 +3616,11 @@ const yGridTicks = computed(() => {
 const xTicks = computed(() => {
   const { minMs, maxMs } = xWindow.value
   const span = Math.max(1, maxMs - minMs)
+  const pw = PLOT_W.value
   return [0, 0.25, 0.5, 0.75, 1].map((r, idx) => {
     const tMs = minMs + r * span
     return {
-      x: Math.round((PLOT_LEFT + r * PLOT_W) * 10) / 10,
+      x: Math.round((PLOT_LEFT + r * pw) * 10) / 10,
       label: `${(tMs / 1000).toFixed(1)}s`,
       anchor: idx === 0 ? 'start' : idx === 4 ? 'end' : 'middle'
     }
@@ -3425,19 +3631,19 @@ function elapsedToX(ms: number): number {
   const { minMs, maxMs } = xWindow.value
   const span = Math.max(1, maxMs - minMs)
   const ratio = (ms - minMs) / span
-  return PLOT_LEFT + Math.max(0, Math.min(1, ratio)) * PLOT_W
+  return PLOT_LEFT + Math.max(0, Math.min(1, ratio)) * PLOT_W.value
 }
 
 function elapsedToXUnclamped(ms: number): number {
   const { minMs, maxMs } = xWindow.value
   const span = Math.max(1, maxMs - minMs)
   const ratio = (ms - minMs) / span
-  return PLOT_LEFT + ratio * PLOT_W
+  return PLOT_LEFT + ratio * PLOT_W.value
 }
 
 function plotXToElapsedMs(plotX: number): number {
   const { minMs, maxMs } = xWindow.value
-  const ratio = Math.max(0, Math.min(1, (plotX - PLOT_LEFT) / PLOT_W))
+  const ratio = Math.max(0, Math.min(1, (plotX - PLOT_LEFT) / PLOT_W.value))
   return minMs + ratio * Math.max(1, maxMs - minMs)
 }
 
@@ -3475,19 +3681,20 @@ function clientEventToSvgX(ev: MouseEvent): number | null {
   if (!svg) return null
   const rect = svg.getBoundingClientRect()
   if (rect.width <= 0) return null
-  return ((ev.clientX - rect.left) / rect.width) * SVG_W
+  return ((ev.clientX - rect.left) / rect.width) * SVG_W.value
 }
 
 function onCurveSvgMouseMove(ev: MouseEvent) {
   const svgX = clientEventToSvgX(ev)
   if (svgX === null) return
-  const clampedPlotX = Math.max(PLOT_LEFT, Math.min(PLOT_RIGHT, svgX))
+  const pr = PLOT_RIGHT.value
+  const clampedPlotX = Math.max(PLOT_LEFT, Math.min(pr, svgX))
   if (dragZoom.active) {
     dragZoom.currentPlotX = clampedPlotX
     hoverPlotX.value = clampedPlotX
     return
   }
-  if (svgX < PLOT_LEFT - 4 || svgX > PLOT_RIGHT + 4) {
+  if (svgX < PLOT_LEFT - 4 || svgX > pr + 4) {
     hoverPlotX.value = null
     return
   }
@@ -3503,9 +3710,10 @@ function onCurveSvgMouseLeave() {
 function onCurveSvgMouseDown(ev: MouseEvent) {
   if (ev.button !== 0) return
   const svgX = clientEventToSvgX(ev)
-  if (svgX === null || svgX < PLOT_LEFT || svgX > PLOT_RIGHT) return
+  const pr = PLOT_RIGHT.value
+  if (svgX === null || svgX < PLOT_LEFT || svgX > pr) return
   ev.preventDefault()
-  const clamped = Math.max(PLOT_LEFT, Math.min(PLOT_RIGHT, svgX))
+  const clamped = Math.max(PLOT_LEFT, Math.min(pr, svgX))
   dragZoom.active = true
   dragZoom.startPlotX = clamped
   dragZoom.currentPlotX = clamped
@@ -3571,8 +3779,8 @@ const hoverCrosshair = computed(() => {
     })
   })
 
-  const xPct = (plotX / SVG_W) * 100
-  const isRightHalf = plotX > (PLOT_LEFT + PLOT_RIGHT) / 2
+  const xPct = (plotX / SVG_W.value) * 100
+  const isRightHalf = plotX > (PLOT_LEFT + PLOT_RIGHT.value) / 2
   const cardStyle: Record<string, string> = isRightHalf
     ? { right: `calc(${(100 - xPct).toFixed(2)}% + 12px)`, top: '14px' }
     : { left: `calc(${xPct.toFixed(2)}% + 12px)`, top: '14px' }
@@ -3590,6 +3798,7 @@ const plottedLines = computed(() => {
   const rawB = rawBounds.value
   const dualB = dualAxisBounds.value
   const { minMs, maxMs } = xWindow.value
+  let enabledOrder = 0
 
   return displayMetricSeries.value
     .map((meta, idx) => {
@@ -3597,6 +3806,9 @@ const plottedLines = computed(() => {
       if (!enabledSeries.value[k]) return null
       const allPts = allNumericPointsBySeries.value.get(k)
       if (!allPts || allPts.length === 0) return null
+      const curOrder = enabledOrder++
+      const isDerived = meta.node_name === '中心评估指标'
+      const dashArray = isDerived ? '6,3' : curOrder >= 3 ? (curOrder % 2 === 1 ? '4,2.5' : '7,2.5,1.8,2.5') : 'none'
 
       // Build polyline segment list: points inside [minMs, maxMs] plus 1 flanking point on each side if zoomed
       let prevFlank: MetricSamplePoint | null = null
@@ -3654,6 +3866,7 @@ const plottedLines = computed(() => {
       return {
         key: k,
         color: seriesColor(idx),
+        dashArray,
         pointsAttr: polyCoords.map(d => `${d.cx},${d.cy}`).join(' '),
         dots
       }
@@ -4112,12 +4325,30 @@ const renderedEventMarkers = computed(() => {
     .sort((a, b) => a.elapsedMs - b.elapsedMs)
 
   const rowLastRightX = [-999, -999, -999]
+  const pr = PLOT_RIGHT.value
   return visible.map((m) => {
     const cx = Math.round(elapsedToX(m.elapsedMs) * 10) / 10
-    const approxW = m.label.length * 9 + 10
+    const approxW = m.label.length * 10.2 + 12
+    let anchor: 'start' | 'middle' | 'end' = 'middle'
+    let textX = cx
+    let leftX = cx - approxW / 2
+    let rightX = cx + approxW / 2
+
+    if (cx < PLOT_LEFT + approxW / 2 + 6) {
+      anchor = 'start'
+      textX = cx + 2
+      leftX = cx
+      rightX = cx + approxW + 2
+    } else if (cx > pr - approxW / 2 - 6) {
+      anchor = 'end'
+      textX = cx - 2
+      leftX = cx - approxW - 2
+      rightX = cx
+    }
+
     let chosenRow = 0
     for (let r = 0; r < 3; r++) {
-      if (cx - approxW / 2 > rowLastRightX[r] + 8) {
+      if (leftX > rowLastRightX[r] + 10) {
         chosenRow = r
         break
       }
@@ -4125,20 +4356,8 @@ const renderedEventMarkers = computed(() => {
         chosenRow = r
       }
     }
-    const labelY = 12 + chosenRow * 11
-    let anchor: 'start' | 'middle' | 'end' = 'middle'
-    let textX = cx
-    if (cx < PLOT_LEFT + 44) {
-      anchor = 'start'
-      textX = cx + 2
-      rowLastRightX[chosenRow] = cx + approxW
-    } else if (cx > PLOT_RIGHT - 44) {
-      anchor = 'end'
-      textX = cx - 2
-      rowLastRightX[chosenRow] = cx
-    } else {
-      rowLastRightX[chosenRow] = cx + approxW / 2
-    }
+    rowLastRightX[chosenRow] = Math.max(rowLastRightX[chosenRow], rightX)
+    const labelY = 12 + chosenRow * 11.5
 
     return {
       ...m,
@@ -4221,8 +4440,8 @@ const stageChecklists = computed<StageChecklistGroup[]>(() => {
 function isStageExpanded(stg: StageChecklistGroup): boolean {
   const manual = stageExpandedOverrides.value[stg.stageName]
   if (manual !== undefined) return manual
+  // Only auto-expand stages that have failures; keep 100%-passed stages cleanly collapsed
   if (stg.failureCount > 0) return true
-  if (stg.stageName === '测试执行') return true
   return false
 }
 
@@ -4278,6 +4497,13 @@ function formatShortDateTime(ms: number): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
+function formatCompactDateTime(ms: number): string {
+  if (!ms) return '-'
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 function formatFullDateTime(ms: number): string {
   if (!ms) return '-'
   const d = new Date(ms)
@@ -4305,7 +4531,8 @@ function handleExportMarkdown() {
     sampleCount: displaySamples.value.length,
     metricSeries: displayMetricSeries.value,
     batchRemark: getRunNote(displayRunSummary.value.run_id),
-    benchmarkConfig: { ...benchmarkConfig }
+    benchmarkConfig: { ...benchmarkConfig },
+    hasSimNode: clusterHasSimNode.value
   })
   store.statusBanner = `已导出正式测试评定报告: ${fname}`
 }
@@ -4327,7 +4554,8 @@ function handleExportCompareMarkdown() {
       ...compareDetailB.value,
       remark: getRunNote(compareDetailB.value.run.run_id)
     },
-    benchmarkConfig: { ...benchmarkConfig }
+    benchmarkConfig: { ...benchmarkConfig },
+    hasSimNode: clusterHasSimNode.value
   })
   store.statusBanner = `已导出跨批次对比评定报告: ${fname}`
 }
@@ -4338,21 +4566,21 @@ async function handleExportCurvePng() {
   if (!svgEl || !run) return
 
   try {
+    const svgW = SVG_W.value
     const svgH = SVG_H.value
     const cloned = svgEl.cloneNode(true) as SVGSVGElement
     cloned.querySelectorAll('.crosshair-overlay-g, .zoom-select-band').forEach(el => el.remove())
     cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    cloned.setAttribute('width', String(SVG_W))
+    cloned.setAttribute('width', String(svgW))
     cloned.setAttribute('height', String(svgH))
-    cloned.setAttribute('preserveAspectRatio', 'none')
-    cloned.style.width = `${SVG_W}px`
+    cloned.style.width = `${svgW}px`
     cloned.style.height = `${svgH}px`
     cloned.style.fontFamily = "'PingFang SC', 'Microsoft YaHei', 'Inter', sans-serif"
 
     const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
     bgRect.setAttribute('x', '0')
     bgRect.setAttribute('y', '0')
-    bgRect.setAttribute('width', String(SVG_W))
+    bgRect.setAttribute('width', String(svgW))
     bgRect.setAttribute('height', String(svgH))
     bgRect.setAttribute('fill', '#FFFFFF')
     cloned.insertBefore(bgRect, cloned.firstChild)
@@ -4391,7 +4619,7 @@ async function handleExportCurvePng() {
     const fontStack = "'PingFang SC', 'Microsoft YaHei', 'Inter', sans-serif"
     mCtx.font = `500 11.5px ${fontStack}`
 
-    const maxLegendRowW = SVG_W - 56
+    const maxLegendRowW = svgW - 56
     const legendRows: Array<Array<{ color: string; text: string; width: number }>> = []
     let currentRow: Array<{ color: string; text: string; width: number }> = []
     let currentRowW = 0
@@ -4412,7 +4640,7 @@ async function handleExportCurvePng() {
     const headerTopH = 54
     const legendAreaH = legendRows.length > 0 ? legendRows.length * 20 + 8 : 6
     const headerH = headerTopH + legendAreaH
-    const totalW = SVG_W
+    const totalW = svgW
     const totalH = headerH + svgH + 10
     const dpr = 2
 
@@ -4490,7 +4718,7 @@ async function handleExportCurvePng() {
     ctx.stroke()
 
     // Draw SVG curve chart
-    ctx.drawImage(img, 0, headerH, SVG_W, svgH)
+    ctx.drawImage(img, 0, headerH, svgW, svgH)
 
     const safeId = (run.run_id || 'test_run').replace(/[^a-zA-Z0-9_-]/g, '_')
     const filename = `${safeId}_curves.png`
@@ -4880,6 +5108,31 @@ async function handleExportCurvePng() {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 4px;
+}
+
+.rc-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.rc-dot-sep {
+  color: #CBD5E1;
+}
+
+.hover-note-btn {
+  opacity: 0;
+  transition: opacity 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.run-card:hover .hover-note-btn,
+.run-card.active .hover-note-btn,
+.run-card:focus-within .hover-note-btn {
+  opacity: 1;
 }
 
 .rc-cat-mini {
@@ -4921,7 +5174,9 @@ async function handleExportCurvePng() {
 /* ==================== Main Report Pane ==================== */
 .report-main {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -4950,14 +5205,151 @@ async function handleExportCurvePng() {
 .summary-bar {
   background: var(--bg-panel);
   border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
   padding: 12px 15px;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.summary-bar.hero-tone-pass {
+  border-left-color: #16A34A;
+}
+
+.summary-bar.hero-tone-fail {
+  border-left-color: #DC2626;
+}
+
+.summary-bar.hero-tone-warn,
+.summary-bar.hero-tone-late {
+  border-left-color: #D97706;
+}
+
+.hero-top-row {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-start;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
+}
+
+.hero-kpi-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 8px;
+  border-top: 1px solid #F1F5F9;
+}
+
+.kpi-pills-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kpi-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 9px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.kpi-chip strong {
+  color: var(--text-bright);
+  font-weight: 700;
+}
+
+.kpi-lbl {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.kpi-scenario {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kpi-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.engine-meta-toggle {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.engine-meta-toggle:hover,
+.engine-meta-toggle.active {
+  border-color: #93C5FD;
+  background: #EFF6FF;
+  color: #1D4ED8;
+}
+
+.engine-details-drawer {
+  padding: 8px 10px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.edd-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.outcomes-pane {
+  padding: 0;
+}
+
+.outcomes-toolbar {
+  padding: 8px 12px;
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tab-mini-cnt.is-warn {
+  background: #FEF3C7;
+  color: #B45309;
+}
+
+.checklist-hint {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-dim);
 }
 
 .sum-left {
@@ -5297,8 +5689,8 @@ async function handleExportCurvePng() {
 /* ==================== 1.4 核心定量评估指标对标卡 ==================== */
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 8px;
 }
 
 .metric-card {
@@ -5307,10 +5699,11 @@ async function handleExportCurvePng() {
   border-left: 3px solid var(--accent);
   border-radius: var(--radius);
   box-shadow: var(--shadow-sm);
-  padding: 10px 12px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
 
 .metric-card.mc-accuracy {
@@ -5620,8 +6013,25 @@ async function handleExportCurvePng() {
 .series-toggles,
 .res-legend-list {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.more-series-toggle-btn {
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: #EFF6FF;
+  border: 1px dashed #93C5FD;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.more-series-toggle-btn:hover {
+  background: #DBEAFE;
+  border-color: var(--accent);
 }
 
 .series-chk {
@@ -5703,8 +6113,39 @@ async function handleExportCurvePng() {
 
 .resource-svg {
   width: 100%;
-  height: 222px;
+  height: 226px;
   display: block;
+}
+
+@media (max-width: 1180px) {
+  .verdict-pyramid-strip {
+    flex-wrap: wrap;
+  }
+  .verdict-layer-card {
+    flex: 1 1 220px;
+  }
+  .vlc-arrow {
+    display: none;
+  }
+  .sum-left {
+    min-width: 240px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .cmp-slot-cards {
+    grid-template-columns: 1fr;
+  }
+  .sum-left {
+    min-width: 0;
+  }
+  .sum-right {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
 }
 
 .res-sub-title {
@@ -6615,7 +7056,7 @@ async function handleExportCurvePng() {
   border: 1px solid var(--border-light);
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
-  z-index: 60;
+  z-index: var(--z-popover, 220);
   display: flex;
   flex-direction: column;
   gap: 9px;

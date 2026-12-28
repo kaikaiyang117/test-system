@@ -23,6 +23,7 @@
       <button
         class="nav-tab"
         :class="{ active: store.activeTab === 'topology' }"
+        :aria-current="store.activeTab === 'topology' ? 'page' : undefined"
         @click="store.activeTab = 'topology'"
       >
         <span class="step-label">1. 环境与资源装配</span>
@@ -33,6 +34,7 @@
       <button
         class="nav-tab"
         :class="{ active: store.activeTab === 'editor' }"
+        :aria-current="store.activeTab === 'editor' ? 'page' : undefined"
         @click="store.activeTab = 'editor'"
       >
         <span class="step-label">2. 业务编排与预检</span>
@@ -49,6 +51,7 @@
       <button
         class="nav-tab"
         :class="{ active: store.activeTab === 'monitor', running: Boolean(store.activeRun.running) }"
+        :aria-current="store.activeTab === 'monitor' ? 'page' : undefined"
         @click="switchMonitor"
       >
         <span v-if="store.activeRun.running" class="run-pulse-dot" aria-hidden="true"></span>
@@ -63,6 +66,7 @@
       <button
         class="nav-tab"
         :class="{ active: store.activeTab === 'reports' }"
+        :aria-current="store.activeTab === 'reports' ? 'page' : undefined"
         @click="switchReports"
       >
         <span class="step-label">4. 测试评定报告</span>
@@ -76,6 +80,8 @@
           type="button"
           class="profile-switch-btn"
           :disabled="Boolean(store.activeRun.running) || profileBusy"
+          aria-haspopup="menu"
+          :aria-expanded="profileMenuOpen"
           @click="toggleProfileMenu"
           :title="
             store.activeRun.running
@@ -83,7 +89,7 @@
               : `当前被测集群：${activeProfileLabel}（点击切换或新建配置档）`
           "
         >
-          <span class="prof-icon" aria-hidden="true">◈</span>
+          <UiIcon name="cluster" :size="13" class="prof-icon" />
           <span class="prof-name">{{ profileBusy ? '切换中...' : activeProfileLabel }}</span>
           <span class="prof-caret" aria-hidden="true">▾</span>
         </button>
@@ -114,7 +120,7 @@
               class="pdp-action-btn"
               @click="openConfigDrawer('edit')"
             >
-              ⚙ 配置当前集群与节点...
+              <UiIcon name="settings" :size="13" /> 配置当前集群与节点...
             </button>
             <button
               type="button"
@@ -129,8 +135,9 @@
 
       <div class="center-endpoint">
         <span class="status-dot" :class="{ online: store.centerOnline }"></span>
-        <span class="ep-label">中心端</span>
+        <label for="topbar-center-host-input" class="ep-label">中心端</label>
         <input
+          id="topbar-center-host-input"
           v-model="hostInput"
           class="host-input"
           @keydown.enter="applyHost"
@@ -139,7 +146,7 @@
         />
       </div>
 
-      <span class="node-counter">
+      <span class="node-counter tabular-nums">
         在线节点 <strong>{{ store.onlineNodeCount }}</strong> / {{ store.nodes.length }}
       </span>
 
@@ -172,16 +179,18 @@
         @click="openShortcutsHelp()"
         title="查看系统操作指南与键盘快捷键 (F1 / ?)"
       >
-        ? 操作指南
+        <UiIcon name="help" :size="13" /> <span class="help-btn-text">操作指南</span>
       </button>
     </div>
   </header>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import { openShortcutsHelp, pushToast, requestConfirm } from '@/utils/uxFeedback'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
+import UiIcon from '@/components/common/UiIcon.vue'
 import type { ClusterProfileMeta } from '@/types/platform'
 
 const store = useTestPlatformStore()
@@ -221,20 +230,12 @@ function toggleProfileMenu() {
   profileMenuOpen.value = !profileMenuOpen.value
 }
 
-function handleOutsideClick(ev: MouseEvent) {
-  if (!profileMenuOpen.value) return
-  const el = profileMenuRef.value
-  if (el && !el.contains(ev.target as Node)) {
+useDismissibleLayer(profileMenuOpen, {
+  onClose: () => {
     profileMenuOpen.value = false
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('mousedown', handleOutsideClick)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('mousedown', handleOutsideClick)
+  },
+  outsideContainerRef: profileMenuRef,
+  restoreFocus: false
 })
 
 function openConfigDrawer(mode: 'edit' | 'create') {
@@ -361,17 +362,17 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
 
 <style scoped>
 .topbar {
-  height: var(--topbar-h, 52px);
+  min-height: var(--topbar-h, 52px);
   background: #FFFFFF;
   border-bottom: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
+  padding: 4px 14px;
   gap: 10px;
   flex-shrink: 0;
-  z-index: 20;
+  z-index: var(--z-topbar, 140);
 }
 
 .topbar-brand {
@@ -569,7 +570,7 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
   border: 1px solid #CBD5E1;
   border-radius: 10px;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
-  z-index: 120;
+  z-index: var(--z-popover, 220);
   overflow: hidden;
 }
 
@@ -724,8 +725,11 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
   outline: none;
 }
 
-.host-input:focus {
+.host-input:focus,
+.host-input:focus-visible {
+  outline: none;
   color: var(--accent);
+  box-shadow: 0 1.5px 0 0 var(--accent);
 }
 
 .node-counter {
@@ -745,6 +749,9 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
 }
 
 .tb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 5px 10px;
   border: 1px solid var(--border-light);
   background: #FFFFFF;
@@ -753,8 +760,62 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
+}
+
+@media (max-width: 1420px) {
+  .topbar {
+    padding: 4px 10px;
+    gap: 6px;
+  }
+  .brand-main {
+    font-size: 13px;
+    max-width: 195px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-tab {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .step-connector {
+    display: none;
+  }
+  .profile-switch-btn {
+    max-width: 165px;
+  }
+  .ep-label {
+    display: none;
+  }
+  .host-input {
+    width: 76px;
+  }
+}
+
+@media (max-width: 1180px) {
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px;
+    row-gap: 6px;
+  }
+  .topbar-brand {
+    flex: 1 1 auto;
+  }
+  .brand-main {
+    max-width: none;
+  }
+  .topbar-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .topbar-tabs {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    overflow-x: auto;
+  }
 }
 
 .tb-btn:hover:not(:disabled) {

@@ -52,14 +52,14 @@ export function pickDefaultSuggestionPath(
   const nodePrefix = nodeName ? `/root/${nodeName}/` : '/root/'
   if (kind === 'fault') {
     const hit =
-      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && s.path.includes('故障注入控制/注入')) ||
-      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && s.path.includes('注入')) ||
-      suggestions.find(s => s.resourceType === 'Command' && s.path.includes('注入'))
-    return hit?.path || `${nodePrefix}故障注入控制/注入网卡延迟与丢包`
+      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && isFaultActionText(s.path)) ||
+      suggestions.find(s => s.resourceType === 'Command' && isFaultActionText(s.path))
+    return hit?.path || `${nodePrefix}故障注入控制/暂停业务进程`
   }
   if (kind === 'command') {
     const hit =
-      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && !s.path.includes('注入')) ||
+      suggestions.find(s => s.nodeName === nodeName && s.resourceType === 'Command' && !isFaultActionText(s.path)) ||
+      suggestions.find(s => s.resourceType === 'Command' && !isFaultActionText(s.path)) ||
       suggestions.find(s => s.resourceType === 'Command')
     return hit?.path || `${nodePrefix}故障注入控制/清除全部故障`
   }
@@ -601,6 +601,7 @@ export interface BenchmarkThresholdConfig {
   rmseMaxM: number
   maeMaxM: number
   peakErrorMaxM: number
+  spatialUnit?: string
   detectMaxMs: number
   recoveryMaxMs: number
   enabled: boolean
@@ -609,7 +610,8 @@ export interface BenchmarkThresholdConfig {
 export const DEFAULT_BENCHMARK_CONFIG: BenchmarkThresholdConfig = {
   rmseMaxM: 25,
   maeMaxM: 20,
-  peakErrorMaxM: 40,
+  peakErrorMaxM: 35,
+  spatialUnit: 'm',
   detectMaxMs: 5000,
   recoveryMaxMs: 20000,
   enabled: true
@@ -617,44 +619,143 @@ export const DEFAULT_BENCHMARK_CONFIG: BenchmarkThresholdConfig = {
 
 const BENCHMARK_STORAGE_KEY = 'thesis.benchmarkThresholds'
 
+function isFinitePositiveNumber(raw: unknown): boolean {
+  const num = Number(raw)
+  return Number.isFinite(num) && num > 0
+}
+
 function normalizePositiveNumber(raw: unknown, fallback: number): number {
   const num = Number(raw)
   return Number.isFinite(num) && num > 0 ? num : fallback
 }
 
-export function loadBenchmarkConfig(): BenchmarkThresholdConfig {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) {
-      return { ...DEFAULT_BENCHMARK_CONFIG }
+export function deriveProfileDefaultBenchmarkConfig(
+  metricRules?: Record<string, any>[]
+): BenchmarkThresholdConfig {
+  let rmseMaxM = DEFAULT_BENCHMARK_CONFIG.rmseMaxM
+  let maeMaxM = DEFAULT_BENCHMARK_CONFIG.maeMaxM
+  let peakErrorMaxM = DEFAULT_BENCHMARK_CONFIG.peakErrorMaxM
+  let spatialUnit = DEFAULT_BENCHMARK_CONFIG.spatialUnit || 'm'
+  let detectMaxMs = DEFAULT_BENCHMARK_CONFIG.detectMaxMs
+  let recoveryMaxMs = DEFAULT_BENCHMARK_CONFIG.recoveryMaxMs
+
+  if (Array.isArray(metricRules)) {
+    const validRules = metricRules.filter(r => r && typeof r === 'object')
+    const spatial2dRule = validRules.find(
+      r => r.type === 'spatial_error_2d' && isFinitePositiveNumber(r.threshold)
+    )
+    const escortRule = validRules.find(
+      r =>
+        r.type === 'escort_formation_error' &&
+        (isFinitePositiveNumber(r.threshold) || isFinitePositiveNumber(r.position_threshold_m))
+    )
+    const otherSpatialRule = validRules.find(
+      r =>
+        r.type !== 'fault_recovery_latency' &&
+        r.unit !== 'ms' &&
+        isFinitePositiveNumber(r.threshold)
+    )
+    const spatialRule = spatial2dRule || escortRule || otherSpatialRule
+    if (spatialRule) {
+      const rawTh = isFinitePositiveNumber(spatialRule.threshold)
+        ? spatialRule.threshold
+        : spatialRule.position_threshold_m
+      const th = Number(rawTh)
+      if (Number.isFinite(th) && th > 0) {
+        rmseMaxM = th
+        maeMaxM = Number((th * 0.8).toFixed(1))
+        peakErrorMaxM = Number((th * 1.4).toFixed(1))
+      }
+      spatialUnit =
+        typeof spatialRule.unit === 'string' && spatialRule.unit.trim()
+          ? spatialRule.unit.trim()
+          : 'm'
     }
-    const raw = window.localStorage.getItem(BENCHMARK_STORAGE_KEY)
-    if (!raw) return { ...DEFAULT_BENCHMARK_CONFIG }
-    const parsed = JSON.parse(raw) as Partial<BenchmarkThresholdConfig>
-    return {
-      rmseMaxM: normalizePositiveNumber(parsed.rmseMaxM, DEFAULT_BENCHMARK_CONFIG.rmseMaxM),
-      maeMaxM: normalizePositiveNumber(parsed.maeMaxM, DEFAULT_BENCHMARK_CONFIG.maeMaxM),
-      peakErrorMaxM: normalizePositiveNumber(parsed.peakErrorMaxM, DEFAULT_BENCHMARK_CONFIG.peakErrorMaxM),
-      detectMaxMs: normalizePositiveNumber(parsed.detectMaxMs, DEFAULT_BENCHMARK_CONFIG.detectMaxMs),
-      recoveryMaxMs: normalizePositiveNumber(parsed.recoveryMaxMs, DEFAULT_BENCHMARK_CONFIG.recoveryMaxMs),
-      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_BENCHMARK_CONFIG.enabled
+
+    const latencyRule = validRules.find(r => r.type === 'fault_recovery_latency')
+    if (latencyRule) {
+      detectMaxMs = isFinitePositiveNumber(latencyRule.detect_threshold_ms)
+        ? Number(latencyRule.detect_threshold_ms)
+        : 5000
+      const rawRecovery = isFinitePositiveNumber(latencyRule.recovery_threshold_ms)
+        ? latencyRule.recovery_threshold_ms
+        : latencyRule.threshold
+      recoveryMaxMs = isFinitePositiveNumber(rawRecovery) ? Number(rawRecovery) : 20000
     }
-  } catch {
-    return { ...DEFAULT_BENCHMARK_CONFIG }
+  }
+
+  return {
+    rmseMaxM,
+    maeMaxM,
+    peakErrorMaxM,
+    spatialUnit,
+    detectMaxMs,
+    recoveryMaxMs,
+    enabled: true
   }
 }
 
-export function saveBenchmarkConfig(cfg: BenchmarkThresholdConfig): void {
+export function loadBenchmarkConfig(
+  profileId?: string,
+  metricRules?: Record<string, any>[]
+): BenchmarkThresholdConfig {
+  const defaults = deriveProfileDefaultBenchmarkConfig(metricRules)
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { ...defaults }
+    }
+    const trimmedProfile = typeof profileId === 'string' ? profileId.trim() : ''
+    let raw: string | null = null
+    if (trimmedProfile) {
+      raw = window.localStorage.getItem(`${BENCHMARK_STORAGE_KEY}.${trimmedProfile}`)
+    }
+    if (raw === null && (!trimmedProfile || trimmedProfile === 'maritime-crms-8node')) {
+      raw = window.localStorage.getItem(BENCHMARK_STORAGE_KEY)
+    }
+    if (!raw) return { ...defaults }
+    const parsed = JSON.parse(raw) as Partial<BenchmarkThresholdConfig>
+    return {
+      rmseMaxM: normalizePositiveNumber(parsed.rmseMaxM, defaults.rmseMaxM),
+      maeMaxM: normalizePositiveNumber(parsed.maeMaxM, defaults.maeMaxM),
+      peakErrorMaxM: normalizePositiveNumber(parsed.peakErrorMaxM, defaults.peakErrorMaxM),
+      spatialUnit:
+        typeof parsed.spatialUnit === 'string' && parsed.spatialUnit.trim()
+          ? parsed.spatialUnit.trim()
+          : defaults.spatialUnit || 'm',
+      detectMaxMs: normalizePositiveNumber(parsed.detectMaxMs, defaults.detectMaxMs),
+      recoveryMaxMs: normalizePositiveNumber(parsed.recoveryMaxMs, defaults.recoveryMaxMs),
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : defaults.enabled
+    }
+  } catch {
+    return { ...defaults }
+  }
+}
+
+export function saveBenchmarkConfig(
+  cfg: BenchmarkThresholdConfig,
+  profileId?: string,
+  metricRules?: Record<string, any>[]
+): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return
+    const defaults = deriveProfileDefaultBenchmarkConfig(metricRules)
+    const trimmedProfile = typeof profileId === 'string' ? profileId.trim() : ''
+    const storageKey = trimmedProfile
+      ? `${BENCHMARK_STORAGE_KEY}.${trimmedProfile}`
+      : BENCHMARK_STORAGE_KEY
     const normalized: BenchmarkThresholdConfig = {
-      rmseMaxM: normalizePositiveNumber(cfg.rmseMaxM, DEFAULT_BENCHMARK_CONFIG.rmseMaxM),
-      maeMaxM: normalizePositiveNumber(cfg.maeMaxM, DEFAULT_BENCHMARK_CONFIG.maeMaxM),
-      peakErrorMaxM: normalizePositiveNumber(cfg.peakErrorMaxM, DEFAULT_BENCHMARK_CONFIG.peakErrorMaxM),
-      detectMaxMs: normalizePositiveNumber(cfg.detectMaxMs, DEFAULT_BENCHMARK_CONFIG.detectMaxMs),
-      recoveryMaxMs: normalizePositiveNumber(cfg.recoveryMaxMs, DEFAULT_BENCHMARK_CONFIG.recoveryMaxMs),
+      rmseMaxM: normalizePositiveNumber(cfg.rmseMaxM, defaults.rmseMaxM),
+      maeMaxM: normalizePositiveNumber(cfg.maeMaxM, defaults.maeMaxM),
+      peakErrorMaxM: normalizePositiveNumber(cfg.peakErrorMaxM, defaults.peakErrorMaxM),
+      spatialUnit:
+        typeof cfg.spatialUnit === 'string' && cfg.spatialUnit.trim()
+          ? cfg.spatialUnit.trim()
+          : defaults.spatialUnit || 'm',
+      detectMaxMs: normalizePositiveNumber(cfg.detectMaxMs, defaults.detectMaxMs),
+      recoveryMaxMs: normalizePositiveNumber(cfg.recoveryMaxMs, defaults.recoveryMaxMs),
       enabled: Boolean(cfg.enabled)
     }
-    window.localStorage.setItem(BENCHMARK_STORAGE_KEY, JSON.stringify(normalized))
+    window.localStorage.setItem(storageKey, JSON.stringify(normalized))
   } catch {
     // ignore storage quota errors
   }
@@ -683,26 +784,37 @@ export function matchMetricBenchmark(
     }
   }
 
+  const spUnit = (cfg.spatialUnit || unit || 'm').trim() || 'm'
+
   if (name.includes('RMSE') || name.includes('均方根')) {
     const ok = val <= cfg.rmseMaxM
     return {
-      benchmarkLabel: `参考基线 ≤ ${cfg.rmseMaxM} m`,
+      benchmarkLabel: `参考基线 ≤ ${cfg.rmseMaxM} ${spUnit}`,
       statusText: ok ? '符合基线' : '超出基线',
       tone: ok ? 'pass' : 'fail'
     }
   }
-  if (name.includes('MAE') || name.includes('平均绝对误差') || name.includes('平均定位误差')) {
+  if (
+    name.includes('MAE') ||
+    name.includes('平均绝对误差') ||
+    name.includes('平均定位误差') ||
+    name.includes('平均误差')
+  ) {
     const ok = val <= cfg.maeMaxM
     return {
-      benchmarkLabel: `参考基线 ≤ ${cfg.maeMaxM} m`,
+      benchmarkLabel: `参考基线 ≤ ${cfg.maeMaxM} ${spUnit}`,
       statusText: ok ? '符合基线' : '超出基线',
       tone: ok ? 'pass' : 'fail'
     }
   }
-  if (name.includes('最大定位误差') || name.includes('峰值误差')) {
+  if (
+    name.includes('最大定位误差') ||
+    name.includes('最大误差') ||
+    name.includes('峰值误差')
+  ) {
     const ok = val <= cfg.peakErrorMaxM
     return {
-      benchmarkLabel: `参考基线 ≤ ${cfg.peakErrorMaxM} m`,
+      benchmarkLabel: `参考基线 ≤ ${cfg.peakErrorMaxM} ${spUnit}`,
       statusText: ok ? '符合基线' : '超出基线',
       tone: ok ? 'pass' : 'warn'
     }
@@ -733,13 +845,31 @@ export function matchMetricBenchmark(
   }
 }
 
+export function extractStandardCaseCode(raw: string): string | null {
+  const m = (raw || '').trim().match(/^([a-zA-Z]{2,6}\d{1,3})(?:_|-|\s|:|$)/)
+  return m ? m[1].toUpperCase() : null
+}
+
 /**
- * 判断运行记录是否归属“正式业务批次”（排除开发期阶段单测记录，保留 tc01~tc06 及正式用例）
+ * 判断运行记录是否归属“正式业务批次”（排除开发期阶段单测记录，兼容各集群配置正式用例）
  */
-export function isFormalBusinessRun(r: TestRunSummary): boolean {
+export function isFormalBusinessRun(
+  r: TestRunSummary,
+  knownTestcases?: Array<{ id: string; case_name?: string }>
+): boolean {
   const name = (r.case_name || '').trim()
-  if (/^tc0[1-9]/i.test(name)) return true
   const devPrefixes = ['阶段一', '阶段二', '阶段三', '阶段四', '阶段五', '单测_', 'smoke_', 'test_lock', '语法错误']
   if (devPrefixes.some(p => name.includes(p))) return false
-  return (r.total_steps ?? 0) >= 4
+  if (extractStandardCaseCode(name) || /^[a-zA-Z]{2,6}\d{1,3}/i.test(name)) return true
+  if (
+    Array.isArray(knownTestcases) &&
+    knownTestcases.some(
+      tc =>
+        (tc.id && (name === tc.id || name.startsWith(tc.id))) ||
+        (tc.case_name && tc.case_name.trim() === name)
+    )
+  ) {
+    return true
+  }
+  return (r.total_steps ?? 0) >= 2
 }

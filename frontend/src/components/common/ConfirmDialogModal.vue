@@ -69,6 +69,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { confirmState, resolveActiveConfirm } from '@/utils/uxFeedback'
 
 const confirmBtnRef = ref<HTMLButtonElement | null>(null)
+let lastActiveTrigger: HTMLElement | null = null
 
 const toneSymbol = computed(() => {
   if (confirmState.value.tone === 'danger') return '!'
@@ -105,8 +106,19 @@ watch(
   () => confirmState.value.visible,
   (visible) => {
     if (visible) {
+      if (typeof document !== 'undefined') {
+        lastActiveTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      }
       nextTick(() => {
         confirmBtnRef.value?.focus()
+      })
+    } else if (lastActiveTrigger) {
+      const target = lastActiveTrigger
+      lastActiveTrigger = null
+      nextTick(() => {
+        if (typeof document !== 'undefined' && document.contains(target)) {
+          target.focus({ preventScroll: true })
+        }
       })
     }
   }
@@ -125,7 +137,7 @@ onUnmounted(() => {
 .confirm-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 9990;
+  z-index: var(--z-confirm, 9990);
   background: rgba(15, 23, 42, 0.36);
   display: flex;
   align-items: center;

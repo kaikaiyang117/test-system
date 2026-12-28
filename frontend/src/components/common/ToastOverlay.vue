@@ -46,7 +46,7 @@ function badgeChar(tone: ToastRecord['tone']): string {
   position: fixed;
   top: 60px;
   right: 16px;
-  z-index: 9999;
+  z-index: var(--z-toast, 9999);
   display: flex;
   flex-direction: column;
   gap: 8px;

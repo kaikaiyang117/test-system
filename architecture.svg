@@ -1,0 +1,401 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1230" width="1600" height="1230">
+  <defs>
+    <style>
+      .font-sans { font-family: "Noto Sans CJK SC", "Noto Sans CJK HK", "Noto Sans CJK TC", "Microsoft YaHei", "PingFang SC", sans-serif; }
+      .font-mono { font-family: "JetBrains Mono", "Fira Code", "DejaVu Sans Mono", "Consolas", monospace; }
+      .title-main { font-size: 24px; font-weight: 800; fill: #0F172A; }
+      .title-sub { font-size: 13px; font-weight: 500; fill: #475569; }
+      .sec-hdr { font-size: 15.5px; font-weight: 800; fill: #0F172A; }
+      .card-hdr { font-size: 13.5px; font-weight: 700; fill: #0F172A; }
+      .body-txt { font-size: 11.8px; font-weight: 500; fill: #334155; }
+      .muted-txt { font-size: 11px; font-weight: 500; fill: #64748B; }
+      .code-txt { font-size: 11.2px; font-weight: 600; }
+      .pill-txt { font-size: 11.5px; font-weight: 700; }
+    </style>
+
+    <filter id="cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#1D6FE2"/>
+    </marker>
+    <marker id="arrowBlueStart" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1.5 L 0 5 L 9 8.5 z" fill="#1D6FE2"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrowAmber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrowAmberStart" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1.5 L 0 5 L 9 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrowSlate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowSlateStart" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 9 1.5 L 0 5 L 9 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowPurple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#15803D"/>
+    </marker>
+    <marker id="arrowGreenStart" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1.5 L 0 5 L 9 8.5 z" fill="#15803D"/>
+    </marker>
+  </defs>
+
+  <!-- Pure Clean Background -->
+  <rect x="0" y="0" width="1600" height="1230" fill="#FFFFFF"/>
+
+  <!-- ==================== HEADER & SUMMARY PIPELINE ==================== -->
+  <g class="font-sans">
+    <text x="800" y="38" text-anchor="middle" class="title-main">面向无人群分布式软件簇的非侵入式测试控制系统总体架构图</text>
+    <text x="800" y="60" text-anchor="middle" class="title-sub">星型主从管理拓扑 · TestFlowDSL 时序编排与分片预分发 · 动态计划在线修订 · 三层 6 态双端误差区间判定</text>
+
+    <!-- Level-1 Overview Pipeline Strip -->
+    <rect x="76" y="74" width="332" height="32" rx="16" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.3"/>
+    <text x="242" y="94" text-anchor="middle" class="pill-txt" fill="#1E40AF">① 多配置档环境与异构资源树统一挂载</text>
+    <line x1="414" y1="90" x2="438" y2="90" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrowSlate)"/>
+
+    <rect x="446" y="74" width="334" height="32" rx="16" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.3"/>
+    <text x="613" y="94" text-anchor="middle" class="pill-txt" fill="#1E40AF">② TestFlowDSL 编译 · STN 时序一致性预检</text>
+    <line x1="786" y1="90" x2="810" y2="90" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrowSlate)"/>
+
+    <rect x="818" y="74" width="352" height="32" rx="16" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.3"/>
+    <text x="994" y="94" text-anchor="middle" class="pill-txt" fill="#065F46">③ 节点分片预分发 · 在线重绑定 · 非侵入施测</text>
+    <line x1="1176" y1="90" x2="1200" y2="90" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrowSlate)"/>
+
+    <rect x="1208" y="74" width="316" height="32" rx="16" fill="#FEF3C7" stroke="#FCD34D" stroke-width="1.3"/>
+    <text x="1366" y="94" text-anchor="middle" class="pill-txt" fill="#92400E">④ 6 态双端区间三维判定 · 定量指标入库</text>
+  </g>
+
+  <!-- ==================== LAYER 1: DESKTOP INTERACTION & 3D VISUALIZATION ==================== -->
+  <g class="font-sans">
+    <!-- Left Card: Test Control Desktop Client -->
+    <rect x="48" y="122" width="1022" height="148" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.6" filter="url(#cardShadow)"/>
+    <rect x="48" y="122" width="1022" height="34" rx="10" fill="#EFF6FF"/>
+    <rect x="48" y="144" width="1022" height="12" fill="#EFF6FF"/>
+    <line x1="48" y1="156" x2="1070" y2="156" stroke="#BFDBFE" stroke-width="1.2"/>
+    <text x="68" y="144" class="sec-hdr" fill="#1E3A8A">桌面测试控制客户端 (frontend/ · Electron + Vue 3 + Pinia + TypeScript)</text>
+    <rect x="752" y="129" width="302" height="20" rx="10" fill="#DBEAFE" stroke="#93C5FD" stroke-width="1"/>
+    <text x="903" y="143" text-anchor="middle" style="font-size: 10.8px; font-weight: 700; fill: #1D4ED8;">contextIsolation: true · 仅连中心节点，严禁直连受控节点</text>
+
+    <!-- 4 Workspace Modules inside Frontend -->
+    <rect x="66" y="168" width="234" height="88" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="183" y="189" text-anchor="middle" class="card-hdr" fill="#1E293B">1. 环境与资源装配</text>
+    <text x="183" y="210" text-anchor="middle" class="body-txt">星型拓扑在线监控 · 预设方案重置</text>
+    <text x="183" y="229" text-anchor="middle" class="body-txt">节点目录式资源树 · 单表按需拉取</text>
+    <text x="183" y="247" text-anchor="middle" class="muted-txt">手动命令转发与全节点残留故障清除</text>
+
+    <rect x="314" y="168" width="242" height="88" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="435" y="189" text-anchor="middle" class="card-hdr" fill="#1E293B">2. 业务编排与预检</text>
+    <text x="435" y="210" text-anchor="middle" class="body-txt">双栏可视化流程图 ⇄ TestFlowDSL</text>
+    <text x="435" y="229" text-anchor="middle" class="body-txt">资源路径自动补全 · 场景参数化配置</text>
+    <text x="435" y="247" text-anchor="middle" class="muted-txt">跨节点 STN 时间一致性与锁冲突预检</text>
+
+    <rect x="570" y="168" width="238" height="88" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="689" y="189" text-anchor="middle" class="card-hdr" fill="#1E293B">3. 协同执行与监控</text>
+    <text x="689" y="210" text-anchor="middle" class="body-txt">跨节点时序执行泳道 · 断点单步放行</text>
+    <text x="689" y="229" text-anchor="middle" class="body-txt">动态计划在线修订高亮条 (Rev #)</text>
+    <text x="689" y="247" text-anchor="middle" class="muted-txt">核心观测指标与扰动区间滚动曲线</text>
+
+    <rect x="822" y="168" width="232" height="88" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="938" y="189" text-anchor="middle" class="card-hdr" fill="#1E293B">4. 评定报告与对比</text>
+    <text x="938" y="210" text-anchor="middle" class="body-txt">三层递进判定结论与违约根因置顶</text>
+    <text x="938" y="229" text-anchor="middle" class="body-txt">6 态子项与 [Δt_min, Δt_max] 核查表</text>
+    <text x="938" y="247" text-anchor="middle" class="muted-txt">跨批次 A/B 对比 · Markdown/CSV 导出</text>
+
+    <!-- Right Companion Card: External 3D Battlefield Simulator GUI -->
+    <rect x="1102" y="122" width="450" height="148" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6" filter="url(#cardShadow)"/>
+    <rect x="1102" y="122" width="450" height="34" rx="10" fill="#FEF3C7"/>
+    <rect x="1102" y="144" width="450" height="12" fill="#FEF3C7"/>
+    <line x1="1102" y1="156" x2="1552" y2="156" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="1120" y="144" class="sec-hdr" fill="#92400E">外部三维战场仿真桌面视窗 (simulator/desktop)</text>
+
+    <rect x="1118" y="168" width="418" height="88" rx="7" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.2"/>
+    <text x="1327" y="190" text-anchor="middle" class="card-hdr" fill="#78350F">Electron + Three.js 海空无人群实时三维态势联动台</text>
+    <text x="1327" y="212" text-anchor="middle" class="body-txt">实时渲染 7 平台三维机动尾迹、传感器探测圈、融合航迹与围控阵位</text>
+    <text x="1327" y="232" text-anchor="middle" class="body-txt">接入外部镜像流后自动停用内置独立引擎，避免抢占 CRMS 仿真端口</text>
+    <text x="1327" y="250" text-anchor="middle" class="muted-txt">视窗被关闭后，再次启动闭环仿真测试时由前后端自动唤醒重连</text>
+  </g>
+
+  <!-- ==================== CONNECTOR ZONE 1 -> 2 (HTTP 10088 & WS 10089) ==================== -->
+  <g class="font-sans">
+    <!-- HTTP 10088 Bidirectional -->
+    <line x1="330" y1="274" x2="330" y2="326" stroke="#1D6FE2" stroke-width="2.2" marker-start="url(#arrowBlueStart)" marker-end="url(#arrowBlue)"/>
+    <rect x="92" y="285" width="476" height="28" rx="14" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.2"/>
+    <text x="330" y="303" text-anchor="middle" class="code-txt font-mono" fill="#1E40AF">HTTP 10088  REST 编译预检 · 启动/取消 · 单步断点 · 手动命令转发 · 历史报告</text>
+
+    <!-- WebSocket 10089 Push -->
+    <line x1="810" y1="328" x2="810" y2="274" stroke="#0D9488" stroke-width="2.2" marker-end="url(#arrowTeal)"/>
+    <rect x="592" y="285" width="436" height="28" rx="14" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="810" y="303" text-anchor="middle" class="code-txt font-mono" fill="#0F766E">WebSocket 10089  实时步骤 · 在线修订 Rev# · 采样批次推送</text>
+  </g>
+
+  <!-- ==================== LAYER 2: CENTER ORCHESTRATION HUB (test_center) ==================== -->
+  <g class="font-sans">
+    <rect x="48" y="332" width="1364" height="248" rx="12" fill="#F8FAFC" stroke="#1D6FE2" stroke-width="2.4" filter="url(#cardShadow)"/>
+    <rect x="48" y="332" width="1364" height="38" rx="12" fill="#1D6FE2"/>
+    <rect x="48" y="356" width="1364" height="14" fill="#1D6FE2"/>
+    <text x="72" y="357" style="font-size: 16px; font-weight: 800; fill: #FFFFFF;">中心编排控制节点 — test_center (C++17 · 全局时序调度、跨节点在线重规划与分层判定核心)</text>
+    <rect x="1032" y="340" width="362" height="22" rx="11" fill="#1E40AF"/>
+    <text x="1213" y="355" text-anchor="middle" class="font-mono" style="font-size: 11px; font-weight: 600; fill: #DBEAFE;">configs/center.json · profiles.json · cluster_nodes.json</text>
+
+    <!-- Module 2A: Compiler & STN Planner -->
+    <rect x="66" y="384" width="298" height="182" rx="8" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <rect x="66" y="384" width="298" height="28" rx="8" fill="#EFF6FF"/>
+    <text x="215" y="403" text-anchor="middle" class="card-hdr" fill="#1E3A8A">编译与时序规划器 (compiler/)</text>
+    <text x="80" y="427" class="body-txt">• <tspan font-weight="700">TestFlowDSL.g4</tspan> + <tspan font-weight="700">DRMSCLI.g4</tspan> (ANTLR4)</text>
+    <text x="80" y="448" class="body-txt">• <tspan font-weight="700">SemanticChecker</tspan>: 路径/类型/值域校验</text>
+    <text x="80" y="469" class="body-txt">• <tspan font-weight="700">StnPlanner</tspan>: 简单时间网络一致性求解</text>
+    <text x="90" y="487" class="muted-txt">生成按节点切分的预分发执行分片 (Shard)</text>
+    <text x="80" y="508" class="body-txt">• <tspan font-weight="700">流程图 JSON ⇄ .tdsl</tspan> 无损双向互转</text>
+    <!-- Mini DSL Evidence Box -->
+    <rect x="78" y="520" width="274" height="36" rx="5" fill="#0F172A"/>
+    <text x="88" y="535" class="font-mono" style="font-size: 10px; fill: #38BDF8;">时间窗口 [200ms, 1500ms] 相对 E1</text>
+    <text x="88" y="550" class="font-mono" style="font-size: 10px; fill: #A7F3D0;">限时 8000ms 扩展观察 4000ms</text>
+
+    <line x1="364" y1="475" x2="384" y2="475" stroke="#1D6FE2" stroke-width="1.8" marker-end="url(#arrowBlue)"/>
+
+    <!-- Module 2B: 3-Stage Scheduler & Dynamic Plan Coordinator -->
+    <rect x="388" y="384" width="376" height="182" rx="8" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <rect x="388" y="384" width="376" height="28" rx="8" fill="#EFF6FF"/>
+    <text x="576" y="403" text-anchor="middle" class="card-hdr" fill="#1E3A8A">三阶段调度与在线计划重规划 (center/)</text>
+    <text x="402" y="427" class="body-txt">• <tspan font-weight="700">StageScheduler</tspan>: 环境准备 → 测试执行 → 环境清理</text>
+    <text x="412" y="445" class="muted-txt">准备失败记 ENV_ERROR 直入清理；支持断点单步 StepController</text>
+    <text x="402" y="466" class="body-txt">• <tspan font-weight="700">DynamicPlanCoordinator</tspan> (在线重规划与快照隔离):</text>
+    <text x="412" y="484" class="muted-txt">替补节点分层就绪核验 · 角色重绑定 · 在线撤回旧分片</text>
+    <text x="412" y="501" class="muted-txt">过渡期可选复合扰动成对裁撤 · 版本号 plan_revision 递增</text>
+    <text x="402" y="522" class="body-txt">• <tspan font-weight="700">GlobalResourceTree</tspan> &amp; <tspan font-weight="700">TaskDispatcher</tspan>:</text>
+    <text x="412" y="540" class="muted-txt">摘要心跳汇聚 + 单表按需拉取 + 四时间戳时钟偏斜监测</text>
+    <text x="412" y="556" class="muted-txt">保留 dispatch_mode: predispatch / central_rpc 对照基线</text>
+
+    <line x1="764" y1="475" x2="784" y2="475" stroke="#1D6FE2" stroke-width="1.8" marker-end="url(#arrowBlue)"/>
+
+    <!-- Module 2C: Layered Verdict & Metric Analyzer -->
+    <rect x="788" y="384" width="320" height="182" rx="8" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <rect x="788" y="384" width="320" height="28" rx="8" fill="#EFF6FF"/>
+    <text x="948" y="403" text-anchor="middle" class="card-hdr" fill="#1E3A8A">三维分层判定与定量评估引擎</text>
+    <text x="802" y="427" class="body-txt">• <tspan font-weight="700">LayeredVerdictEngine</tspan> (三层递进 6 态判定):</text>
+    <text x="812" y="445" class="muted-txt">1. 测试系统异常 (ENV_ERROR / 时钟失步 / 步进失步)</text>
+    <text x="812" y="462" class="muted-txt">2. 被测功能缺陷 (FUNCTIONAL_FAIL / 扩展观察未收敛)</text>
+    <text x="812" y="479" class="muted-txt">3. 时间约束违约 ([Δt_min, Δt_max] 双端误差区间核定)</text>
+    <text x="802" y="501" class="body-txt">• <tspan font-weight="700">MetricAnalyzer</tspan> (配置化评估规则驱动):</text>
+    <text x="812" y="519" class="muted-txt">spatial_error_2d: 航迹融合 RMSE / MAE / Max</text>
+    <text x="812" y="536" class="muted-txt">fault_recovery_latency: 故障检出与替补恢复耗时</text>
+    <text x="812" y="553" class="muted-txt">escort_formation_error: 伴随径向/切向/方位 4 项误差</text>
+
+    <line x1="1108" y1="475" x2="1128" y2="475" stroke="#1D6FE2" stroke-width="1.8" marker-end="url(#arrowBlue)"/>
+
+    <!-- Module 2D: SQLite Persistence Store (Evidence Artifact) -->
+    <rect x="1132" y="384" width="262" height="182" rx="8" fill="#0F172A" stroke="#334155" stroke-width="1.5"/>
+    <text x="1263" y="406" text-anchor="middle" style="font-size: 13px; font-weight: 700; fill: #F8FAFC;">SqliteStore 无损持久化</text>
+    <text x="1263" y="423" text-anchor="middle" class="font-mono" style="font-size: 10.5px; fill: #38BDF8;">runtime/test_records.db</text>
+    <line x1="1148" y1="432" x2="1378" y2="432" stroke="#334155" stroke-width="1"/>
+    <text x="1148" y="451" class="font-mono" style="font-size: 10.8px; fill: #FDE68A;">• test_runs</text>
+    <text x="1244" y="451" style="font-size: 10.2px; fill: #94A3B8;">(批次与时序基准)</text>
+    <text x="1148" y="471" class="font-mono" style="font-size: 10.8px; fill: #A7F3D0;">• test_item_outcomes</text>
+    <text x="1294" y="471" style="font-size: 10.2px; fill: #94A3B8;">(6态区间)</text>
+    <text x="1148" y="491" class="font-mono" style="font-size: 10.8px; fill: #E2E8F0;">• step_logs / assertion_results</text>
+    <text x="1148" y="511" class="font-mono" style="font-size: 10.8px; fill: #E2E8F0;">• metric_samples</text>
+    <text x="1268" y="511" style="font-size: 10.2px; fill: #94A3B8;">(周期采样流)</text>
+    <text x="1148" y="531" class="font-mono" style="font-size: 10.8px; fill: #C4B5FD;">• table_window_rows</text>
+    <text x="1288" y="531" style="font-size: 10.2px; fill: #94A3B8;">(窗口行)</text>
+    <text x="1148" y="551" class="font-mono" style="font-size: 10.8px; fill: #FCA5A5;">• computed_metrics</text>
+    <text x="1280" y="551" style="font-size: 10.2px; fill: #94A3B8;">(定量指标)</text>
+  </g>
+
+  <!-- ==================== RIGHT CORRIDOR: TCP 10090 3D SNAPSHOT MIRROR STREAM ==================== -->
+  <g class="font-sans">
+    <!-- Routed cleanly up the right corridor from Layer 3 Sim Node (x=1486, y=674) to Layer 1 3D Window (x=1486, y=274) -->
+    <line x1="1486" y1="674" x2="1486" y2="274" stroke="#D97706" stroke-width="2.4" stroke-dasharray="6,4" marker-end="url(#arrowAmber)"/>
+    <rect x="1420" y="424" width="132" height="68" rx="8" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.4"/>
+    <text x="1486" y="444" text-anchor="middle" class="font-mono" style="font-size: 11.2px; font-weight: 700; fill: #B45309;">TCP 10090</text>
+    <text x="1486" y="462" text-anchor="middle" style="font-size: 11px; font-weight: 700; fill: #92400E;">实时快照镜像流</text>
+    <text x="1486" y="479" text-anchor="middle" class="font-mono" style="font-size: 9.6px; fill: #78350F;">sim.snapshot/event</text>
+  </g>
+
+  <!-- ==================== CONNECTOR ZONE 2 -> 3: STAR FAN-OUT TCP 10087 ==================== -->
+  <g class="font-sans">
+    <!-- Central trunk down from test_center & radial fan-out bar -->
+    <line x1="680" y1="580" x2="680" y2="638" stroke="#1D6FE2" stroke-width="2.6"/>
+    <line x1="280" y1="638" x2="1260" y2="638" stroke="#1D6FE2" stroke-width="2.4"/>
+    <line x1="280" y1="638" x2="280" y2="670" stroke="#1D6FE2" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+    <line x1="750" y1="638" x2="750" y2="670" stroke="#1D6FE2" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+    <line x1="1260" y1="638" x2="1260" y2="670" stroke="#1D6FE2" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+
+    <!-- Protocol Frame Evidence Pill -->
+    <rect x="132" y="594" width="1096" height="32" rx="16" fill="#0F172A" stroke="#1D6FE2" stroke-width="1.6"/>
+    <text x="680" y="614" text-anchor="middle" class="font-mono" style="font-size: 11.1px; font-weight: 600; fill: #F8FAFC;">
+      <tspan fill="#60A5FA" font-weight="800">TCP 10087 星型主从管理通道 (与被测业务网隔离)</tspan>  |  MSG_REGISTER · HEARTBEAT · LOAD_SHARD · START_REF_TIME · EVENT_READY_NOTIFY · TABLE_DELTA_BATCH
+    </text>
+  </g>
+
+  <!-- ==================== LAYER 3: CONTROLLED NODE EXECUTION LAYER (test_node x N) ==================== -->
+  <g class="font-sans">
+    <!-- Left/Center Main Controlled Nodes Anatomy -->
+    <rect x="48" y="674" width="996" height="258" rx="10" fill="#F8FAFC" stroke="#0D9488" stroke-width="2" filter="url(#cardShadow)"/>
+    <rect x="48" y="674" width="996" height="34" rx="10" fill="#CCFBF1"/>
+    <rect x="48" y="696" width="996" height="12" fill="#CCFBF1"/>
+    <line x1="48" y1="708" x2="1044" y2="708" stroke="#5EEAD4" stroke-width="1.2"/>
+    <text x="68" y="696" class="sec-hdr" fill="#115E59">业务受控节点测试执行服务簇 — test_node × N (无数据库状态 · flock 单实例锁)</text>
+    <rect x="758" y="681" width="270" height="20" rx="10" fill="#99F6E4"/>
+    <text x="893" y="695" text-anchor="middle" style="font-size: 10.8px; font-weight: 700; fill: #134E4A;">默认 7 个业务节点 / 支持任意 N 节点扩展</text>
+
+    <!-- Row 1 Left: Local ResourceTree & Dual-Layer Lock -->
+    <rect x="64" y="718" width="466" height="86" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="80" y="738" class="card-hdr" fill="#0F172A">本地内存资源树与双层并发锁 (common/)</text>
+    <text x="80" y="758" class="body-txt">• <tspan font-weight="700">ResourceTree</tspan>: 统一挂载目录 / Attribute / DataTable / Command</text>
+    <text x="80" y="777" class="body-txt">• <tspan font-weight="700">PathLockManager</tspan>: 写指令路径前缀排他锁 + <tspan font-weight="700">shared_mutex</tspan> 采样非阻塞读</text>
+    <text x="80" y="794" class="muted-txt">单调递增行游标 (row_cursor) + 摘要模式心跳压缩上报</text>
+
+    <!-- Row 1 Right: ScheduledTaskRunner & TableWindowSubscriber -->
+    <rect x="544" y="718" width="484" height="86" rx="7" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="560" y="738" class="card-hdr" fill="#0F172A">本地单调时钟分片触发与窗口增量推送 (node/)</text>
+    <text x="560" y="758" class="body-txt">• <tspan font-weight="700">ScheduledTaskRunner</tspan>: 基于 <tspan class="font-mono">steady_clock</tspan> 本地准点触发预分发分片</text>
+    <text x="570" y="776" class="muted-txt">支持本地前置条件门控 · plan_revision 版本防重 · 10s 非对称会话租约冻结</text>
+    <text x="560" y="794" class="body-txt">• <tspan font-weight="700">TableWindowSubscriber</tspan> (表窗口增量批次) · <tspan font-weight="700">PeriodicSampler</tspan> (周期采样)</text>
+
+    <!-- Row 2 Left: 3 Built-in Generic Drivers -->
+    <rect x="64" y="814" width="554" height="106" rx="7" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.4"/>
+    <text x="80" y="835" class="card-hdr" fill="#14532D">三类内置通用施测驱动 (零代码编译 · 跨异构集群开箱即用)</text>
+    <text x="80" y="856" class="body-txt">1. <tspan font-weight="700">ProcessHostDriver</tspan>: Docker <tspan class="font-mono">cgroup</tspan> / 原生进程 CPU%、内存 MB、核心与附属服务 PID 监测</text>
+    <text x="80" y="876" class="body-txt">2. <tspan font-weight="700">HttpPortDriver</tspan>: 受控服务 TCP / HTTP 端口存活探测与连接握手时延测量</text>
+    <text x="80" y="896" class="body-txt">3. <tspan font-weight="700">FaultInjectionDriver</tspan> + <tspan font-weight="700">FaultRecoveryTimer</tspan>: 容器网卡 <tspan class="font-mono">tc netem</tspan> 延迟/丢包/断连 &amp; 进程挂起</text>
+    <text x="95" y="912" class="muted-txt" fill="#15803D">所有故障强制绑定 steady_clock 超时回调，取消任务或节点退出时自动清除全部激活故障</text>
+
+    <!-- Row 2 Right: dlopen Extension Plugins -->
+    <rect x="632" y="814" width="396" height="106" rx="7" fill="#FAF5FF" stroke="#D8B4FE" stroke-width="1.4"/>
+    <text x="648" y="835" class="card-hdr" fill="#581C87">dlopen 动态加载专用协议扩展库 (plugin/)</text>
+    <text x="648" y="856" class="body-txt">• <tspan font-weight="700" class="font-mono">libcrms_protocol_ext.so</tspan> (对接 CRMS 节点):</text>
+    <text x="658" y="874" class="muted-txt">非阻塞节流轮询属性与业务表 · <tspan font-weight="700">LocalPacketReplayer</tspan> 离线包同步回放</text>
+    <text x="658" y="891" style="font-size: 10.8px; font-weight: 700; fill: #B91C1C;">内置真值字段写入拦截器：严禁将客观真值写入任何 CRMS 节点</text>
+    <text x="648" y="910" class="body-txt">• <tspan font-weight="700" class="font-mono">libjson_telemetry_ext.so</tspan> / 自定义异构协议 <tspan class="font-mono">.so</tspan> 插件</text>
+
+    <!-- Right Card: Simulation Environment Controlled Node (SIM) -->
+    <rect x="1072" y="674" width="480" height="258" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="2" filter="url(#cardShadow)"/>
+    <rect x="1072" y="674" width="480" height="34" rx="10" fill="#FEF3C7"/>
+    <rect x="1072" y="696" width="480" height="12" fill="#FEF3C7"/>
+    <line x1="1072" y1="708" x2="1552" y2="708" stroke="#FCD34D" stroke-width="1.2"/>
+    <text x="1090" y="696" class="sec-hdr" fill="#92400E">仿真环境受控节点 — test_node (SIM 真值源)</text>
+
+    <rect x="1088" y="718" width="448" height="150" rx="7" fill="#FFFFFF" stroke="#FDE68A" stroke-width="1.3"/>
+    <text x="1104" y="739" class="card-hdr" fill="#78350F">物理仿真与回放扩展库 (libsim_replay_ext.so)</text>
+    <text x="1104" y="761" class="body-txt">• 本地资源树挂载 <tspan class="font-mono">/仿真引擎控制</tspan> 与 <tspan class="font-mono">/客观真值态势/真值态势表</tspan></text>
+    <text x="1104" y="782" class="body-txt">• 守护管理外部物理仿真子进程 (<tspan class="font-mono">stdin/stdout JSONL</tspan> 双向管道)</text>
+    <text x="1104" y="803" class="body-txt">• 一键集群实验基线归零 (<tspan class="font-mono">reset_experiment.sh</tspan> V1 艇端 / V2 岸基变体)</text>
+    <text x="1104" y="824" class="body-txt">• 实时监测 <tspan class="font-mono">1:1</tspan> 仿真步进计算耗时 (<tspan class="font-mono">sim_step_sync_ok</tspan>)</text>
+    <text x="1104" y="845" class="body-txt">• <tspan font-weight="700" fill="#B45309">TCP 10090 快照镜像服务</tspan>: 实时向三维仿真视窗广播战场态势帧</text>
+
+    <!-- Strict Truth Isolation Red-Line Box -->
+    <rect x="1088" y="878" width="448" height="42" rx="6" fill="#FEF2F2" stroke="#EF4444" stroke-width="1.4"/>
+    <text x="1312" y="896" text-anchor="middle" style="font-size: 11.2px; font-weight: 800; fill: #B91C1C;">客观真值严格隔离边界</text>
+    <text x="1312" y="913" text-anchor="middle" style="font-size: 10.6px; font-weight: 600; fill: #991B1B;">目标船与各平台客观真值仅留存本节点供中心断言与误差统计，严禁流入被测集群</text>
+  </g>
+
+  <!-- ==================== NON-INTRUSIVE BOUNDARY BARRIER ==================== -->
+  <g class="font-sans">
+    <!-- Vertical Arrows Crossing the Non-Intrusive Boundary (routed cleanly outside the central red pill) -->
+    <!-- 1. Multi-Profile Generic Cluster Arrow -->
+    <line x1="210" y1="936" x2="210" y2="994" stroke="#15803D" stroke-width="2" marker-start="url(#arrowGreenStart)" marker-end="url(#arrowGreen)"/>
+    <!-- 2. Built-in Drivers -> CRMS Containers (docker / cgroup / tc netem) -->
+    <line x1="432" y1="936" x2="432" y2="994" stroke="#15803D" stroke-width="2" marker-start="url(#arrowGreenStart)" marker-end="url(#arrowGreen)"/>
+    <!-- 3. libcrms_protocol_ext -> crms-control-bridge -->
+    <line x1="1006" y1="936" x2="1006" y2="994" stroke="#7C3AED" stroke-width="2.2" marker-start="url(#arrowSlateStart)" marker-end="url(#arrowPurple)"/>
+    <!-- 4. libsim_replay_ext -> Python Simulator Engine -->
+    <line x1="1312" y1="936" x2="1312" y2="994" stroke="#D97706" stroke-width="2.2" marker-start="url(#arrowAmberStart)" marker-end="url(#arrowAmber)"/>
+
+    <line x1="48" y1="964" x2="1552" y2="964" stroke="#DC2626" stroke-width="2.2" stroke-dasharray="10,6"/>
+    <rect x="454" y="945" width="530" height="38" rx="10" fill="#FEF2F2" stroke="#EF4444" stroke-width="1.5"/>
+    <text x="719" y="961" text-anchor="middle" style="font-size: 11.4px; font-weight: 800; fill: #B91C1C;">
+      非侵入式外部施测隔离边界（零被测仓库源码修改）
+    </text>
+    <text x="719" y="976" text-anchor="middle" style="font-size: 10.4px; font-weight: 600; fill: #991B1B;">
+      严禁绕过桥接程序直改被测 Redis · 网卡流量故障仅作用于被测容器 netns
+    </text>
+  </g>
+
+  <!-- ==================== LAYER 4: EXTERNAL SYSTEM UNDER TEST (SUT) & PHYSICS SIMULATOR ==================== -->
+  <g class="font-sans">
+    <!-- Bottom-Left: Multi-Profile Decoupled Migration Target -->
+    <rect x="48" y="998" width="324" height="206" rx="10" fill="#F0FDF4" stroke="#16A34A" stroke-width="1.6" stroke-dasharray="6,3" filter="url(#cardShadow)"/>
+    <rect x="48" y="998" width="324" height="32" rx="10" fill="#DCFCE7"/>
+    <text x="210" y="1019" text-anchor="middle" class="card-hdr" fill="#14532D">可切换异构被测软件簇 (profiles.json)</text>
+    <text x="64" y="1046" class="body-txt">• <tspan font-weight="700">零重编译在线切换配置档</tspan> (<tspan class="font-mono">--profile</tspan>):</text>
+    <rect x="64" y="1058" width="292" height="64" rx="6" fill="#FFFFFF" stroke="#BBF7D0" stroke-width="1.2"/>
+    <text x="76" y="1077" style="font-size: 11.2px; font-weight: 700; fill: #166534;">generic-air-ground-4node (内置第二配置档)</text>
+    <text x="76" y="1095" class="muted-txt">地面指控站 + 侦察无人机 + 协同无人车 + 真值源</text>
+    <text x="76" y="1112" class="font-mono" style="font-size: 9.4px; fill: #15803D;">mode="process" · libjson_telemetry_ext.so</text>
+    <text x="64" y="1144" class="body-txt">• 其他分布式软件簇 (ROS2 / gRPC / 微服务):</text>
+    <text x="74" y="1164" class="muted-txt">复用三类内置驱动 + JSON 配置映射，或按需实现</text>
+    <text x="74" y="1182" class="muted-txt">独立 <tspan class="font-mono">ExtensionPlugin (.so)</tspan> 注册至节点资源树</text>
+
+    <!-- Bottom-Center: Default Tested 7-Node CRMS Container Cluster -->
+    <rect x="392" y="998" width="652" height="206" rx="10" fill="#F8FAFC" stroke="#475569" stroke-width="1.8" filter="url(#cardShadow)"/>
+    <rect x="392" y="998" width="652" height="32" rx="10" fill="#E2E8F0"/>
+    <text x="596" y="1019" text-anchor="middle" class="card-hdr" fill="#0F172A">被测七节点 CRMS 容器软件簇 (默认 maritime-crms-8node)</text>
+    <rect x="872" y="1004" width="158" height="20" rx="10" fill="#CBD5E1"/>
+    <text x="951" y="1018" text-anchor="middle" class="font-mono" style="font-size: 10.5px; font-weight: 700; fill: #1E293B;">业务网 172.28.10.0/24</text>
+
+    <!-- Access Mechanism Badges inside SUT -->
+    <rect x="408" y="1038" width="246" height="26" rx="5" fill="#ECFDF5" stroke="#86EFAC" stroke-width="1.1"/>
+    <text x="531" y="1055" text-anchor="middle" class="font-mono" style="font-size: 10.5px; font-weight: 700; fill: #166534;">docker 启停 / cgroup / 容器网卡 tc netem</text>
+
+    <rect x="666" y="1038" width="362" height="26" rx="5" fill="#FAF5FF" stroke="#D8B4FE" stroke-width="1.1"/>
+    <text x="847" y="1055" text-anchor="middle" class="font-mono" style="font-size: 10.5px; font-weight: 700; fill: #6B21A8;">crms-control-bridge (固定 ASCII appName · CLI 19898..61898)</text>
+
+    <!-- 7 CRMS + Redis Node Pills (2 clean rows: 4 + 3) -->
+    <g>
+      <rect x="408" y="1074" width="148" height="52" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+      <text x="482" y="1094" text-anchor="middle" style="font-size: 11.5px; font-weight: 700; fill: #15803D;">岸基指挥节点</text>
+      <text x="482" y="1113" text-anchor="middle" class="font-mono" style="font-size: 9.8px; fill: #475569;">crms-shore + redis</text>
+
+      <rect x="566" y="1074" width="148" height="52" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+      <text x="640" y="1094" text-anchor="middle" style="font-size: 11.5px; font-weight: 700; fill: #1D4ED8;">固定翼无人机</text>
+      <text x="640" y="1113" text-anchor="middle" class="font-mono" style="font-size: 9.8px; fill: #475569;">crms-fixedwing + redis</text>
+
+      <rect x="724" y="1074" width="148" height="52" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+      <text x="798" y="1094" text-anchor="middle" style="font-size: 11.5px; font-weight: 700; fill: #1D4ED8;">多旋翼无人机</text>
+      <text x="798" y="1113" text-anchor="middle" class="font-mono" style="font-size: 9.8px; fill: #475569;">crms-multirotor + redis</text>
+
+      <rect x="882" y="1074" width="146" height="52" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+      <text x="955" y="1094" text-anchor="middle" style="font-size: 11.5px; font-weight: 700; fill: #0F766E;">中继浮标节点</text>
+      <text x="955" y="1113" text-anchor="middle" class="font-mono" style="font-size: 9.8px; fill: #475569;">crms-relay + redis</text>
+
+      <rect x="408" y="1136" width="198" height="54" rx="6" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.3"/>
+      <text x="507" y="1156" text-anchor="middle" style="font-size: 11.5px; font-weight: 700; fill: #1E40AF;">1号无人艇 (领航/V1融合核心)</text>
+      <text x="507" y="1175" text-anchor="middle" class="font-mono" style="font-size: 9.8px; fill: #475569;">crms-usv-1 + redis · BasicService</text>
+
+      <rect x="618" y="1136" width="198" height="54" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+      <text x="717" y="1156" text-anchor="middle" style="font-size: 11.5px; font-weight: 700; fill: #1E293B;">2号无人艇 (南侧主伴随围控)</text>
+      <text x="717" y="1175" text-anchor="middle" class="font-mono" style="font-size: 9.8px; fill: #475569;">crms-usv-2 + redis · BasicService</text>
+
+      <rect x="828" y="1136" width="200" height="54" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2"/>
+      <text x="928" y="1156" text-anchor="middle" style="font-size: 11.5px; font-weight: 700; fill: #1E293B;">3号无人艇 (机动替补接替)</text>
+      <text x="928" y="1175" text-anchor="middle" class="font-mono" style="font-size: 9.8px; fill: #475569;">crms-usv-3 + redis · BasicService</text>
+    </g>
+
+    <!-- Closed-loop SimCommunicator link between 7 CRMS Containers and Physics Simulator -->
+    <line x1="1046" y1="1116" x2="1102" y2="1116" stroke="#D97706" stroke-width="2.2" marker-start="url(#arrowAmberStart)" marker-end="url(#arrowAmber)"/>
+
+    <!-- Bottom-Right: External Battlefield Physics Simulator Engine -->
+    <rect x="1106" y="998" width="446" height="206" rx="10" fill="#FFFBEB" stroke="#D97706" stroke-width="1.8" filter="url(#cardShadow)"/>
+    <rect x="1106" y="998" width="446" height="32" rx="10" fill="#FEF3C7"/>
+    <text x="1329" y="1019" text-anchor="middle" class="card-hdr" fill="#92400E">外部战场物理环境仿真程序 (unmanned-cluster-simulator)</text>
+
+    <rect x="1122" y="1038" width="414" height="26" rx="5" fill="#0F172A"/>
+    <text x="1329" y="1055" text-anchor="middle" class="font-mono" style="font-size: 10.8px; font-weight: 600; fill: #FDE68A;">python3 -m simulator --ipc --crms-7nodes --no-record</text>
+
+    <text x="1124" y="1086" class="body-txt">• 运动学与海空物理环境解算（7 无人平台 + 非合作可疑目标船）</text>
+    <text x="1124" y="1108" class="body-txt">• <tspan font-weight="700" fill="#B45309">← TCP 19901..61901 (SimCommunicator 闭环接口)</tspan>:</text>
+    <text x="1136" y="1127" class="muted-txt">向 7 个 CRMS 节点推送带噪声传感器探测 (雷达/AIS/光电查证)</text>
+    <text x="1136" y="1145" class="muted-txt">实时接收各节点 BasicService 解算的航点、航速与伴随围控指令</text>
+    <text x="1124" y="1168" class="body-txt">• 向上通过 <tspan class="font-mono">stdout JSONL</tspan> 输出全量平台状态与客观真值坐标</text>
+    <text x="1136" y="1187" class="muted-txt">支持 1:1 真实物理倍速与高倍速加速回归 (SIM_RATE = 1.0 ~ 12.0)</text>
+  </g>
+</svg>

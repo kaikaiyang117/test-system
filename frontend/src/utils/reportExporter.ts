@@ -350,6 +350,7 @@ export interface ReportExportPayload {
   metricSeries?: MetricSeriesMeta[]
   batchRemark?: string
   benchmarkConfig?: BenchmarkThresholdConfig
+  hasSimNode?: boolean
 }
 
 function formatMsNumberMd(val?: number): string {
@@ -368,6 +369,7 @@ export function buildRunReportMarkdown(payload: ReportExportPayload): string {
     batchRemark,
     benchmarkConfig
   } = payload
+  const showSimSync = payload.hasSimNode !== false
   const itemOutcomes = payload.testItemOutcomes ?? payload.test_item_outcomes ?? []
   const vd = resolveVerdictDisplay(run)
   const caseTitle = sanitizeDisplayText(run.case_name || '未命名测试用例')
@@ -376,7 +378,7 @@ export function buildRunReportMarkdown(payload: ReportExportPayload): string {
   )
   const perturbationText = summarizePerturbations(stepLogs)
   const threeLayers = buildThreeLayerVerdictSteps(run, sampleCount ?? 0)
-  const resolvedBenchCfg = benchmarkConfig ?? loadBenchmarkConfig()
+  const resolvedBenchCfg = benchmarkConfig ?? loadBenchmarkConfig(run.profile_id)
 
   const lines: string[] = []
 
@@ -430,7 +432,7 @@ export function buildRunReportMarkdown(payload: ReportExportPayload): string {
     if (run.final_snapshot_seq !== undefined) {
       benchParts.push(`映射快照序号：Snapshot #${run.final_snapshot_seq}`)
     }
-    if (run.sim_step_sync_ok !== undefined) {
+    if (run.sim_step_sync_ok !== undefined && (showSimSync || run.sim_step_sync_ok === false)) {
       benchParts.push(`等速步进同步：${run.sim_step_sync_ok ? '同步正常' : '步进失步'}`)
     }
     if (benchParts.length > 0) {
@@ -637,6 +639,7 @@ export interface BatchComparisonExportPayload {
   batchA: BatchComparisonSidePayload
   batchB: BatchComparisonSidePayload
   benchmarkConfig?: BenchmarkThresholdConfig
+  hasSimNode?: boolean
 }
 
 function formatPassRateMd(passed?: number, total?: number): string {
@@ -657,7 +660,8 @@ function formatPassRateDeltaMd(pA?: number, tA?: number, pB?: number, tB?: numbe
 
 export function buildBatchComparisonMarkdown(payload: BatchComparisonExportPayload): string {
   const { batchA, batchB, benchmarkConfig } = payload
-  const resolvedBenchCfg = benchmarkConfig ?? loadBenchmarkConfig()
+  const resolvedBenchCfg =
+    benchmarkConfig ?? loadBenchmarkConfig(batchB.run.profile_id || batchA.run.profile_id)
   const vdA = resolveVerdictDisplay(batchA.run)
   const vdB = resolveVerdictDisplay(batchB.run)
 

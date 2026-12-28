@@ -1,7 +1,14 @@
 <template>
   <Teleport to="body">
-    <div class="sheet-overlay" v-if="visible" @click.self="$emit('close')">
-      <div class="sheet-panel" :class="{ 'sheet-open': visible }">
+    <div
+      class="sheet-overlay"
+      v-if="visible"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="datatable-sheet-title"
+      @click.self="$emit('close')"
+    >
+      <div class="sheet-panel" ref="sheetPanelRef" tabindex="-1" :class="{ 'sheet-open': visible }">
         <div class="sheet-header">
           <div class="sheet-header-left">
             <svg
@@ -46,11 +53,11 @@
               <line x1="3" y1="9" x2="21" y2="9" />
               <line x1="9" y1="21" x2="9" y2="9" />
             </svg>
-            <h3 class="sheet-title">{{ sanitizeDisplayText(title) }}</h3>
+            <h3 id="datatable-sheet-title" class="sheet-title">{{ sanitizeDisplayText(title) }}</h3>
             <span class="sheet-type">[数据表] {{ tableTypeLabel }}</span>
-            <span class="sheet-badge">{{ rows.length }} 行</span>
+            <span class="sheet-badge tabular-nums">{{ rows.length }} 行</span>
           </div>
-          <button class="sheet-close" @click="$emit('close')" aria-label="关闭数据表">
+          <button type="button" class="sheet-close" @click="$emit('close')" aria-label="关闭数据表" title="关闭数据表 (Esc)">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -68,9 +75,17 @@
               type="text"
               v-model="filterText"
               placeholder="搜索表格内容..."
+              aria-label="搜索表格内容"
               class="dt-search-input"
             />
-            <button v-if="filterText" class="dt-search-clear" @click="filterText = ''">
+            <button
+              v-if="filterText"
+              type="button"
+              class="dt-search-clear"
+              aria-label="清空搜索"
+              title="清空搜索"
+              @click="filterText = ''"
+            >
               <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -84,9 +99,18 @@
           <table class="dt-grid" v-if="filteredRows.length > 0">
             <thead>
               <tr>
-                <th v-for="col in columns" :key="col" @click="toggleSort(col)" class="dt-sortable">
+                <th
+                  v-for="col in columns"
+                  :key="col"
+                  tabindex="0"
+                  :aria-sort="sortColumn === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'"
+                  @click="toggleSort(col)"
+                  @keydown.enter.prevent="toggleSort(col)"
+                  @keydown.space.prevent="toggleSort(col)"
+                  class="dt-sortable"
+                >
                   {{ sanitizeDisplayText(col) }}
-                  <span v-if="sortColumn === col" class="dt-sorted">{{ sortDir === 'asc' ? '▲' : '▼' }}</span>
+                  <span v-if="sortColumn === col" class="dt-sorted" aria-hidden="true">{{ sortDir === 'asc' ? '▲' : '▼' }}</span>
                 </th>
               </tr>
             </thead>
@@ -110,6 +134,7 @@ import { ref, computed, watch } from 'vue'
 import type { ResourceNodeType, VariantValue } from '@/types/tree'
 import { unwrapVariant } from '@/services/variant'
 import { sanitizeDisplayText } from '@/utils/displayFormatters'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 
 const props = defineProps<{
   visible: boolean
@@ -119,12 +144,18 @@ const props = defineProps<{
   rows: Record<string, VariantValue>[]
 }>()
 
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [] }>()
 
 const filterText = ref('')
 const sortColumn = ref('')
 const sortDir = ref<'asc' | 'desc'>('asc')
 const scrollRef = ref<HTMLDivElement>()
+const sheetPanelRef = ref<HTMLElement | null>(null)
+
+useDismissibleLayer(() => props.visible, {
+  onClose: () => emit('close'),
+  initialFocus: () => sheetPanelRef.value
+})
 
 const tableTypeLabel = computed(() => {
   switch (props.tableType) {
@@ -215,7 +246,7 @@ watch(
   display: flex;
   align-items: stretch;
   justify-content: flex-end;
-  z-index: 100;
+  z-index: var(--z-sheet, 400);
 }
 
 .sheet-panel {
@@ -354,10 +385,11 @@ watch(
 
 .dt-search-clear {
   position: absolute;
-  right: 6px;
-  width: 18px;
-  height: 18px;
+  right: 3px;
+  width: 24px;
+  height: 24px;
   border: none;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
@@ -367,6 +399,7 @@ watch(
 }
 
 .dt-search-clear:hover {
+  background: var(--bg-hover);
   color: var(--accent);
 }
 
