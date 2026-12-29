@@ -9,8 +9,6 @@ app.commandLine.appendSwitch('disable-gpu-vsync')
 app.commandLine.appendSwitch('disable-dev-shm-usage')
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('no-sandbox')
-  app.commandLine.appendSwitch('ignore-gpu-blocklist')
-  app.commandLine.appendSwitch('enable-gpu-rasterization')
 }
 Menu.setApplicationMenu(null)
 
