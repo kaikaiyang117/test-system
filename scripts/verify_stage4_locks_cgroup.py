@@ -3,7 +3,8 @@
 阶段四专项自动化验收脚本：
 1. 跨目录路径级并发写锁冲突拦截（非阻塞立即返回 lock_conflict）与并发只读查询零阻塞验证；
 2. 任务修订序号 plan_revision 单调递增与过期 EXEC_STEPS 数据包 expired: true 拦截验证；
-3. 七个 CRMS 容器实例级独立 CPU 占用率（%）与内存占用（MB）读取及 400ms 周期采样独立曲线验证。
+3. 七个 CRMS 容器实例级独立 CPU 占用率（%）与内存占用（MB）读取及 400ms 周期采样独立曲线验证；
+4. 容器双网卡物理级双网隔离验证：整张业务网卡 100% 断连期间跨机业务链路彻底阻断、管理网状态观测与超时自动恢复正常。
 """
 
 import argparse
@@ -658,8 +659,124 @@ class _IsolatedLocalCluster:
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
 
+def _probe_container_tcp(container: str, target_ip: str, target_port: int, timeout_s: float = 0.7) -> bool:
+    code = (
+        "import socket, sys\n"
+        f"try:\n"
+        f"    with socket.create_connection(('{target_ip}', {target_port}), timeout={timeout_s}):\n"
+        f"        sys.exit(0)\n"
+        f"except Exception:\n"
+        f"    sys.exit(1)\n"
+    )
+    res = subprocess.run(
+        ["docker", "exec", container, "python3", "-c", code],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return res.returncode == 0
+
+
+def _tree_attr_value(node: Optional[Dict[str, Any]]) -> Any:
+    if not isinstance(node, dict):
+        return None
+    if "data" in node and isinstance(node["data"], dict) and "value" in node["data"]:
+        return node["data"]["value"]
+    return node.get("value")
+
+
+def verify_dual_nic_full_blackout_isolation(base_url: str, check_crms_plugin: bool) -> None:
+    print("\n=== [4/4] 验证容器双网卡隔离：整张业务网卡 100% 断连期间管理网观测不受扰与超时自愈 ===")
+    target_node = "2号无人艇"
+    container = "crms-usv-2"
+    peer_biz_ip = "172.28.10.24"  # 1号无人艇 crms_biz_net IP
+    peer_biz_port = 2211
+    host_webview_url = "http://127.0.0.1:58080/discovery"
+
+    addr_out = subprocess.check_output(
+        ["docker", "exec", container, "ip", "-o", "-4", "addr", "show"],
+        text=True,
+    )
+    assert "172.28.10.25/" in addr_out and "172.29.10.25/" in addr_out, (
+        f"{container} 未同时挂载 172.28.10.0/24 业务网卡与 172.29.10.0/24 管理网卡:\n{addr_out}"
+    )
+
+    # Clear any residual faults first
+    clear_path = f"/root/{target_node}/测试站组件/网络链路控制/清除全部故障"
+    http_post(base_url, "/api/manual/command", {"node_name": target_node, "path": clear_path, "args": {}})
+    assert _probe_container_tcp(container, peer_biz_ip, peer_biz_port, 1.0), (
+        f"注入前 {container} -> {peer_biz_ip}:{peer_biz_port} 跨容器业务链路应连通"
+    )
+
+    # Inject whole-NIC 100% disconnect WITHOUT peer_node or peer_ip
+    disc_path = f"/root/{target_node}/测试站组件/网络链路控制/注入网卡完全断连"
+    inj_res = http_post(
+        base_url,
+        "/api/manual/command",
+        {"node_name": target_node, "path": disc_path, "args": {"duration_ms": 2400}},
+    )
+    print(f"  - 注入整张业务网卡 100% 断连: ok={inj_res.get('ok')}, msg={inj_res.get('message')}")
+    assert inj_res.get("ok") is True, f"整张业务网卡断连注入失败: {inj_res}"
+
+    # 1) Business network (172.28.10.0/24) must be 100% severed
+    biz_reachable_during_fault = _probe_container_tcp(container, peer_biz_ip, peer_biz_port, 0.65)
+    print(f"  - 断连期间跨容器业务网 ({peer_biz_ip}:{peer_biz_port}) 可达性: {biz_reachable_during_fault}")
+    assert not biz_reachable_during_fault, "整张业务网卡 100% 断连期间跨容器业务网通信必须完全阻断"
+
+    # 2) Management network (172.29.10.0/24) host webview HTTP & test_node observation must remain fast and online
+    t_obs = time.monotonic()
+    with urllib.request.urlopen(host_webview_url, timeout=1.5) as resp:
+        wv_status = resp.status
+        wv_body = resp.read().decode("utf-8")
+    wv_ms = (time.monotonic() - t_obs) * 1000.0
+    assert wv_status == 200 and f"/root/{target_node}" in wv_body, "断连期间管理网 58080/discovery 采集异常"
+
+    q_node = urllib.parse.quote(target_node)
+    t_tree = time.monotonic()
+    tree = http_get(base_url, f"/api/tree?node={q_node}&refresh=1", timeout=2.5)
+    tree_ms = (time.monotonic() - t_tree) * 1000.0
+    fault_cnt_node = find_tree_node(tree, f"/root/{target_node}/测试站组件/网络链路控制/当前激活故障数")
+    assert _tree_attr_value(fault_cnt_node) == 1, (
+        f"断连期间当前激活故障数应为 1: {fault_cnt_node}"
+    )
+    print(f"  - 断连期间管理网状态采集保持畅通: webview_http={wv_ms:.1f}ms, tree_refresh={tree_ms:.1f}ms")
+    assert wv_ms < 500.0 and tree_ms < 1000.0, (
+        f"管理网采集延迟异常升高: webview={wv_ms:.1f}ms, tree={tree_ms:.1f}ms"
+    )
+
+    if check_crms_plugin:
+        bridge_node = find_tree_node(tree, f"/root/{target_node}/测试站组件/端口与接口状态/协议桥接状态")
+        svc_online_node = find_tree_node(tree, f"/root/{target_node}/被测软件/基础支撑软件/业务服务在线")
+        bridge_val = _tree_attr_value(bridge_node)
+        svc_online_val = _tree_attr_value(svc_online_node)
+        print(
+            f"  - 断连期间被测软件状态实时观测: 协议桥接状态={bridge_val}, "
+            f"业务服务在线={svc_online_val}"
+        )
+        assert bridge_val == "在线已连接", (
+            f"断连期间协议桥接状态不应失联: {bridge_node}"
+        )
+        assert int(svc_online_val or 0) == 1, (
+            f"断连期间业务服务在线观测应保持为 1: {svc_online_node}"
+        )
+
+    # 3) Wait for monotonic FaultRecoveryTimer auto-recovery and verify business network is restored
+    deadline = time.monotonic() + 4.0
+    recovered = False
+    while time.monotonic() < deadline:
+        t_cur = http_get(base_url, f"/api/tree?node={q_node}&refresh=1", timeout=2.0)
+        fc = find_tree_node(t_cur, f"/root/{target_node}/测试站组件/网络链路控制/当前激活故障数")
+        if _tree_attr_value(fc) == 0:
+            recovered = True
+            break
+        time.sleep(0.2)
+    assert recovered, "整张业务网卡断连到期后未自动清除故障计数"
+    biz_restored = _probe_container_tcp(container, peer_biz_ip, peer_biz_port, 1.0)
+    print(f"  - 单调定时器到期自愈后跨容器业务网连通性: {biz_restored}")
+    assert biz_restored, "故障自动恢复后跨容器业务网未恢复连通"
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="阶段四：节点路径并发锁、修订号拦截与容器独立监控验收脚本")
+    parser = argparse.ArgumentParser(description="阶段四：节点路径并发锁、修订号拦截、容器独立监控与双网卡隔离验收脚本")
     parser.add_argument("--base-url", default="http://127.0.0.1:10088", help="test_center HTTP 地址")
     parser.add_argument(
         "--spawn-local",
@@ -676,11 +793,13 @@ def main() -> int:
             verify_path_locks_and_nonblocking_reads(cluster.base_url)
             verify_plan_revision_interception(cluster.base_url)
             verify_container_cgroup_metrics_and_sampling(cluster.base_url)
+            verify_dual_nic_full_blackout_isolation(cluster.base_url, check_crms_plugin=False)
     else:
         print(f"连接目标集群开展阶段四验收: {args.base_url}")
         verify_path_locks_and_nonblocking_reads(args.base_url)
         verify_plan_revision_interception(args.base_url)
         verify_container_cgroup_metrics_and_sampling(args.base_url)
+        verify_dual_nic_full_blackout_isolation(args.base_url, check_crms_plugin=True)
 
     print("\nALL STAGE 4 VERIFICATION CHECKS PASSED!")
     return 0

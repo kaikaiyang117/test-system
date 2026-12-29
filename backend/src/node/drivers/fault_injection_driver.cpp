@@ -148,8 +148,7 @@ FaultInjectionDriver::FaultInjectionDriver(nlohmann::json node_config,
 
 std::string FaultInjectionDriver::detectContainerClusterNic() const {
     if (isSafeNic(fault_target_nic_)) return fault_target_nic_;
-    if (isSafeNic(cached_container_nic_)) return cached_container_nic_;
-    if (container_name_.empty()) return "eth0";
+    if (container_name_.empty()) return "";
 
     std::string prefix = extractIpPrefix2(fault_target_cidr_);
     if (prefix.empty()) {
@@ -167,26 +166,28 @@ std::string FaultInjectionDriver::detectContainerClusterNic() const {
         auto [rc, out] = execShell(cmd);
         if (rc == 0 && !out.empty()) {
             auto at = out.find('@');
-            std::string nic = (at == std::string::npos) ? out : out.substr(0, at);
+            std::string nic = trimStr((at == std::string::npos) ? out : out.substr(0, at));
             if (isSafeNic(nic)) {
                 cached_container_nic_ = nic;
                 return nic;
             }
         }
+        // Fail-safe: when business IP prefix is configured, never fall back to management NIC.
+        return "";
     }
 
     auto [rc2, out2] = execShell(
         "docker exec " + container_name_ +
-        " sh -c 'ip -o -4 addr show | awk \"\\$2 != \\\"lo\\\" {print \\$2; exit}\"'");
+        " sh -c 'ip -o -4 addr show | awk \"\\$2 != \\\"lo\\\" && \\$4 !~ /^172\\\\.29\\\\./ {print \\$2; exit}\"'");
     if (rc2 == 0 && !out2.empty()) {
         auto at = out2.find('@');
-        std::string nic = (at == std::string::npos) ? out2 : out2.substr(0, at);
+        std::string nic = trimStr((at == std::string::npos) ? out2 : out2.substr(0, at));
         if (isSafeNic(nic)) {
             cached_container_nic_ = nic;
             return nic;
         }
     }
-    return "eth0";
+    return "";
 }
 
 std::string FaultInjectionDriver::buildHostNicNetemCmd(const std::string& nic,
@@ -212,7 +213,9 @@ std::string FaultInjectionDriver::buildHostNicNetemCmd(const std::string& nic,
 void FaultInjectionDriver::clearNetem() const {
     if (carrier_mode_ == CarrierMode::Container && !container_name_.empty()) {
         std::string nic = detectContainerClusterNic();
-        execShell("docker exec " + container_name_ + " sh -c 'tc qdisc del dev " + nic + " root 2>/dev/null || true'");
+        if (!nic.empty()) {
+            execShell("docker exec " + container_name_ + " sh -c 'tc qdisc del dev " + nic + " root 2>/dev/null || true'");
+        }
     } else if (carrier_mode_ == CarrierMode::HostNic && isSafeNic(fault_target_nic_)) {
         execShell("tc qdisc del dev " + fault_target_nic_ + " root 2>/dev/null || true");
     }
@@ -364,6 +367,9 @@ void FaultInjectionDriver::initialize() {
                 std::string target_label;
                 if (carrier_mode_ == CarrierMode::Container) {
                     nic = detectContainerClusterNic();
+                    if (nic.empty()) {
+                        return {false, "未在容器 " + container_name_ + " 中找到受控业务网卡，拒绝向测试管理网卡注入故障", {}};
+                    }
                     target_label = container_name_ + ":" + nic;
                     if (!peer_ip.empty() && isSafeIpv4(peer_ip)) {
                         tc_cmd = "docker exec " + container_name_ + " sh -c '"
@@ -409,6 +415,7 @@ void FaultInjectionDriver::initialize() {
         tree_.registerCommand(
             base_path_ + "/注入网卡完全断连",
             {
+                {"peer_node", "String", "", "可选对端节点名称（自动解析业务网 IP，与 peer_ip 均为空则阻断整张业务网卡）"},
                 {"peer_ip", "String", "", "可选对端节点 IP (为空则阻断当前节点全部业务通信)"},
                 {"duration_ms", "Int", 10000, "断连持续时间 (到期自动恢复, ms)"}
             },
@@ -423,6 +430,9 @@ void FaultInjectionDriver::initialize() {
                 std::string target_label;
                 if (carrier_mode_ == CarrierMode::Container) {
                     nic = detectContainerClusterNic();
+                    if (nic.empty()) {
+                        return {false, "未在容器 " + container_name_ + " 中找到受控业务网卡，拒绝向测试管理网卡注入故障", {}};
+                    }
                     target_label = container_name_ + ":" + nic;
                     if (!peer_ip.empty() && isSafeIpv4(peer_ip)) {
                         tc_cmd = "docker exec " + container_name_ + " sh -c '"
