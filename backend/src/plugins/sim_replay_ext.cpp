@@ -467,6 +467,20 @@ private:
         std::lock_guard<std::mutex> lk(proc_mtx_);
         int in_pipe[2]{-1, -1};
         int out_pipe[2]{-1, -1};
+        {
+            bool has_mirror_clients = false;
+            {
+                std::lock_guard<std::mutex> lk(mirror_mtx_);
+                pruneClosedMirrorClientsLocked();
+                has_mirror_clients = !mirror_clients_.empty();
+            }
+            if (has_mirror_clients) {
+                broadcastMirrorStatus("external_session_start",
+                                      "外部测试编排系统即将启动物理仿真，正在切换实时镜像流",
+                                      true);
+                std::this_thread::sleep_for(std::chrono::milliseconds(120));
+            }
+        }
         if (::pipe(in_pipe) < 0) return false;
         if (::pipe(out_pipe) < 0) {
             ::close(in_pipe[0]); ::close(in_pipe[1]);
@@ -1057,13 +1071,16 @@ private:
                     {"sequence", 0},
                     {"payload", {
                         {"status", "mirror_connected"},
-                        {"detail", "已连接测试编排系统实时仿真镜像流 (127.0.0.1:" + std::to_string(port) + ")"}
+                        {"session_active", (sim_pid_ > 0)},
+                        {"detail", (sim_pid_ > 0)
+                            ? ("已接入测试编排系统实时仿真镜像流 (127.0.0.1:" + std::to_string(port) + ")")
+                            : ("测试编排系统镜像通道已就绪 (空闲待命，当前为独立三维仿真模式)")}
                     }}
                 };
                 std::string welcome = hello.dump() + "\n";
                 {
                     std::lock_guard<std::mutex> lk(mirror_mtx_);
-                    if (!latest_snapshot_line_.empty()) {
+                    if (sim_pid_ > 0 && !latest_snapshot_line_.empty()) {
                         welcome += latest_snapshot_line_ + "\n";
                     }
                     (void)::send(cfd, welcome.data(), welcome.size(), MSG_DONTWAIT | MSG_NOSIGNAL);

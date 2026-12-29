@@ -9,7 +9,8 @@
     "preview": "vite preview --config vite.web.config.ts",
     "electron:dev": "vite --config vite.config.ts",
     "electron:build": "vue-tsc --noEmit && vite build --config vite.config.ts && electron-builder",
-    "typecheck": "vue-tsc --noEmit"
+    "typecheck": "vue-tsc --noEmit",
+    "start": "electron --no-sandbox ."
   },
   "dependencies": {
     "pinia": "^2.1.7",
