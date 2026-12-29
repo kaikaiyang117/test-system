@@ -1,0 +1,15 @@
+{
+  "subtree_id": "ag_foundation",
+  "default_mount": "被测软件/基础支撑软件",
+  "description": "空地进程簇基础支撑运行状态子树",
+  "resources": [
+    {
+      "kind": "Attribute",
+      "name": "业务服务在线",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "json_state_attr", "source_path": "service_online" }
+    }
+  ]
+}

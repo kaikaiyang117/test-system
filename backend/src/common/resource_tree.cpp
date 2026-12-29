@@ -723,6 +723,44 @@ bool ResourceTree::setCommandTimeoutMs(const std::string& path, int timeout_ms) 
     return true;
 }
 
+bool ResourceTree::setCommandLockResolver(const std::string& path, LockPrefixResolver resolver) {
+    std::string norm = resolveLocalPath(path);
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    auto it = index_.find(norm);
+    if (it == index_.end() || it->second->kind != ResourceKind::Command) return false;
+    it->second->lock_resolver = std::move(resolver);
+    return true;
+}
+
+bool ResourceTree::removeSubtree(const std::string& path) {
+    if (path.empty()) return false;
+    std::string norm = resolveLocalPath(path);
+    if (norm.empty() || norm == "/root") return false;
+
+    std::unique_lock<std::shared_mutex> lk(mtx_);
+    auto it = index_.find(norm);
+    if (it == index_.end()) return false;
+
+    std::string parent_path = PathLockManager::parentPath(norm);
+    auto pit = index_.find(parent_path);
+    if (pit != index_.end()) {
+        auto& ch = pit->second->children;
+        ch.erase(std::remove_if(ch.begin(), ch.end(),
+                                [&](const ResourceNode::Ptr& n) { return n && n->path == norm; }),
+                 ch.end());
+    }
+
+    const std::string desc_prefix = norm + "/";
+    for (auto mit = index_.begin(); mit != index_.end(); ) {
+        if (mit->first == norm || mit->first.rfind(desc_prefix, 0) == 0) {
+            mit = index_.erase(mit);
+        } else {
+            ++mit;
+        }
+    }
+    return true;
+}
+
 std::optional<nlohmann::json> ResourceTree::readValueUnlocked(const std::string& canonical_query) const {
     ParsedQuery pq = parseQueryExpression(canonical_query);
     auto it = index_.find(pq.base_path);
@@ -785,6 +823,7 @@ CommandResult ResourceTree::invokeCommand(const std::string& path,
     }
 
     CommandHandler handler_copy;
+    LockPrefixResolver lock_resolver_copy;
     std::string cmd_name;
     std::string owner;
     std::string cmd_side_effect = "idempotent";
@@ -814,6 +853,7 @@ CommandResult ResourceTree::invokeCommand(const std::string& path,
             target_lock_prefixes = {norm};
         } else if (it->second->kind == ResourceKind::Command && it->second->handler) {
             handler_copy = it->second->handler;
+            lock_resolver_copy = it->second->lock_resolver;
             cmd_name = it->second->name;
             cmd_side_effect = it->second->side_effect;
             cmd_precondition = it->second->precondition;
@@ -826,6 +866,24 @@ CommandResult ResourceTree::invokeCommand(const std::string& path,
             bad.ok = false;
             bad.message = "目标资源不是可执行命令: " + norm;
             return bad;
+        }
+    }
+
+    if (lock_resolver_copy) {
+        auto dyn_prefixes = lock_resolver_copy(args);
+        if (!dyn_prefixes.empty()) {
+            std::vector<std::string> resolved_dyn;
+            for (const auto& lp : dyn_prefixes) {
+                if (!lp.empty()) {
+                    std::string rlp = resolveLocalPath(lp);
+                    if (std::find(resolved_dyn.begin(), resolved_dyn.end(), rlp) == resolved_dyn.end()) {
+                        resolved_dyn.push_back(std::move(rlp));
+                    }
+                }
+            }
+            if (!resolved_dyn.empty()) {
+                target_lock_prefixes = std::move(resolved_dyn);
+            }
         }
     }
 

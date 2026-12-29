@@ -16,6 +16,7 @@
 #include <nlohmann/json.hpp>
 
 #include "common/logger.hpp"
+#include "common/resource_descriptor_loader.hpp"
 #include "common/resource_tree.hpp"
 #include "common/time_utils.hpp"
 #include "node/drivers/fault_injection_driver.hpp"
@@ -61,6 +62,17 @@ int main(int argc, char** argv) {
         return 2;
     }
     nlohmann::json cfg = nlohmann::json::parse(ifs);
+    cfg["_config_file_path"] = config_path;
+    if (thesis::ResourceDescriptorLoader::hasTwoLevelDescriptors(cfg)) {
+        auto preflight = thesis::ResourceDescriptorLoader::loadAndValidate(cfg, config_path);
+        if (!preflight.ok) {
+            std::cerr << "资源描述文件合规规则校验失败 (" << config_path << "):\n";
+            for (const auto& e : preflight.errors) {
+                std::cerr << "  - " << e << "\n";
+            }
+            return 4;
+        }
+    }
     if (!cfg.contains("peer_node_ips")) {
         namespace fs = std::filesystem;
         fs::path cdir = fs::path(config_path).parent_path();
@@ -169,26 +181,36 @@ int main(int argc, char** argv) {
 
     std::mutex io_refresh_mtx;
     std::atomic<int64_t> last_io_refresh_ms{0};
-    const int64_t min_io_refresh_ms = std::max<int64_t>(50, cfg.value("driver_poll_interval_ms", 160));
+    std::atomic<int64_t> last_port_refresh_ms{0};
+    const int64_t min_io_refresh_ms = std::max<int64_t>(50, cfg.value("driver_poll_interval_ms", 80));
+    const int64_t min_port_refresh_ms = std::max<int64_t>(160, cfg.value("port_poll_interval_ms", 320));
 
     // Fast in-memory + throttled non-blocking I/O driver refresh so injected SUT faults never stall management plane
     auto refreshDriversFast = [&](bool allow_io_wait) {
         fault_driver.refreshFaultStatus();
         const int64_t now_st = thesis::nowSteadyMs();
-        if (now_st - last_io_refresh_ms.load() < min_io_refresh_ms) {
+        if (!allow_io_wait && now_st - last_io_refresh_ms.load() < min_io_refresh_ms) {
             return;
         }
         if (allow_io_wait) {
             std::lock_guard<std::mutex> lk(io_refresh_mtx);
-            if (thesis::nowSteadyMs() - last_io_refresh_ms.load() >= min_io_refresh_ms) {
+            const int64_t cur_ms = thesis::nowSteadyMs();
+            if (cur_ms - last_port_refresh_ms.load() >= min_port_refresh_ms) {
                 port_driver.refreshPorts();
+                last_port_refresh_ms.store(thesis::nowSteadyMs());
+            }
+            if (cur_ms - last_io_refresh_ms.load() >= min_io_refresh_ms) {
                 if (ext_plugin) ext_plugin->pollRefresh(tree);
                 last_io_refresh_ms.store(thesis::nowSteadyMs());
             }
         } else {
             std::unique_lock<std::mutex> lk(io_refresh_mtx, std::try_to_lock);
             if (lk.owns_lock()) {
-                port_driver.refreshPorts();
+                const int64_t cur_ms = thesis::nowSteadyMs();
+                if (cur_ms - last_port_refresh_ms.load() >= min_port_refresh_ms) {
+                    port_driver.refreshPorts();
+                    last_port_refresh_ms.store(thesis::nowSteadyMs());
+                }
                 if (ext_plugin) ext_plugin->pollRefresh(tree);
                 last_io_refresh_ms.store(thesis::nowSteadyMs());
             }

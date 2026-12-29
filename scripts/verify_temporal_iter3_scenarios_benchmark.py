@@ -191,7 +191,7 @@ def check_2_compile_stn_roundtrip(base_url: str) -> None:
         assert c2.get("ok") is True and c2.get("stn_plan", {}).get("feasible") is True, f"{fname} 逆向转换失败: {c2}"
         assert strip_locations(c1["spec"]) == strip_locations(c2["spec"]), f"{fname} 双向转换前后 Spec 不一致"
         if fname == "sc04_runtime_fault_takeover_and_compound_netem.tdsl":
-            assert re.search(r"^\s*ACTIVE_SOUTH_NODE\s*=\s*retrieve\s+/1号无人艇/被测软件/业务功能服务/南侧伴随节点\b", dsl_text, flags=re.MULTILINE), (
+            assert re.search(r"^\s*ACTIVE_SOUTH_NODE\s*=\s*retrieve\s+/1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点\b", dsl_text, flags=re.MULTILINE), (
                 f"{fname} 缺少顺序检索动态角色赋值语句 ACTIVE_SOUTH_NODE = retrieve ..."
             )
             for step_id in ("E_NETEM_PERTURB", "E_NETEM_RECOVERED"):

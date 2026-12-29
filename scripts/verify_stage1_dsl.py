@@ -264,6 +264,127 @@ cleanup {
     assert "F_TAKEN" in executed_ids_false
     assert "T_SHOULD_SKIP" not in executed_ids_false
 
+    print("\n=== [Stage 1 - Check 5] 两级资源描述文件合规拦截与服务级子树结构核验 ===")
+    import pathlib
+    import subprocess
+    import tempfile
+
+    repo_root = pathlib.Path(__file__).resolve().parent.parent
+    test_node_bin = repo_root / "backend" / "build" / "test_node"
+    assert test_node_bin.is_file(), f"缺少 test_node 可执行文件: {test_node_bin}"
+
+    invalid_cases = [
+        (
+            "只读/被测软件内声明Command拦截",
+            {
+                "name": "合规校验节点",
+                "slug": "compliance-test",
+                "sut_subtrees": [
+                    {
+                        "subtree_id": "bad_cmd",
+                        "default_mount": "被测软件/业务功能服务/违规服务",
+                        "resources": [
+                            {
+                                "kind": "Command",
+                                "name": "越权控制指令",
+                                "binding": {"handler": "crms_cli_template", "statement_template": "NOOP;"},
+                            }
+                        ],
+                    }
+                ],
+            },
+            "禁止在只读 /被测软件 目录下声明 Command",
+        ),
+        (
+            "资源路径重复定义冲突拦截",
+            {
+                "name": "合规校验节点",
+                "slug": "compliance-test",
+                "sut_subtrees": [
+                    {
+                        "subtree_id": "dup_a",
+                        "default_mount": "被测软件/业务功能服务/服务A",
+                        "resources": [{"kind": "Attribute", "name": "重复属性", "data_type": "Int"}],
+                    },
+                    {
+                        "subtree_id": "dup_b",
+                        "default_mount": "被测软件/业务功能服务/服务A",
+                        "resources": [{"kind": "Attribute", "name": "重复属性", "data_type": "Int"}],
+                    },
+                ],
+            },
+            "重复定义",
+        ),
+        (
+            "受控指令缺少binding.handler拦截",
+            {
+                "name": "合规校验节点",
+                "slug": "compliance-test",
+                "station_subtrees": [
+                    {
+                        "subtree_id": "missing_handler",
+                        "default_mount": "测试站组件/测试输入控制",
+                        "resources": [{"kind": "Command", "name": "无绑定指令"}],
+                    }
+                ],
+            },
+            "binding.handler",
+        ),
+    ]
+
+    for label, bad_cfg, expected_msg in invalid_cases:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:
+            json.dump(bad_cfg, tf, ensure_ascii=False)
+            tf_path = tf.name
+        try:
+            proc = subprocess.run(
+                [str(test_node_bin), "--config", tf_path],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            combined_out = (proc.stdout or "") + (proc.stderr or "")
+            assert proc.returncode == 4 and expected_msg in combined_out, (
+                f"{label} 未按预期拦截 (rc={proc.returncode}): {combined_out}"
+            )
+            print(f"  [OK] {label} -> rc=4, 命中诊断: {expected_msg}")
+        finally:
+            pathlib.Path(tf_path).unlink(missing_ok=True)
+
+    usv1_tree = http_get("/api/tree?node=" + urllib.parse.quote("1号无人艇") + "&refresh=1")
+
+    def find_node(n, target):
+        if not isinstance(n, dict):
+            return None
+        if n.get("path") == target:
+            return n
+        for ch in n.get("children", []) or []:
+            hit = find_node(ch, target)
+            if hit is not None:
+                return hit
+        return None
+
+    def count_commands(n):
+        if not isinstance(n, dict):
+            return 0
+        c = 1 if n.get("resourceType") == "Command" else 0
+        for ch in n.get("children", []) or []:
+            c += count_commands(ch)
+        return c
+
+    sut_root = find_node(usv1_tree, "/root/1号无人艇/被测软件")
+    biz_root = find_node(usv1_tree, "/root/1号无人艇/被测软件/业务功能服务")
+    nbr_tbl = find_node(usv1_tree, "/root/1号无人艇/被测软件/基础支撑软件/订阅连接状态表")
+    bridge_st = find_node(usv1_tree, "/root/1号无人艇/测试站组件/端口与接口状态/协议桥接状态")
+    assert sut_root is not None and count_commands(sut_root) == 0, "/被测软件 目录下必须严格 0 个 Command!"
+    assert biz_root is not None
+    svc_subtrees = {ch.get("resourceName") for ch in (biz_root.get("children") or []) if ch.get("resourceType") == "ResourceObject"}
+    for expected_svc in ("编队协同控制", "多源航迹融合", "机动伴随控制", "水面探测跟踪"):
+        assert expected_svc in svc_subtrees, f"1号无人艇 缺少服务级子树 {expected_svc}, 实测={svc_subtrees}"
+    assert nbr_tbl is not None and int(nbr_tbl.get("rowCount", 0)) >= 6, f"订阅连接状态表未正常填充: {nbr_tbl}"
+    assert bridge_st is not None and bridge_st.get("data", {}).get("value") == "在线已连接", f"协议桥接状态异常: {bridge_st}"
+    print(f"  [OK] 1号无人艇 服务级子树={sorted(svc_subtrees)}, /被测软件 Command数=0, 订阅连接状态表行数={nbr_tbl.get('rowCount')}")
+
     print("\nALL STAGE 1 DSL & CROSS-NODE BRANCH CHECKS PASSED!")
     return 0
 

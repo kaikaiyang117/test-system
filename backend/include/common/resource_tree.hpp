@@ -61,6 +61,7 @@ struct CommandResult {
 
 using AttributeGetter = std::function<nlohmann::json()>;
 using CommandHandler = std::function<CommandResult(const nlohmann::json& args)>;
+using LockPrefixResolver = std::function<std::vector<std::string>(const nlohmann::json& args)>;
 
 struct DataTableRowEntry {
     uint64_t cursor = 0;
@@ -95,6 +96,7 @@ struct ResourceNode {
     std::string exec_status = "Idle";
     CommandHandler handler;
     std::vector<std::string> lock_prefixes;
+    LockPrefixResolver lock_resolver;
     int timeout_ms = 0;
     std::string side_effect = "idempotent";
     nlohmann::json precondition = nlohmann::json::object();
@@ -155,6 +157,8 @@ public:
     std::string resolveLocalPath(const std::string& raw) const;
 
     bool setCommandTimeoutMs(const std::string& path, int timeout_ms);
+    bool setCommandLockResolver(const std::string& path, LockPrefixResolver resolver);
+    bool removeSubtree(const std::string& path);
 
     CommandResult invokeCommand(const std::string& path,
                                 const nlohmann::json& args = nlohmann::json::object(),

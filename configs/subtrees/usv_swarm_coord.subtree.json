@@ -1,0 +1,144 @@
+{
+  "subtree_id": "usv_swarm_coord",
+  "service_name": "UsvSwarmCoordService",
+  "default_mount": "被测软件/业务功能服务/编队协同控制",
+  "description": "领航无人艇编队协同角色分配与双侧伴随围控态势子树",
+  "resources": [
+    {
+      "kind": "Attribute",
+      "name": "协同任务编号",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/协同任务编号" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "协同编排阶段",
+      "data_type": "String",
+      "default_value": "IDLE",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/协同编排阶段" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "在线协同成员",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/在线协同成员" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "搜索已下发",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/搜索已下发" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "查证已下发",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/查证已下发" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "双侧围控激活",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/双侧围控激活" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "北侧伴随节点",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/北侧伴随节点" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "南侧伴随节点",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/南侧伴随节点" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "替补备用节点",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/替补备用节点" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "角色绑定版本",
+      "data_type": "Int",
+      "default_value": 1,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/角色分配/角色绑定版本" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "双侧围控就绪",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/围控态势/双侧围控就绪" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "北侧阵位误差m",
+      "data_type": "Double",
+      "default_value": 0.0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/围控态势/北侧阵位误差" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "南侧阵位误差m",
+      "data_type": "Double",
+      "default_value": 0.0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/围控态势/南侧阵位误差" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "南侧故障已检出",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/围控态势/南侧故障已检出" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "南侧故障原因",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/围控态势/南侧故障原因" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "替补接替进行中",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/围控态势/替补接替进行中" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "替补接替已就位",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "协同编排/围控态势/替补接替已就位" }
+    }
+  ]
+}

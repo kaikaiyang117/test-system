@@ -24,71 +24,15 @@
   ],
   "plugin_dir": "/home/mars/thesis-project/backend/build",
   "plugin_so": "libjson_telemetry_ext.so",
-  "business_subtree": "协同业务状态",
   "state_file": "/home/mars/thesis-project/runtime/mock_swarm/gcs-coord.json",
   "control_http_host": "127.0.0.1",
   "control_http_port": 19101,
-  "watched_attributes": [
-    {"source_path": "service_online", "local_name": "业务服务在线", "data_type": "Int", "default_value": 0},
-    {"source_path": "active_role", "local_name": "当前协同角色", "data_type": "String", "default_value": ""},
-    {"source_path": "preset_mode", "local_name": "装配模式", "data_type": "String", "default_value": "STANDARD"},
-    {"source_path": "task_active", "local_name": "任务激活", "data_type": "Int", "default_value": 0},
-    {"source_path": "task_id", "local_name": "当前任务编号", "data_type": "String", "default_value": ""},
-    {"source_path": "mission_phase", "local_name": "当前协同阶段", "data_type": "String", "default_value": "IDLE"},
-    {"source_path": "formation_health", "local_name": "编队健康状态", "data_type": "String", "default_value": "NOMINAL"},
-    {"source_path": "lead_online", "local_name": "长机在线标志", "data_type": "Int", "default_value": 1},
-    {"source_path": "takeover_active", "local_name": "协同接管激活", "data_type": "Int", "default_value": 0},
-    {"source_path": "handover_ready", "local_name": "态势移交就绪", "data_type": "Int", "default_value": 0},
-    {"source_path": "heartbeat_seq", "local_name": "编队心跳计数", "data_type": "Int", "default_value": 0},
-    {"source_path": "target_east_m", "local_name": "目标东向基准m", "data_type": "Double", "default_value": 0.0},
-    {"source_path": "target_north_m", "local_name": "目标北向基准m", "data_type": "Double", "default_value": 0.0}
+  "sut_subtrees": [
+    "subtrees/ag_foundation.subtree.json",
+    "subtrees/ag_gcs_coord.subtree.json"
   ],
-  "watched_tables": [
-    {
-      "source_path": "command_receipts",
-      "local_name": "协同指令回执表",
-      "row_limit": 40,
-      "columns": [
-        ["seq", "Int"],
-        ["timestamp_ms", "Int"],
-        ["cmd_type", "String"],
-        ["source", "String"],
-        ["status", "String"],
-        ["detail", "String"]
-      ]
-    }
-  ],
-  "custom_commands": [
-    {
-      "name": "执行空地集群预设装配",
-      "action_type": "preset_assemble",
-      "description": "重置空地四节点进程簇的协同角色、装配模式与回执缓存",
-      "timeout_ms": 8000,
-      "params": [
-        {"name": "preset_mode", "type": "String", "default": "STANDARD", "description": "预设模式 (STANDARD / HIGH_MOBILITY)"}
-      ],
-      "success_message": "已完成空地集群预设装配: ${preset_mode}"
-    },
-    {
-      "name": "下发空地协同任务",
-      "action_type": "dispatch_mission",
-      "description": "向空地编队广播协同搜索查证与跟踪引导任务",
-      "timeout_ms": 8000,
-      "params": [
-        {"name": "task_id", "type": "String", "default": "AG-TASK-01", "description": "协同任务编号"},
-        {"name": "target_east_m", "type": "Double", "default": 180.0, "description": "目标区域东向坐标 (m)"},
-        {"name": "target_north_m", "type": "Double", "default": 140.0, "description": "目标区域北向坐标 (m)"}
-      ],
-      "success_message": "已下发空地协同任务: ${task_id}"
-    },
-    {
-      "name": "确认空地态势移交",
-      "action_type": "confirm_handover",
-      "description": "地面指挥站确认接收空地联合查证态势并完成闭环移交",
-      "timeout_ms": 5000,
-      "params": [],
-      "success_message": "地面指挥站已确认态势移交完成"
-    }
+  "station_subtrees": [
+    "subtrees/station_ag_gcs_commands.subtree.json"
   ],
   "center_host": "127.0.0.1",
   "center_tcp_port": 10087,

@@ -1,0 +1,65 @@
+{
+  "subtree_id": "multirotor_verify",
+  "service_name": "MultirotorVerifyService",
+  "default_mount": "被测软件/业务功能服务/抵近光电查证",
+  "description": "多旋翼无人机抵近光电查证服务可观测子树",
+  "resources": [
+    {
+      "kind": "Attribute",
+      "name": "查证已指派",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "光电查证/查证已指派" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "目标已确认",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "光电查证/目标已确认" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "已确认航迹号",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "光电查证/已确认航迹号" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "确认目标类别",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "光电查证/确认目标类别" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "已返航待命",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "光电查证/已返航待命" }
+    },
+    {
+      "kind": "DataTable",
+      "name": "光电查证确认表",
+      "row_limit": 40,
+      "columns": [
+        ["sim_time_ms", "Int"],
+        ["fused_track_id", "String"],
+        ["verifier_node", "String"],
+        ["visual_class", "String"],
+        ["non_cooperative_flag", "Int"],
+        ["range_m", "Double"],
+        ["est_east_m", "Double"],
+        ["est_north_m", "Double"],
+        ["confidence", "Double"]
+      ],
+      "binding": { "handler": "crms_http_table", "source_path": "光电查证/光电查证确认表" }
+    }
+  ]
+}

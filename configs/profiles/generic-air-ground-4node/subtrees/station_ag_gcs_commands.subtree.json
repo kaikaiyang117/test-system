@@ -1,0 +1,61 @@
+{
+  "subtree_id": "station_ag_gcs_commands",
+  "default_mount": "测试站组件/测试输入控制",
+  "description": "空地进程簇地面指挥站受控测试输入指令子树",
+  "resources": [
+    {
+      "kind": "Command",
+      "name": "执行空地集群预设装配",
+      "description": "重置空地四节点进程簇的协同角色、装配模式与回执缓存",
+      "timeout_ms": 8000,
+      "side_effect": "idempotent",
+      "lock_prefixes": [
+        "测试站组件/测试输入控制/执行空地集群预设装配"
+      ],
+      "params": [
+        { "name": "preset_mode", "type": "String", "default": "STANDARD", "description": "预设模式 (STANDARD / HIGH_MOBILITY)" }
+      ],
+      "binding": {
+        "handler": "http_json_post",
+        "action_type": "preset_assemble",
+        "success_message": "已完成空地集群预设装配: ${preset_mode}"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "下发空地协同任务",
+      "description": "向空地编队广播协同搜索查证与跟踪引导任务",
+      "timeout_ms": 8000,
+      "side_effect": "non_idempotent",
+      "lock_prefixes": [
+        "测试站组件/测试输入控制/下发空地协同任务"
+      ],
+      "params": [
+        { "name": "task_id", "type": "String", "default": "AG-TASK-01", "description": "协同任务编号" },
+        { "name": "target_east_m", "type": "Double", "default": 180.0, "description": "目标区域东向坐标 (m)" },
+        { "name": "target_north_m", "type": "Double", "default": 140.0, "description": "目标区域北向坐标 (m)" }
+      ],
+      "binding": {
+        "handler": "http_json_post",
+        "action_type": "dispatch_mission",
+        "success_message": "已下发空地协同任务: ${task_id}"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "确认空地态势移交",
+      "description": "地面指挥站确认接收空地联合查证态势并完成闭环移交",
+      "timeout_ms": 5000,
+      "side_effect": "non_idempotent",
+      "lock_prefixes": [
+        "测试站组件/测试输入控制/确认空地态势移交"
+      ],
+      "params": [],
+      "binding": {
+        "handler": "http_json_post",
+        "action_type": "confirm_handover",
+        "success_message": "地面指挥站已确认态势移交完成"
+      }
+    }
+  ]
+}

@@ -100,6 +100,9 @@ void PeriodicSampler::sampleLoop() {
 
         if (!is_active || current_paths.empty()) continue;
 
+        const auto next_tick_steady =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(sleep_ms);
+
         if (pre_sample_refresh_) {
             try {
                 pre_sample_refresh_();
@@ -160,7 +163,10 @@ void PeriodicSampler::sampleLoop() {
             }
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
+        const auto now_tp = std::chrono::steady_clock::now();
+        if (now_tp < next_tick_steady) {
+            std::this_thread::sleep_until(next_tick_steady);
+        }
     }
 }
 

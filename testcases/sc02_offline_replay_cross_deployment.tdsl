@@ -27,28 +27,28 @@ setup budget 90s {
   }
 
   assert S3 (
-    /岸基指挥节点/被测软件/业务功能服务/任务激活 == 1 &&
-    /${FUSION_NODE}/被测软件/业务功能服务/本地融合服务进程号 > 0
+    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/任务激活 == 1 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0
   ) within 5s, item "协同任务状态激活"
 
-  assert S4 (/1号无人艇/被测软件/业务功能服务/搜索已下发 == 1) within 5s, item "协同任务状态激活"
+  assert S4 (/1号无人艇/被测软件/业务功能服务/编队协同控制/搜索已下发 == 1) within 5s, item "协同任务状态激活"
 
   wait S5 1500ms
 }
 
 phase "同帧离线回放与跨部署融合一致性" budget 60s {
   subscribe from {
-    /中继浮标节点/被测软件/业务功能服务/累计转发计数,
-    /${FUSION_NODE}/被测软件/业务功能服务/融合航迹已建立,
-    /${FUSION_NODE}/被测软件/业务功能服务/融合东向坐标m,
-    /${FUSION_NODE}/被测软件/业务功能服务/融合北向坐标m,
-    /${FUSION_NODE}/被测软件/业务功能服务/融合置信度,
-    /${FUSION_NODE}/被测软件/业务功能服务/融合更新次数,
-    /岸基指挥节点/被测软件/业务功能服务/任务激活
+    /中继浮标节点/被测软件/业务功能服务/海空通信中继/累计转发计数,
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹已建立,
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合东向坐标m,
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合北向坐标m,
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合置信度,
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合更新次数,
+    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/任务激活
   } period 100ms
 
-  subscribe SUB_RELAY from /中继浮标节点/被测软件/业务功能服务/空中航迹中继表 period 100ms, start 600ms before P_REPLAY, duration 18s
-  subscribe SUB_FUSION from /${FUSION_NODE}/被测软件/业务功能服务/融合航迹表 period 100ms, start 600ms before P_REPLAY, duration 18s
+  subscribe SUB_RELAY from /中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表 period 100ms, start 600ms before P_REPLAY, duration 18s
+  subscribe SUB_FUSION from /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹表 period 100ms, start 600ms before P_REPLAY, duration 18s
 
   parallel P_REPLAY sync <= 200ms, item "四探测节点同帧同步离线回放注入" {
     task R_FW on 固定翼无人机 {
@@ -68,17 +68,17 @@ phase "同帧离线回放与跨部署融合一致性" budget 60s {
   assert E_CHECK_FRAMES (/${PROBE_NODES}/测试站组件/测试输入控制/最近回放总帧数 == 12) within 3s, item "四探测节点同帧同步离线回放注入"
 
   assert E_ASSERT_RELAY (
-    /中继浮标节点/被测软件/业务功能服务/累计转发计数 >= 10 &&
-    /中继浮标节点/被测软件/业务功能服务/空中航迹中继表.#rowCount >= 10
+    /中继浮标节点/被测软件/业务功能服务/海空通信中继/累计转发计数 >= 10 &&
+    /中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表.#rowCount >= 10
   ) within 5s, item "浮标中继转发完整性与保序验证"
 
   assert E_ASSERT_FUSION (
-    /${FUSION_NODE}/被测软件/业务功能服务/融合航迹已建立 == 1 &&
-    /${FUSION_NODE}/被测软件/业务功能服务/融合航迹表.#rowCount >= 5 &&
-    /${FUSION_NODE}/被测软件/业务功能服务/融合东向坐标m >= 996.2 &&
-    /${FUSION_NODE}/被测软件/业务功能服务/融合东向坐标m <= 1006.2 &&
-    /${FUSION_NODE}/被测软件/业务功能服务/融合北向坐标m >= -5.8 &&
-    /${FUSION_NODE}/被测软件/业务功能服务/融合北向坐标m <= 4.2
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹表.#rowCount >= 5 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合东向坐标m >= 996.2 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合东向坐标m <= 1006.2 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合北向坐标m >= -5.8 &&
+    /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合北向坐标m <= 4.2
   ) within 6s, item "跨部署目标融合宿主输出一致性验证"
 }
 

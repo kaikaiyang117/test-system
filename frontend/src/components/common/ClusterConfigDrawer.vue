@@ -402,8 +402,36 @@
                 </div>
               </div>
 
+              <!-- Modular Two-Level Subtree Descriptors (if configured) -->
+              <div
+                v-if="(Array.isArray(currentNode.sut_subtrees) && currentNode.sut_subtrees.length > 0) || (Array.isArray(currentNode.station_subtrees) && currentNode.station_subtrees.length > 0)"
+                class="section-card compact"
+              >
+                <div class="card-bar">
+                  <h4>模块化两级资源子树挂载 (sut_subtrees: {{ (currentNode.sut_subtrees || []).length }}, station_subtrees: {{ (currentNode.station_subtrees || []).length }})</h4>
+                </div>
+                <div class="empty-hint" style="text-align: left; line-height: 1.7">
+                  <div v-if="Array.isArray(currentNode.sut_subtrees) && currentNode.sut_subtrees.length > 0">
+                    <strong>只读被测软件子树：</strong>
+                    <span
+                      v-for="(st, sIdx) in currentNode.sut_subtrees"
+                      :key="'sut-' + sIdx"
+                      style="display: inline-block; margin: 2px 6px 2px 0; padding: 1px 8px; border-radius: 4px; background: rgba(37,99,235,0.09); color: #1d4ed8; font-family: monospace; font-size: 12px"
+                    >{{ typeof st === 'string' ? st : (st.ref || st.subtree_id || 'inline') }}</span>
+                  </div>
+                  <div v-if="Array.isArray(currentNode.station_subtrees) && currentNode.station_subtrees.length > 0">
+                    <strong>受控测试站组件子树：</strong>
+                    <span
+                      v-for="(st, cIdx) in currentNode.station_subtrees"
+                      :key="'sta-' + cIdx"
+                      style="display: inline-block; margin: 2px 6px 2px 0; padding: 1px 8px; border-radius: 4px; background: rgba(21,128,61,0.09); color: #15803d; font-family: monospace; font-size: 12px"
+                    >{{ typeof st === 'string' ? st : (st.ref || st.subtree_id || 'inline') }}</span>
+                  </div>
+                </div>
+              </div>
+
               <!-- Watched Attributes -->
-              <div class="section-card compact">
+              <div v-if="!Array.isArray(currentNode.sut_subtrees) || currentNode.sut_subtrees.length === 0 || currentNode.watched_attributes.length > 0" class="section-card compact">
                 <div class="card-bar">
                   <h4>监控属性映射 (watched_attributes: {{ currentNode.watched_attributes.length }})</h4>
                   <button type="button" class="cd-btn small" @click="addWatchedAttr">+ 添加属性</button>
@@ -445,7 +473,7 @@
               </div>
 
               <!-- Watched DataTables -->
-              <div class="section-card compact">
+              <div v-if="!Array.isArray(currentNode.sut_subtrees) || currentNode.sut_subtrees.length === 0 || currentNode.watched_tables.length > 0" class="section-card compact">
                 <div class="card-bar">
                   <h4>监控结构化数据表 (watched_tables: {{ currentNode.watched_tables.length }})</h4>
                   <button type="button" class="cd-btn small" @click="addWatchedTable">+ 添加数据表</button>
@@ -875,7 +903,7 @@ function serializeDraftNode(draft: Record<string, any>): Record<string, any> {
   out.fault_mode = out.fault_injection?.mode || 'none'
   out.fault_target_nic = out.fault_injection?.mode === 'host_nic' ? (out.fault_injection?.net_iface || '').trim() : ''
 
-  out.watched_attributes = (Array.isArray(draft.watched_attributes) ? draft.watched_attributes : [])
+  const mappedAttrs = (Array.isArray(draft.watched_attributes) ? draft.watched_attributes : [])
     .filter((a: any) => a.local_name || a.source_path)
     .map((a: any) => ({
       source_path: (a.source_path || a.local_name).trim(),
@@ -883,8 +911,13 @@ function serializeDraftNode(draft: Record<string, any>): Record<string, any> {
       data_type: a.data_type || 'String',
       default_value: parseLiteral(a.default_text, a.data_type || 'String')
     }))
+  if (mappedAttrs.length > 0 || !Array.isArray(out.sut_subtrees)) {
+    out.watched_attributes = mappedAttrs
+  } else {
+    delete out.watched_attributes
+  }
 
-  out.watched_tables = (Array.isArray(draft.watched_tables) ? draft.watched_tables : [])
+  const mappedTables = (Array.isArray(draft.watched_tables) ? draft.watched_tables : [])
     .filter((t: any) => t.local_name || t.source_path)
     .map((t: any) => {
       const columns = String(t.columnsText || '')
@@ -903,6 +936,11 @@ function serializeDraftNode(draft: Record<string, any>): Record<string, any> {
         columns: columns.length > 0 ? columns : [['seq', 'Int'], ['detail', 'String']]
       }
     })
+  if (mappedTables.length > 0 || !Array.isArray(out.sut_subtrees)) {
+    out.watched_tables = mappedTables
+  } else {
+    delete out.watched_tables
+  }
   return out
 }
 

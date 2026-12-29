@@ -1,0 +1,66 @@
+{
+  "subtree_id": "crms_foundation",
+  "default_mount": "被测软件/基础支撑软件",
+  "description": "CRMS 分布式基础支撑软件运行状态与邻居订阅连接状态表",
+  "resources": [
+    {
+      "kind": "Attribute",
+      "name": "业务服务在线",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/服务在线" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "部署方案",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/部署变体" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "已加载服务列表",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/已加载服务列表" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "活跃服务数",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/活跃服务数" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "最近互操作脚本",
+      "data_type": "String",
+      "default_value": "",
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/最近互操作脚本" }
+    },
+    {
+      "kind": "Attribute",
+      "name": "互操作执行计数",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/互操作执行计数" }
+    },
+    {
+      "kind": "DataTable",
+      "name": "订阅连接状态表",
+      "row_limit": 32,
+      "columns": [
+        ["对端节点", "String"],
+        ["通信地址", "String"],
+        ["连接状态", "String"]
+      ],
+      "binding": { "handler": "crms_neighbor_table", "source_path": "/root/global" }
+    }
+  ]
+}

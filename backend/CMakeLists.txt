@@ -62,6 +62,7 @@ endif()
 add_library(thesis_common STATIC
     src/common/path_lock_manager.cpp
     src/common/resource_tree.cpp
+    src/common/resource_descriptor_loader.cpp
     src/protocol/mgmt_protocol.cpp
 )
 target_include_directories(thesis_common PUBLIC

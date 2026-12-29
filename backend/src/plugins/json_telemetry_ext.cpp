@@ -6,10 +6,12 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <httplib.h>
 #include "common/logger.hpp"
+#include "common/resource_descriptor_loader.hpp"
 #include "common/time_utils.hpp"
 
 namespace fs = std::filesystem;
@@ -122,31 +124,254 @@ public:
         tree.ensureObject(base_path_);
         tree.ensureObject(input_ctrl_path_);
 
+        static const std::unordered_set<std::string> kAllowedHandlers = {
+            "json_state_attr",
+            "json_state_table",
+            "http_json_post"
+        };
+
+        if (ResourceDescriptorLoader::hasTwoLevelDescriptors(cfg_)) {
+            auto report = ResourceDescriptorLoader::loadAndValidate(
+                cfg_, cfg_.value("_config_file_path", ""), kAllowedHandlers);
+            if (!report.ok) {
+                for (const auto& err : report.errors) {
+                    LOG_ERROR("json_telemetry_ext:" + node_name_, "资源描述校验失败: " + err);
+                }
+                return false;
+            }
+            std::string mount_err;
+            const bool mounted = ResourceDescriptorLoader::mountValidatedResources(
+                report,
+                tree,
+                [this](const ResolvedResourceDecl& decl) -> CommandHandler {
+                    return bindHttpJsonCommand(decl);
+                },
+                &mount_err);
+            if (!mounted) {
+                LOG_ERROR("json_telemetry_ext:" + node_name_, "挂载子树资源失败: " + mount_err);
+                return false;
+            }
+            for (const auto& decl : report.resources) {
+                const std::string handler = decl.binding.value("handler", "");
+                if (decl.kind == ResourceKind::Attribute && handler == "json_state_attr") {
+                    const std::string src = decl.binding.value("source_path", "");
+                    if (!src.empty()) {
+                        watched_attrs_.push_back({
+                            src,
+                            decl.canonical_path,
+                            decl.data_type,
+                            decl.default_value
+                        });
+                    }
+                } else if (decl.kind == ResourceKind::DataTable && handler == "json_state_table") {
+                    const std::string src = decl.binding.value("source_path", "");
+                    if (!src.empty()) {
+                        watched_tables_.push_back({
+                            src,
+                            decl.canonical_path,
+                            decl.row_limit,
+                            decl.columns
+                        });
+                    }
+                }
+            }
+        } else {
+            setupFromLegacyInlineConfig(tree);
+        }
+
+        pollRefresh(tree);
+        return true;
+    }
+
+    void pollRefresh(ResourceTree& tree) override {
+        if (state_file_.empty()) return;
+        std::lock_guard<std::mutex> lk(poll_mtx_);
+        std::error_code ec;
+        if (!fs::exists(state_file_, ec)) return;
+
+        nlohmann::json state_doc;
+        try {
+            std::ifstream ifs(state_file_);
+            if (!ifs.is_open()) return;
+            state_doc = nlohmann::json::parse(ifs);
+        } catch (...) {
+            return;
+        }
+        if (!state_doc.is_object()) return;
+
+        for (const auto& attr : watched_attrs_) {
+            const nlohmann::json* val_ptr = resolveJsonSubPath(state_doc, attr.source_path);
+            if (!val_ptr) continue;
+            tree.setAttributeValue(
+                attr.target_path,
+                coerceJsonValue(*val_ptr, attr.data_type, attr.default_value));
+        }
+
+        for (const auto& tbl : watched_tables_) {
+            const nlohmann::json* arr_ptr = resolveJsonSubPath(state_doc, tbl.source_path);
+            if (!arr_ptr || !arr_ptr->is_array()) continue;
+            std::vector<nlohmann::json> rows;
+            const std::size_t total = arr_ptr->size();
+            const std::size_t start_idx =
+                (total > static_cast<std::size_t>(tbl.row_limit))
+                    ? (total - static_cast<std::size_t>(tbl.row_limit))
+                    : 0;
+            for (std::size_t i = start_idx; i < total; ++i) {
+                const auto& item = (*arr_ptr)[i];
+                if (!item.is_object()) continue;
+                nlohmann::json norm_row = nlohmann::json::object();
+                for (const auto& [col_name, col_type] : tbl.columns) {
+                    nlohmann::json def_val =
+                        (col_type == "Int") ? nlohmann::json(0)
+                        : (col_type == "Double") ? nlohmann::json(0.0)
+                        : (col_type == "Bool") ? nlohmann::json(false)
+                        : nlohmann::json("");
+                    if (item.contains(col_name)) {
+                        norm_row[col_name] = coerceJsonValue(item[col_name], col_type, def_val);
+                    } else {
+                        norm_row[col_name] = std::move(def_val);
+                    }
+                }
+                rows.push_back(std::move(norm_row));
+            }
+            tree.setDataTableRows(tbl.target_path, rows);
+        }
+    }
+
+    void shutdown() override {}
+
+private:
+    struct WatchedAttrSpec {
+        std::string source_path;
+        std::string target_path;
+        std::string data_type;
+        nlohmann::json default_value;
+    };
+
+    struct WatchedTableSpec {
+        std::string source_path;
+        std::string target_path;
+        int row_limit = 50;
+        std::vector<std::pair<std::string, std::string>> columns;
+    };
+
+    CommandHandler makeHttpPostHandler(const std::string& cmd_name,
+                                       const std::string& action_type,
+                                       const nlohmann::json& default_args,
+                                       const std::string& success_tpl,
+                                       int timeout_ms,
+                                       const std::string& cmd_host,
+                                       int cmd_port,
+                                       const std::string& cmd_path) {
+        return [this, cmd_name, action_type, default_args, success_tpl, timeout_ms, cmd_host, cmd_port, cmd_path](
+                   const nlohmann::json& args) -> CommandResult {
+            nlohmann::json merged = default_args;
+            if (args.is_object()) {
+                for (auto it = args.begin(); it != args.end(); ++it) {
+                    merged[it.key()] = it.value();
+                }
+            }
+
+            if (cmd_port > 0) {
+                httplib::Client cli(cmd_host, cmd_port);
+                int sec = std::max(1, timeout_ms / 1000);
+                int usec = (timeout_ms % 1000) * 1000;
+                cli.set_connection_timeout(1, 500000);
+                cli.set_read_timeout(sec, usec);
+                cli.set_write_timeout(sec, usec);
+
+                nlohmann::json req_body = {
+                    {"action", action_type},
+                    {"command_name", cmd_name},
+                    {"node_name", node_name_},
+                    {"args", merged},
+                    {"timestamp_ms", nowEpochMs()}
+                };
+                auto res = cli.Post(cmd_path.c_str(), req_body.dump(), "application/json");
+                if (!res) {
+                    return {
+                        false,
+                        "连接业务进程控制接口失败 (" + cmd_host + ":" + std::to_string(cmd_port) + cmd_path + ")",
+                        {}
+                    };
+                }
+                nlohmann::json resp_json = nlohmann::json::object();
+                try {
+                    if (!res->body.empty()) resp_json = nlohmann::json::parse(res->body);
+                } catch (...) {
+                }
+                const bool ok = (res->status >= 200 && res->status < 300) &&
+                                resp_json.value("ok", true);
+                if (tree_ptr_) {
+                    pollRefresh(*tree_ptr_);
+                }
+                const std::string msg = resp_json.value(
+                    "message",
+                    ok ? replaceTemplateTokens(success_tpl, merged)
+                       : ("业务接口返回错误 HTTP " + std::to_string(res->status)));
+                return {ok, msg, resp_json};
+            }
+
+            if (!command_file_.empty()) {
+                try {
+                    fs::create_directories(fs::path(command_file_).parent_path());
+                    std::ofstream ofs(command_file_, std::ios::app);
+                    nlohmann::json line_obj = {
+                        {"action", action_type},
+                        {"command_name", cmd_name},
+                        {"node_name", node_name_},
+                        {"args", merged},
+                        {"timestamp_ms", nowEpochMs()}
+                    };
+                    ofs << line_obj.dump() << "\n";
+                } catch (const std::exception& ex) {
+                    return {false, std::string("写入控制命令文件失败: ") + ex.what(), {}};
+                }
+                if (tree_ptr_) {
+                    pollRefresh(*tree_ptr_);
+                }
+                return {true, replaceTemplateTokens(success_tpl, merged), merged};
+            }
+
+            return {false, "未配置 control_http_port 或 command_file", {}};
+        };
+    }
+
+    CommandHandler bindHttpJsonCommand(const ResolvedResourceDecl& decl) {
+        if (decl.binding.value("handler", "") != "http_json_post") return nullptr;
+        const std::string action_type = decl.binding.value("action_type", decl.name);
+        const std::string success_tpl = decl.binding.value("success_message", "已执行命令: " + decl.name);
+        const int timeout_ms = std::max(500, decl.timeout_ms > 0 ? decl.timeout_ms : 10000);
+        const int cmd_port = decl.binding.value("http_port", control_port_);
+        const std::string cmd_host = decl.binding.value("http_host", control_host_);
+        const std::string cmd_path = decl.binding.value("http_path", control_path_);
+
+        nlohmann::json default_args = nlohmann::json::object();
+        for (const auto& p : decl.params) {
+            default_args[p.name] = p.default_value;
+        }
+        return makeHttpPostHandler(
+            decl.name, action_type, default_args, success_tpl, timeout_ms, cmd_host, cmd_port, cmd_path);
+    }
+
+    void setupFromLegacyInlineConfig(ResourceTree& tree) {
         if (cfg_.contains("watched_attributes") && cfg_["watched_attributes"].is_array()) {
             for (const auto& item : cfg_["watched_attributes"]) {
                 if (!item.is_object()) continue;
-                WatchedAttrSpec spec;
-                spec.source_path = item.value("source_path", "");
-                spec.local_name = item.value("local_name", spec.source_path);
-                spec.data_type = item.value("data_type", "String");
-                if (item.contains("default_value")) {
-                    spec.default_value = item["default_value"];
-                } else if (spec.data_type == "Int") {
-                    spec.default_value = 0;
-                } else if (spec.data_type == "Double") {
-                    spec.default_value = 0.0;
-                } else if (spec.data_type == "Bool") {
-                    spec.default_value = false;
-                } else {
-                    spec.default_value = "";
-                }
-                if (spec.local_name.empty()) continue;
-                tree.registerAttribute(
-                    ((spec.local_name == "业务服务在线") ? support_path_ : base_path_) + "/" + spec.local_name,
-                    spec.data_type,
-                    spec.default_value,
-                    true);
-                watched_attrs_.push_back(std::move(spec));
+                const std::string src = item.value("source_path", "");
+                const std::string local = item.value("local_name", src);
+                const std::string dtype = item.value("data_type", "String");
+                nlohmann::json def_val;
+                if (item.contains("default_value")) def_val = item["default_value"];
+                else if (dtype == "Int") def_val = 0;
+                else if (dtype == "Double") def_val = 0.0;
+                else if (dtype == "Bool") def_val = false;
+                else def_val = "";
+                if (local.empty()) continue;
+                const std::string target =
+                    ((local == "业务服务在线") ? support_path_ : base_path_) + "/" + local;
+                tree.registerAttribute(target, dtype, def_val, true);
+                watched_attrs_.push_back({src, target, dtype, def_val});
             }
         }
 
@@ -155,7 +380,7 @@ public:
                 if (!item.is_object()) continue;
                 WatchedTableSpec tspec;
                 tspec.source_path = item.value("source_path", "");
-                tspec.local_name = item.value("local_name", tspec.source_path);
+                const std::string local = item.value("local_name", tspec.source_path);
                 tspec.row_limit = std::max(1, item.value("row_limit", 50));
                 if (item.contains("columns") && item["columns"].is_array()) {
                     for (const auto& c : item["columns"]) {
@@ -168,8 +393,9 @@ public:
                         }
                     }
                 }
-                if (tspec.local_name.empty() || tspec.columns.empty()) continue;
-                tree.registerDataTable(base_path_ + "/" + tspec.local_name, tspec.columns);
+                if (local.empty() || tspec.columns.empty()) continue;
+                tspec.target_path = base_path_ + "/" + local;
+                tree.registerDataTable(tspec.target_path, tspec.columns);
                 watched_tables_.push_back(std::move(tspec));
             }
         }
@@ -208,168 +434,19 @@ public:
                 tree.registerCommand(
                     input_ctrl_path_ + "/" + cmd_name,
                     param_defs,
-                    [this, cmd_name, action_type, default_args, success_tpl, timeout_ms, cmd_host, cmd_port, cmd_path](
-                        const nlohmann::json& args) -> CommandResult {
-                        nlohmann::json merged = default_args;
-                        if (args.is_object()) {
-                            for (auto it = args.begin(); it != args.end(); ++it) {
-                                merged[it.key()] = it.value();
-                            }
-                        }
-
-                        if (cmd_port > 0) {
-                            httplib::Client cli(cmd_host, cmd_port);
-                            int sec = std::max(1, timeout_ms / 1000);
-                            int usec = (timeout_ms % 1000) * 1000;
-                            cli.set_connection_timeout(1, 500000);
-                            cli.set_read_timeout(sec, usec);
-                            cli.set_write_timeout(sec, usec);
-
-                            nlohmann::json req_body = {
-                                {"action", action_type},
-                                {"command_name", cmd_name},
-                                {"node_name", node_name_},
-                                {"args", merged},
-                                {"timestamp_ms", nowEpochMs()}
-                            };
-                            auto res = cli.Post(cmd_path.c_str(), req_body.dump(), "application/json");
-                            if (!res) {
-                                return {
-                                    false,
-                                    "连接业务进程控制接口失败 (" + cmd_host + ":" + std::to_string(cmd_port) + cmd_path + ")",
-                                    {}
-                                };
-                            }
-                            nlohmann::json resp_json = nlohmann::json::object();
-                            try {
-                                if (!res->body.empty()) resp_json = nlohmann::json::parse(res->body);
-                            } catch (...) {
-                            }
-                            const bool ok = (res->status >= 200 && res->status < 300) &&
-                                            resp_json.value("ok", true);
-                            if (tree_ptr_) {
-                                pollRefresh(*tree_ptr_);
-                            }
-                            const std::string msg = resp_json.value(
-                                "message",
-                                ok ? replaceTemplateTokens(success_tpl, merged)
-                                   : ("业务接口返回错误 HTTP " + std::to_string(res->status)));
-                            return {ok, msg, resp_json};
-                        }
-
-                        if (!command_file_.empty()) {
-                            try {
-                                fs::create_directories(fs::path(command_file_).parent_path());
-                                std::ofstream ofs(command_file_, std::ios::app);
-                                nlohmann::json line_obj = {
-                                    {"action", action_type},
-                                    {"command_name", cmd_name},
-                                    {"node_name", node_name_},
-                                    {"args", merged},
-                                    {"timestamp_ms", nowEpochMs()}
-                                };
-                                ofs << line_obj.dump() << "\n";
-                            } catch (const std::exception& ex) {
-                                return {false, std::string("写入控制命令文件失败: ") + ex.what(), {}};
-                            }
-                            if (tree_ptr_) {
-                                pollRefresh(*tree_ptr_);
-                            }
-                            return {true, replaceTemplateTokens(success_tpl, merged), merged};
-                        }
-
-                        return {false, "未配置 control_http_port 或 command_file", {}};
-                    },
+                    makeHttpPostHandler(
+                        cmd_name, action_type, default_args, success_tpl, timeout_ms, cmd_host, cmd_port, cmd_path),
                     desc,
                     {input_ctrl_path_ + "/" + cmd_name},
                     timeout_ms,
                     cmd_se);
             }
         }
-
-        pollRefresh(tree);
-        return true;
     }
-
-    void pollRefresh(ResourceTree& tree) override {
-        if (state_file_.empty()) return;
-        std::lock_guard<std::mutex> lk(poll_mtx_);
-        std::error_code ec;
-        if (!fs::exists(state_file_, ec)) return;
-
-        nlohmann::json state_doc;
-        try {
-            std::ifstream ifs(state_file_);
-            if (!ifs.is_open()) return;
-            state_doc = nlohmann::json::parse(ifs);
-        } catch (...) {
-            return;
-        }
-        if (!state_doc.is_object()) return;
-
-        for (const auto& attr : watched_attrs_) {
-            const nlohmann::json* val_ptr = resolveJsonSubPath(state_doc, attr.source_path);
-            if (!val_ptr) continue;
-            tree.setAttributeValue(
-                ((attr.local_name == "业务服务在线") ? support_path_ : base_path_) + "/" + attr.local_name,
-                coerceJsonValue(*val_ptr, attr.data_type, attr.default_value));
-        }
-
-        for (const auto& tbl : watched_tables_) {
-            const nlohmann::json* arr_ptr = resolveJsonSubPath(state_doc, tbl.source_path);
-            if (!arr_ptr || !arr_ptr->is_array()) continue;
-            std::vector<nlohmann::json> rows;
-            const std::size_t total = arr_ptr->size();
-            const std::size_t start_idx =
-                (total > static_cast<std::size_t>(tbl.row_limit))
-                    ? (total - static_cast<std::size_t>(tbl.row_limit))
-                    : 0;
-            for (std::size_t i = start_idx; i < total; ++i) {
-                const auto& item = (*arr_ptr)[i];
-                if (!item.is_object()) continue;
-                nlohmann::json norm_row = nlohmann::json::object();
-                for (const auto& [col_name, col_type] : tbl.columns) {
-                    if (item.contains(col_name)) {
-                        nlohmann::json def_val =
-                            (col_type == "Int") ? nlohmann::json(0)
-                            : (col_type == "Double") ? nlohmann::json(0.0)
-                            : (col_type == "Bool") ? nlohmann::json(false)
-                            : nlohmann::json("");
-                        norm_row[col_name] = coerceJsonValue(item[col_name], col_type, def_val);
-                    } else {
-                        norm_row[col_name] = (col_type == "Int") ? nlohmann::json(0)
-                            : (col_type == "Double") ? nlohmann::json(0.0)
-                            : (col_type == "Bool") ? nlohmann::json(false)
-                            : nlohmann::json("");
-                    }
-                }
-                rows.push_back(std::move(norm_row));
-            }
-            tree.setDataTableRows(base_path_ + "/" + tbl.local_name, rows);
-        }
-    }
-
-    void shutdown() override {}
-
-private:
-    struct WatchedAttrSpec {
-        std::string source_path;
-        std::string local_name;
-        std::string data_type;
-        nlohmann::json default_value;
-    };
-
-    struct WatchedTableSpec {
-        std::string source_path;
-        std::string local_name;
-        int row_limit = 50;
-        std::vector<std::pair<std::string, std::string>> columns;
-    };
 
     nlohmann::json cfg_;
     ResourceTree* tree_ptr_ = nullptr;
     std::string node_name_;
-    std::string business_subtree_;
     std::string support_path_;
     std::string base_path_;
     std::string input_ctrl_path_;

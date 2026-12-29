@@ -54,16 +54,16 @@
       "candidate_sources": [
         {
           "node": "1号无人艇",
-          "x_path": "/root/1号无人艇/被测软件/业务功能服务/融合东向坐标m",
-          "y_path": "/root/1号无人艇/被测软件/业务功能服务/融合北向坐标m",
-          "valid_path": "/root/1号无人艇/被测软件/业务功能服务/融合航迹已建立",
+          "x_path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m",
+          "y_path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m",
+          "valid_path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立",
           "valid_value": 1
         },
         {
           "node": "岸基指挥节点",
-          "x_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合东向坐标m",
-          "y_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合北向坐标m",
-          "valid_path": "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹已建立",
+          "x_path": "/root/岸基指挥节点/被测软件/业务功能服务/多源航迹融合/融合东向坐标m",
+          "y_path": "/root/岸基指挥节点/被测软件/业务功能服务/多源航迹融合/融合北向坐标m",
+          "valid_path": "/root/岸基指挥节点/被测软件/业务功能服务/多源航迹融合/融合航迹已建立",
           "valid_value": 1
         }
       ],
@@ -133,14 +133,14 @@
     {
       "type": "offline_replay_metrics",
       "relay_table_paths": [
-        "/root/中继浮标节点/被测软件/业务功能服务/空中航迹中继表"
+        "/root/中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表"
       ],
       "relay_seq_col": "relay_seq",
       "relay_sim_time_col": "sim_time_ms",
       "relay_expected_step_ms": 1000,
       "fusion_table_paths": [
-        "/root/1号无人艇/被测软件/业务功能服务/融合航迹表",
-        "/root/岸基指挥节点/被测软件/业务功能服务/融合航迹表"
+        "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表",
+        "/root/岸基指挥节点/被测软件/业务功能服务/多源航迹融合/融合航迹表"
       ],
       "fusion_sim_time_col": "sim_time_ms",
       "fusion_east_col": "east_m",
