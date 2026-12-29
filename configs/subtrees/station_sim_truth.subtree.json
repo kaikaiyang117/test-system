@@ -1,0 +1,83 @@
+{
+  "subtree_id": "station_sim_truth",
+  "default_mount": "测试站组件/客观真值态势",
+  "description": "采集仿真环境中的目标真实坐标及平台运动真值表",
+  "resources": [
+    {
+      "kind": "Attribute",
+      "name": "可疑目标船东向真值m",
+      "data_type": "Double",
+      "default_value": 0.0,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_truth_attr",
+        "field": "east_m",
+        "precision": 100.0
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "可疑目标船北向真值m",
+      "data_type": "Double",
+      "default_value": 0.0,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_truth_attr",
+        "field": "north_m",
+        "precision": 100.0
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "可疑目标船航速mps",
+      "data_type": "Double",
+      "default_value": 0.0,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_truth_attr",
+        "field": "speed_mps",
+        "precision": 100.0
+      }
+    },
+    {
+      "kind": "DataTable",
+      "name": "真值态势表",
+      "row_limit": 60,
+      "columns": [
+        [
+          "平台名称",
+          "String"
+        ],
+        [
+          "角色类别",
+          "String"
+        ],
+        [
+          "东向真值m",
+          "Double"
+        ],
+        [
+          "北向真值m",
+          "Double"
+        ],
+        [
+          "航向deg",
+          "Double"
+        ],
+        [
+          "航速mps",
+          "Double"
+        ],
+        [
+          "平台状态",
+          "String"
+        ]
+      ],
+      "binding": {
+        "handler": "sim_gateway_truth_table",
+        "target_default_id": "可疑目标船"
+      }
+    }
+  ],
+  "title": "仿真基准真值采集"
+}

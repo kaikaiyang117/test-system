@@ -2,7 +2,7 @@
   "subtree_id": "shore_mission",
   "service_name": "ShoreMissionService",
   "default_mount": "被测软件/业务功能服务/岸基任务管理",
-  "description": "岸基任务指控与态势移交汇总服务可观测子树",
+  "description": "采集任务下发计数、态势版本号及岸基汇总表",
   "resources": [
     {
       "kind": "Attribute",
@@ -10,7 +10,10 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "任务管理/阶段状态/任务激活" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/任务指挥/任务激活"
+      }
     },
     {
       "kind": "Attribute",
@@ -18,7 +21,10 @@
       "data_type": "String",
       "default_value": "",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "任务管理/阶段状态/当前任务编号" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/任务指挥/任务编号"
+      }
     },
     {
       "kind": "Attribute",
@@ -26,7 +32,10 @@
       "data_type": "String",
       "default_value": "IDLE",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "任务管理/阶段状态/当前协同阶段" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/任务指挥/协同阶段"
+      }
     },
     {
       "kind": "Attribute",
@@ -34,7 +43,10 @@
       "data_type": "String",
       "default_value": "",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "任务管理/阶段状态/融合宿主节点" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/任务指挥/融合节点"
+      }
     },
     {
       "kind": "Attribute",
@@ -42,26 +54,69 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "任务管理/阶段状态/态势移交就绪" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/任务指挥/移交就绪"
+      }
     },
     {
       "kind": "DataTable",
       "name": "态势移交汇总表",
       "row_limit": 40,
       "columns": [
-        ["sim_time_ms", "Int"],
-        ["task_id", "String"],
-        ["fused_track_id", "String"],
-        ["target_confirmed", "Int"],
-        ["confirmed_class", "String"],
-        ["fused_east_m", "Double"],
-        ["fused_north_m", "Double"],
-        ["north_escort_node", "String"],
-        ["south_escort_node", "String"],
-        ["binding_version", "Int"],
-        ["handover_status", "String"]
+        [
+          "sim_time_ms",
+          "Int"
+        ],
+        [
+          "task_id",
+          "String"
+        ],
+        [
+          "fused_track_id",
+          "String"
+        ],
+        [
+          "target_confirmed",
+          "Int"
+        ],
+        [
+          "confirmed_class",
+          "String"
+        ],
+        [
+          "fused_east_m",
+          "Double"
+        ],
+        [
+          "fused_north_m",
+          "Double"
+        ],
+        [
+          "north_escort_node",
+          "String"
+        ],
+        [
+          "south_escort_node",
+          "String"
+        ],
+        [
+          "binding_version",
+          "Int"
+        ],
+        [
+          "handover_status",
+          "String"
+        ]
       ],
-      "binding": { "handler": "crms_http_table", "source_path": "任务管理/态势移交汇总表" }
+      "binding": {
+        "handler": "crms_http_table",
+        "source_path": "协同任务/任务指挥/态势移交表",
+        "column_map": {
+          "timestamp_ms": "sim_time_ms"
+        }
+      }
     }
-  ]
+  ],
+  "title": "岸基任务指控"
 }

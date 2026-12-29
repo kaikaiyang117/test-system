@@ -1,10 +1,10 @@
--- 标准场景 2：无仿真引擎介入的四探测节点同帧离线回放、浮标中继转发与跨部署融合一致性验证
-case "四探测节点同帧离线回放与跨部署航迹融合一致性验证"
+-- 场景 02：基于四节点同步离线报文回放检验不同部署下的航迹一致性
+case "多源离线报文回放验证"
 
 role  FUSION_NODE  = "1号无人艇"
 role  PROBE_NODES  = ["固定翼无人机", "1号无人艇", "2号无人艇", "3号无人艇"]
 param VARIANT      = "V1"
-param DATASET_PATH = "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
+param DATASET_PATH = "testcases/datasets/sc02_standard_4probe_tracks.jsonl"
 
 setup budget 90s {
   task S1 on 仿真环境节点 item "目标部署方案离线基线重置" {
@@ -36,7 +36,7 @@ setup budget 90s {
   wait S5 1500ms
 }
 
-phase "同帧离线回放与跨部署融合一致性" budget 60s {
+phase "多源报文同步离线回放" budget 60s {
   subscribe from {
     /中继浮标节点/被测软件/业务功能服务/海空通信中继/累计转发计数,
     /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹已建立,
@@ -70,7 +70,7 @@ phase "同帧离线回放与跨部署融合一致性" budget 60s {
   assert E_ASSERT_RELAY (
     /中继浮标节点/被测软件/业务功能服务/海空通信中继/累计转发计数 >= 10 &&
     /中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表.#rowCount >= 10
-  ) within 5s, item "浮标中继转发完整性与保序验证"
+  ) within 5s, item "浮标中继转发保序验证"
 
   assert E_ASSERT_FUSION (
     /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 &&

@@ -1,5 +1,5 @@
--- 标准场景 1：集群受控启停、外围附属服务独立重启、单机基础服务在线卸载重载与跨部署融合切换验证
-case "集群运维控制、基础服务在线热拔插与跨部署融合切换验证"
+-- 场景 01：验证融合服务在线启停及艇端至岸基跨节点迁移能力
+case "融合服务跨节点迁移验证"
 
 param BASE_VARIANT       = "V1"
 param MIGRATE_VARIANT    = "V2"
@@ -8,7 +8,7 @@ param SYNC_DEADLINE_MS   = 5000
 param MIGRATE_TIMEOUT_MS = 30000
 
 setup budget 90s {
-  task S1 on 仿真环境节点 item "七节点容器与Redis基线有序重置" {
+  task S1 on 仿真环境节点 item "集群服务容器基线重置" {
     exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${BASE_VARIANT}", wait_timeout_ms: 45000 }
   }
 
@@ -16,17 +16,17 @@ setup budget 90s {
     /岸基指挥节点/被测软件/宿主与进程状态/业务容器运行状态 == "running" &&
     /岸基指挥节点/被测软件/宿主与进程状态/Redis容器运行状态 == "running" &&
     /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1
-  ) within 8s, item "七节点容器与Redis基线有序重置"
+  ) within 8s, item "集群服务容器基线重置"
 
   assert S3 (
     /1号无人艇/被测软件/宿主与进程状态/业务容器运行状态 == "running" &&
     /1号无人艇/被测软件/宿主与进程状态/Redis容器运行状态 == "running" &&
     /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 &&
     /1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0
-  ) within 8s, item "七节点容器与Redis基线有序重置"
+  ) within 8s, item "集群服务容器基线重置"
 }
 
-phase "基础服务热拔插与跨部署迁移" budget 180s {
+phase "融合服务跨节点热迁移" budget 180s {
   subscribe from {
     /岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID,
     /岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID,
@@ -62,11 +62,11 @@ phase "基础服务热拔插与跨部署迁移" budget 180s {
   assert E_PRE_MIRROR (
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 > 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4
-  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线卸载重载与远端目录同步"
+  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线重载验证"
 
   wait E_LEAD_OBS 600ms
 
-  task E_STOP_FUSION on 1号无人艇 item "单机基础服务在线卸载重载与远端目录同步" {
+  task E_STOP_FUSION on 1号无人艇 item "单机基础服务在线重载验证" {
     exec /测试站组件/软件运行控制/停止基础服务 with { service_name: "TrackFusionService" }
   }
 
@@ -74,9 +74,9 @@ phase "基础服务热拔插与跨部署迁移" budget 180s {
     /1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 == 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 == 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 3
-  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线卸载重载与远端目录同步"
+  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线重载验证"
 
-  task E_RELOAD_FUSION on 1号无人艇 item "单机基础服务在线卸载重载与远端目录同步" {
+  task E_RELOAD_FUSION on 1号无人艇 item "单机基础服务在线重载验证" {
     exec /测试站组件/软件运行控制/启动基础服务 with { service_spec: "TrackFusionService" }
   }
 
@@ -84,7 +84,7 @@ phase "基础服务热拔插与跨部署迁移" budget 180s {
     /1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 > 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4
-  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线卸载重载与远端目录同步"
+  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线重载验证"
 
   task E_MIGRATE_V2 on 仿真环境节点 item "跨部署方案艇端至岸基融合切换验证" {
     exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${MIGRATE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT_MS} }

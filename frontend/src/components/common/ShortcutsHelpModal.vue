@@ -14,8 +14,8 @@
             <div class="hdr-left">
               <span class="hdr-badge">?</span>
               <div>
-                <h3 id="shortcuts-help-title" class="hdr-title">系统操作指南与快捷交互速查</h3>
-                <p class="hdr-sub">四步测试编排流程、键盘快捷键与高频交互技巧一览</p>
+                <h3 id="shortcuts-help-title" class="hdr-title">使用说明</h3>
+                <p class="hdr-sub">工作区功能概览及常用键盘快捷键</p>
               </div>
             </div>
             <button
@@ -29,36 +29,29 @@
           </div>
 
           <div class="shortcuts-grid">
-            <!-- Left Column: 4-Step Workflow Guide -->
+            <!-- Left Column: 3-Workspace Unified IDE Guide -->
             <section class="guide-col">
-              <h4 class="sec-title">四步闭环测试工作流</h4>
+              <h4 class="sec-title">三大核心工作区</h4>
               <ol class="workflow-list">
                 <li>
                   <span class="step-num">1</span>
                   <div class="step-desc">
-                    <strong>环境与资源装配</strong>
-                    <p>核查受控节点与业务实例在线状态，执行环境装配预设或清除残留故障，右侧资源树支持单步调测。</p>
+                    <strong>集群</strong>
+                    <p>切换或新建被测分布式软件簇配置档，查看节点在线状态、切换目标集群配置档、挂载监控数据与控制模块。</p>
                   </div>
                 </li>
                 <li>
                   <span class="step-num">2</span>
                   <div class="step-desc">
-                    <strong>业务编排与预检</strong>
-                    <p>可视化流程图与 <code>.tdsl</code> 脚本无损双向同步，配置场景参数、周期采样与事件监听，通过静态预检后即可施测。</p>
+                    <strong>编排</strong>
+                    <p>左侧可视化绑定参测 <code>role</code> 节点与 <code>param</code> 阈值；中央在流程图、STN 时间约束预检与实时协同执行泳道间无缝切换；右侧代码行号栏支持点击下断点与执行行实时追踪，底部抽屉同步绘制实时观测曲线。</p>
                   </div>
                 </li>
                 <li>
                   <span class="step-num">3</span>
                   <div class="step-desc">
-                    <strong>协同执行监控</strong>
-                    <p>实时展示三阶段进度、跨节点并发泳道时序图、多序列采样推进曲线以及断点单步放行控制。</p>
-                  </div>
-                </li>
-                <li>
-                  <span class="step-num">4</span>
-                  <div class="step-desc">
-                    <strong>测试评定报告</strong>
-                    <p>自动生成三层递进判定结论与量化评估指标，支持批次检索备注、参考基线阈值配置、跨批次对比与图表导出。</p>
+                    <strong>报告</strong>
+                    <p>自动区分测试系统异常与被测软件结论，支持源时间戳对齐曲线分析、参考基线阈值对比、A/B 批次回归分析及 Markdown/CSV/PNG 导出。</p>
                   </div>
                 </li>
               </ol>
@@ -70,7 +63,7 @@
               <div class="kbd-table">
                 <div class="kbd-row">
                   <span class="kbd-keys"><kbd>Ctrl</kbd> + <kbd>S</kbd></span>
-                  <span class="kbd-action">保存脚本与流程图修改</span>
+                  <span class="kbd-action">保存当前测试脚本</span>
                 </div>
                 <div class="kbd-row">
                   <span class="kbd-keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
@@ -90,7 +83,7 @@
                 </div>
               </div>
 
-              <h4 class="sec-title sec-mt">面板与图表高频交互技巧</h4>
+              <h4 class="sec-title sec-mt">常用交互操作</h4>
               <ul class="tips-list">
                 <li>
                   <strong>面板比例自由调节：</strong>拖拽各视图分隔线调整高宽比例，<strong>双击分隔线</strong>即可一键恢复默认布局。

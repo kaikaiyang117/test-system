@@ -40,11 +40,18 @@ export function useElementSize(
     measureNow(el)
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          const cw = Math.round(entry.contentRect.width)
-          const ch = Math.round(entry.contentRect.height)
-          if (cw > 0) width.value = cw
-          if (ch > 0) height.value = ch
+        const apply = () => {
+          for (const entry of entries) {
+            const cw = Math.round(entry.contentRect.width)
+            const ch = Math.round(entry.contentRect.height)
+            if (cw > 0 && cw !== width.value) width.value = cw
+            if (ch > 0 && ch !== height.value) height.value = ch
+          }
+        }
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(apply)
+        } else {
+          apply()
         }
       })
       observer.observe(el)

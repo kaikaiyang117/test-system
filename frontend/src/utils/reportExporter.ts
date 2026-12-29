@@ -41,7 +41,7 @@ export function resolveExecStatusDisplay(rawStatus?: string): ExecStatusDisplayI
     case 'EXECUTION_UNKNOWN':
       return { code, label: '执行结果未知', tone: 'sys', isExecuted: false }
     case 'STIMULUS_FAILED':
-      return { code, label: '施测执行失败', tone: 'sys', isExecuted: false }
+      return { code, label: '指令执行失败', tone: 'sys', isExecuted: false }
     default:
       return {
         code: code || 'UNKNOWN',
@@ -62,20 +62,20 @@ export function resolveTimingOutcomeDisplay(rawOutcome?: string): TimingOutcomeD
   const code = (rawOutcome || '').trim().toUpperCase()
   switch (code) {
     case 'PASS_ON_TIME':
-      return { code, label: '按时达标', tone: 'pass' }
+      return { code, label: '通过', tone: 'pass' }
     case 'FAIL_TIMEOUT_LATE':
     case 'TIMEOUT_LATE_RECOVERY':
-      return { code, label: '超时晚恢复违约', tone: 'late' }
+      return { code, label: '响应超时', tone: 'late' }
     case 'FAIL_FUNCTIONAL':
-      return { code, label: '被测业务功能失败', tone: 'fail' }
+      return { code, label: '断言未通过', tone: 'fail' }
     case 'INCONCLUSIVE_TIMING':
-      return { code, label: '时效证据不足', tone: 'warn' }
+      return { code, label: '采样不足', tone: 'warn' }
     case 'STIMULUS_NOT_EFFECTIVE':
-      return { code, label: '施测激励未生效', tone: 'warn' }
+      return { code, label: '指令未生效', tone: 'warn' }
     case 'INSUFFICIENT_OBSERVATION':
-      return { code, label: '观测证据不足', tone: 'warn' }
+      return { code, label: '数据不足', tone: 'warn' }
     case 'ITEM_NOT_EXECUTED':
-      return { code, label: '未进入业务核验', tone: 'neutral' }
+      return { code, label: '未执行', tone: 'neutral' }
     default:
       return {
         code: code || 'UNKNOWN',
@@ -87,9 +87,9 @@ export function resolveTimingOutcomeDisplay(rawOutcome?: string): TimingOutcomeD
 
 export function formatDispatchModeLabel(rawMode?: string): string {
   const m = (rawMode || '').trim().toLowerCase()
-  if (m === 'predispatch') return '预分发本地定时 (predispatch)'
-  if (m === 'central_rpc') return '中心在线直发 (central_rpc)'
-  return rawMode ? sanitizeDisplayText(rawMode) : '预分发本地定时'
+  if (m === 'predispatch') return '节点本地定时'
+  if (m === 'central_rpc') return '中心实时下发'
+  return rawMode ? sanitizeDisplayText(rawMode) : '节点本地定时'
 }
 
 export interface VerdictDisplayInfo {
@@ -134,16 +134,16 @@ export function resolveVerdictDisplay(run: {
     verdictTone = 'running'
   }
 
-  let categoryLabel = '被测业务判定'
+  let categoryLabel = '业务测试'
   let categoryTone: VerdictDisplayInfo['categoryTone'] = 'sut'
   if (cat === 'TEST_SYSTEM_EXCEPTION') {
-    categoryLabel = '测试系统异常'
+    categoryLabel = '环境异常'
     categoryTone = 'sys'
   } else if (cat === 'SUT_VERDICT') {
-    categoryLabel = '被测业务结论'
+    categoryLabel = '业务结果'
     categoryTone = 'sut'
   } else if (cat === 'INCONCLUSIVE' || cat === 'VALIDITY_INCONCLUSIVE') {
-    categoryLabel = '施测与观测有效性'
+    categoryLabel = '执行检查'
     categoryTone = 'sys'
   } else if (cat) {
     categoryLabel = run.verdict_category || cat
@@ -157,10 +157,10 @@ export function resolveVerdictDisplay(run: {
     code === 'STIMULUS_NOT_EFFECTIVE' ||
     code === 'INSUFFICIENT_OBSERVATION'
   ) {
-    categoryLabel = '测试执行侧'
+    categoryLabel = '环境状态'
     categoryTone = 'sys'
   } else {
-    categoryLabel = '被测业务侧'
+    categoryLabel = '业务结果'
     categoryTone = 'sut'
   }
 
@@ -169,48 +169,48 @@ export function resolveVerdictDisplay(run: {
 
   switch (code) {
     case 'ENV_SETUP_FAILED':
-      codeLabel = '环境准备失败'
+      codeLabel = '环境初始化失败'
       codeTone = 'warn'
       break
     case 'NODE_OFFLINE':
-      codeLabel = '受控节点掉线'
+      codeLabel = '节点离线'
       codeTone = 'warn'
       break
     case 'TIMELINE_CONFLICT':
-      codeLabel = '时序约束超界'
+      codeLabel = '时间约束冲突'
       codeTone = 'warn'
       break
     case 'USER_CANCELLED':
-      codeLabel = '人工取消终止'
+      codeLabel = '已手动停止'
       codeTone = 'warn'
       break
     case 'PASS_ON_TIME':
-      codeLabel = '功能与时效达标'
+      codeLabel = '通过'
       codeTone = 'pass'
       break
     case 'FAIL_TIMEOUT_LATE':
     case 'TIMEOUT_LATE_RECOVERY':
-      codeLabel = '超时晚恢复违约'
+      codeLabel = '响应超时'
       codeTone = 'late'
       break
     case 'FAIL_FUNCTIONAL':
-      codeLabel = '业务功能未达标'
+      codeLabel = '断言未通过'
       codeTone = 'fail'
       break
     case 'INCONCLUSIVE_TIMING':
-      codeLabel = '时效证据不足'
+      codeLabel = '采样不足'
       codeTone = 'warn'
       break
     case 'STIMULUS_NOT_EFFECTIVE':
-      codeLabel = '施测激励未生效'
+      codeLabel = '指令未生效'
       codeTone = 'warn'
       break
     case 'INSUFFICIENT_OBSERVATION':
-      codeLabel = '观测证据不足'
+      codeLabel = '数据不足'
       codeTone = 'warn'
       break
     case 'ITEM_NOT_EXECUTED':
-      codeLabel = '未进入业务核验'
+      codeLabel = '未执行'
       codeTone = 'warn'
       break
     default:

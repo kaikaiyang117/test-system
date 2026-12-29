@@ -1,5 +1,5 @@
--- 测试用例 1：八节点集群基线连通性、五类业务数据表挂载与网卡故障超时自动回滚验证
-case "八节点集群基线连通性与故障超时恢复验证"
+-- 用例 01：检验八节点在线连通状态、数据表挂载及故障自动清除机制
+case "集群基线健康检查"
 
 role  FAULT_NODE        = "1号无人艇"
 param FAULT_DURATION_MS = 2500
@@ -25,7 +25,7 @@ setup {
   }
 }
 
-phase "集群基线核查与故障自动恢复" {
+phase "集群基线状态核查" {
   subscribe from {
     /岸基指挥节点/被测软件/宿主与进程状态/主机CPU占用率,
     /岸基指挥节点/被测软件/宿主与进程状态/业务容器CPU占用率,
@@ -55,7 +55,7 @@ phase "集群基线核查与故障自动恢复" {
   )
 
   task E2 on ${FAULT_NODE} {
-    exec /测试站组件/软件运行控制/执行CRMS语句 with { sql_cmd: "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;" }
+    exec /测试站组件/软件运行控制/执行CRMS语句 with { sql_cmd: "RETRIEVE FROM /root/1号无人艇/协同任务/运行服务;" }
   }
 
   task E3 on ${FAULT_NODE} {

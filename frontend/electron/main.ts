@@ -35,7 +35,7 @@ function resolveProjectRoot(): string {
     }
   }
 
-  return '/home/mars/thesis-project/test-system'
+  return resolve(__dirname, '../..')
 }
 
 let mainWindow: BrowserWindow | null = null

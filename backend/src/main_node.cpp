@@ -16,10 +16,13 @@
 #include <nlohmann/json.hpp>
 
 #include "common/logger.hpp"
+#include "common/path_resolver.hpp"
+#include <httplib.h>
 #include "common/resource_descriptor_loader.hpp"
 #include "common/resource_tree.hpp"
 #include "common/time_utils.hpp"
 #include "node/drivers/fault_injection_driver.hpp"
+#include "node/drivers/packet_replay_driver.hpp"
 #include "node/drivers/http_port_driver.hpp"
 #include "node/drivers/process_host_driver.hpp"
 #include "node/fault_recovery_timer.hpp"
@@ -45,24 +48,68 @@ int main(int argc, char** argv) {
     std::signal(SIGTERM, onSignal);
 
     std::string config_path;
+    std::string remote_node_id;
+    std::string remote_center_http = "127.0.0.1:10088";
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if ((arg == "--config" || arg == "-c") && i + 1 < argc) {
             config_path = argv[++i];
+        } else if (arg == "--name" && i + 1 < argc) {
+            remote_node_id = argv[++i];
+        } else if (arg == "--center-http" && i + 1 < argc) {
+            remote_center_http = argv[++i];
         }
     }
-    if (config_path.empty()) {
-        std::cerr << "用法: test_node --config <node_config.json>\n";
+    if (config_path.empty() && remote_node_id.empty()) {
+        std::cerr << "用法: test_node --config <node_config.json> | --name <node_slug_or_name> [--center-http <host:port>]\n";
         return 2;
     }
 
-    std::ifstream ifs(config_path);
-    if (!ifs.is_open()) {
-        std::cerr << "无法打开节点配置文件: " << config_path << "\n";
-        return 2;
+    nlohmann::json cfg;
+    const std::string repo_root = thesis::PathResolver::detectRepoRoot(config_path);
+    if (!config_path.empty()) {
+        std::ifstream ifs(config_path);
+        if (!ifs.is_open()) {
+            std::cerr << "无法打开节点配置文件: " << config_path << "\n";
+            return 2;
+        }
+        cfg = nlohmann::json::parse(ifs);
+        cfg["_config_file_path"] = config_path;
+    } else {
+        std::string chost = remote_center_http;
+        int cport = 10088;
+        auto colon = chost.rfind(':');
+        if (colon != std::string::npos) {
+            try { cport = std::stoi(chost.substr(colon + 1)); } catch (...) {}
+            chost = chost.substr(0, colon);
+        }
+        httplib::Client cli(chost, cport);
+        cli.set_connection_timeout(3, 0);
+        cli.set_read_timeout(5, 0);
+        auto urlEncode = [](const std::string& s) {
+            std::ostringstream enc;
+            const char* hex = "0123456789ABCDEF";
+            for (unsigned char c : s) {
+                if (std::isalnum(c) || c == '-' || c == '_' || c == '.') enc << static_cast<char>(c);
+                else enc << '%' << hex[(c >> 4) & 0xF] << hex[c & 0xF];
+            }
+            return enc.str();
+        };
+        std::string qpath = "/api/cluster/node-descriptor?name=" + urlEncode(remote_node_id);
+        auto res = cli.Get(qpath.c_str());
+        if (!res || res->status != 200) {
+            std::cerr << "无法从中心端拉取远端节点配置描述 (" << remote_center_http << qpath << ")\n";
+            return 2;
+        }
+        auto resp_doc = nlohmann::json::parse(res->body);
+        if (!resp_doc.value("ok", false) || !resp_doc.contains("node_descriptor")) {
+            std::cerr << "中心端返回节点配置描述错误: " << resp_doc.value("error", "unknown") << "\n";
+            return 2;
+        }
+        cfg = resp_doc["node_descriptor"];
+        if (!cfg.contains("center_host")) cfg["center_host"] = chost;
     }
-    nlohmann::json cfg = nlohmann::json::parse(ifs);
-    cfg["_config_file_path"] = config_path;
+    thesis::PathResolver::normalizeNodeConfigPaths(cfg, repo_root);
     if (thesis::ResourceDescriptorLoader::hasTwoLevelDescriptors(cfg)) {
         auto preflight = thesis::ResourceDescriptorLoader::loadAndValidate(cfg, config_path);
         if (!preflight.ok) {
@@ -154,6 +201,9 @@ int main(int argc, char** argv) {
 
     thesis::FaultInjectionDriver fault_driver(cfg, tree, fault_timer);
     fault_driver.initialize();
+
+    thesis::PacketReplayDriver replay_driver(cfg, tree);
+    replay_driver.initialize();
 
     void* plugin_handle = nullptr;
     std::unique_ptr<thesis::ITestExtensionPlugin> ext_plugin;
@@ -357,6 +407,7 @@ int main(int argc, char** argv) {
     table_sub.stop();
     sampler.stop();
     tcp_client.stop();
+    replay_driver.shutdown();
     fault_timer.stop();
     if (ext_plugin) {
         ext_plugin->shutdown();

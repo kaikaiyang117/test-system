@@ -2,7 +2,7 @@
   "subtree_id": "usv_maneuver_escort",
   "service_name": "UsvManeuverEscortService",
   "default_mount": "被测软件/业务功能服务/机动伴随控制",
-  "description": "无人艇阵位角色与机动伴随航行控制服务子树（1/2/3号无人艇复用）",
+  "description": "采集伴随阵位角色、协同阶段及阵位跟踪偏差",
   "resources": [
     {
       "kind": "Attribute",
@@ -10,7 +10,10 @@
       "data_type": "String",
       "default_value": "NONE",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "艇载航行控制/分配阵位角色" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "机动控制/控制模式"
+      }
     },
     {
       "kind": "Attribute",
@@ -18,7 +21,10 @@
       "data_type": "String",
       "default_value": "IDLE",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "艇载航行控制/协同阶段" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "机动控制/协同阶段"
+      }
     },
     {
       "kind": "Attribute",
@@ -26,7 +32,11 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "艇载航行控制/角色绑定版本" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "机动控制/角色绑定版本"
+      }
     }
-  ]
+  ],
+  "title": "机动伴随控制"
 }

@@ -91,6 +91,7 @@ add_executable(test_center
     src/center/layered_verdict_engine.cpp
     src/center/stage_scheduler.cpp
     src/center/http_api_server.cpp
+    src/node/drivers/http_port_driver.cpp
     src/compiler/semantic_checker.cpp
     src/compiler/stn_planner.cpp
     src/compiler/script_compiler.cpp
@@ -117,6 +118,7 @@ add_executable(test_node
     src/node/drivers/process_host_driver.cpp
     src/node/drivers/http_port_driver.cpp
     src/node/drivers/fault_injection_driver.cpp
+    src/node/drivers/packet_replay_driver.cpp
 )
 target_link_options(test_node PRIVATE "-rdynamic")
 target_link_libraries(test_node PRIVATE
@@ -144,3 +146,9 @@ add_library(json_telemetry_ext SHARED
 )
 target_include_directories(json_telemetry_ext PRIVATE include third_party third_party/httplib)
 target_link_libraries(json_telemetry_ext PRIVATE thesis_common Threads::Threads)
+
+add_library(generic_adapter_ext SHARED
+    src/plugins/json_telemetry_ext.cpp
+)
+target_include_directories(generic_adapter_ext PRIVATE include third_party third_party/httplib)
+target_link_libraries(generic_adapter_ext PRIVATE thesis_common Threads::Threads)

@@ -1,5 +1,5 @@
--- 标准场景 4：运行期南侧伴随艇失能故障、3号无人艇顺序检索动态职责接替与复合 4.0s 弱网扰动容错验证
-case "运行期故障注入容错、3号无人艇替补接管重绑定与复合弱网抗扰验证"
+-- 场景 04：叠加弱网扰动条件下伴随节点失能后的动态检索接管检验
+case "复合弱网动态接管验证"
 
 role  ACTIVE_SOUTH_NODE    = "2号无人艇"
 param SIM_RATE             = 1.0
@@ -74,7 +74,7 @@ phase "初始双侧伴随围控建链" budget 360s {
   ) within 20s, item "初始双侧伴随围控建链"
 }
 
-phase "南侧伴随艇失能接替与恢复移交" budget 240s {
+phase "伴随艇失能动态接管" budget 240s {
   subscribe from {
     /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒,
     /仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m,
@@ -99,7 +99,7 @@ phase "南侧伴随艇失能接替与恢复移交" budget 240s {
   wait E_WAIT_299S (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 299.0) timeout 120s
   wait E_WAIT_300S (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 300.0) timeout 10s
 
-  task E_INJECT_FAULT on 仿真环境节点 item "运行期南侧伴随艇失能检出与职责重绑定" {
+  task E_INJECT_FAULT on 仿真环境节点 item "伴随艇失能检出重绑定" {
     exec /测试站组件/仿真运行控制/注入仿真故障TC07
   }
 
@@ -107,7 +107,7 @@ phase "南侧伴随艇失能接替与恢复移交" budget 240s {
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点 != "2号无人艇" &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/角色绑定版本 == 2
-  ) within 15s, item "运行期南侧伴随艇失能检出与职责重绑定"
+  ) within 15s, item "伴随艇失能检出重绑定"
 
   -- 顺序读取领航艇最新南侧伴随角色宿主并完成接替绑定与表快照递增
   ACTIVE_SOUTH_NODE = retrieve /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点
@@ -116,7 +116,7 @@ phase "南侧伴随艇失能接替与恢复移交" budget 240s {
     /${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/业务服务在线 == 1 &&
     /${ACTIVE_SOUTH_NODE}/被测软件/基础支撑软件/已加载服务列表 contains "UsvManeuverEscortService" &&
     /${ACTIVE_SOUTH_NODE}/被测软件/宿主与进程状态/业务容器运行状态 == "running"
-  ) within 3s, item "运行期南侧伴随艇失能检出与职责重绑定"
+  ) within 3s, item "伴随艇失能检出重绑定"
 
   optional "复合弱网抗扰" {
     task E_NETEM_PERTURB on ${ACTIVE_SOUTH_NODE} {
@@ -133,7 +133,7 @@ phase "南侧伴随艇失能接替与恢复移交" budget 240s {
     /1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/北侧阵位误差m <= 35.0 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧阵位误差m <= 35.0
-  ) within ${RECOVERY_DEADLINE_MS}ms, hold ${ESCORT_HOLD_MS}ms, observe ${EXTENDED_OBSERVE_MS}ms, item "替补无人艇接管机动与阵位恢复"
+  ) within ${RECOVERY_DEADLINE_MS}ms, hold ${ESCORT_HOLD_MS}ms, observe ${EXTENDED_OBSERVE_MS}ms, item "替补无人艇接管阵位恢复"
 
   assert E_HANDOVER_V2 (
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交就绪 == 1 &&

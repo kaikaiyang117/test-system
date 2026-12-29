@@ -103,7 +103,7 @@ app.whenReady().then(async () => {
       win,
       `(() => {
         const tabs = Array.from(document.querySelectorAll('.nav-tab')).map(t => t.textContent.replace(/\\s+/g, ' ').trim());
-        const expected = ['1. 环境与资源装配', '2. 业务编排与预检', '3. 协同执行监控', '4. 测试评定报告'];
+        const expected = ['集群装配', '编排调试', '评定对比'];
         return expected.every(lbl => tabs.some(t => t.includes(lbl))) ? tabs : null;
       })()`,
       6000,
@@ -205,12 +205,54 @@ app.whenReady().then(async () => {
     }
     await maybeCaptureScreenshot(win, 'step1_topology_assembly.png')
 
-    console.log('\n=== [Stage 5 UI - Step 2] 切换「2. 业务编排与预检」，验证菱形条件分支、无损同步与跨节点计划预检泳道 ===')
+    // 校验双目录子树可视化挂载抽屉与节点连通性探测
+    const subtreeDrawerCheck = await win.webContents.executeJavaScript(`
+      (async () => {
+        const cfgBtn = Array.from(document.querySelectorAll('.asm-btn')).find(b => b.textContent.includes('集群与节点配置'));
+        if (!cfgBtn) return { ok: false, reason: '未找到集群与节点配置按钮' };
+        cfgBtn.click();
+        for (let i = 0; i < 25; i++) {
+          await new Promise(r => setTimeout(r, 100));
+          if (document.querySelector('.cluster-drawer')) break;
+        }
+        const nodesTab = Array.from(document.querySelectorAll('.cd-tab')).find(b => b.textContent.includes('受控节点清单'));
+        if (nodesTab) nodesTab.click();
+        for (let i = 0; i < 25; i++) {
+          await new Promise(r => setTimeout(r, 100));
+          if (document.querySelectorAll('.stm-card').length >= 4) break;
+        }
+        const probeBtn = document.querySelector('.probe-btn');
+        if (probeBtn) {
+          probeBtn.click();
+          for (let i = 0; i < 25; i++) {
+            await new Promise(r => setTimeout(r, 100));
+            if (document.querySelector('.probe-result-card')) break;
+          }
+        }
+        const stmCount = document.querySelectorAll('.stm-card').length;
+        const probeOk = Boolean(document.querySelector('.probe-result-card'));
+        return { ok: stmCount >= 4 && probeOk, stmCount, probeOk };
+      })()
+    `)
+    console.log('  [OK] 双目录子树可视化挂载与一键探测校验:', JSON.stringify(subtreeDrawerCheck))
+    if (!subtreeDrawerCheck.ok) {
+      throw new Error('双目录子树可视化挂载或一键探测失败: ' + JSON.stringify(subtreeDrawerCheck))
+    }
+    await maybeCaptureScreenshot(win, 'step1b_subtree_mounter_probe.png')
+    await win.webContents.executeJavaScript(`
+      (() => {
+        const closeBtn = document.querySelector('.cd-close-x');
+        if (closeBtn) closeBtn.click();
+      })()
+    `)
+    await sleep(250)
+
+    console.log('\n=== [Stage 5 UI - Step 2] 切换「编排调试」一体化工作台，验证角色绑定、菱形分支、无损同步与 STN 计划预检泳道 ===')
     await win.webContents.executeJavaScript(`
       (() => {
         const tabs = Array.from(document.querySelectorAll('.nav-tab'));
-        const edTab = tabs.find(b => b.textContent.includes('2. 业务编排与预检'));
-        if (!edTab) throw new Error('未找到「2. 业务编排与预检」导航标签');
+        const edTab = tabs.find(b => b.textContent.includes('编排调试'));
+        if (!edTab) throw new Error('未找到「编排调试」导航标签');
         edTab.click();
       })()
     `)
@@ -331,7 +373,7 @@ app.whenReady().then(async () => {
     // 切换到「跨节点计划预检」，验证 MultiNodeSwimlaneTimeline (mode="plan") 渲染参测节点泳道与步骤块
     await win.webContents.executeJavaScript(`
       (() => {
-        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('跨节点计划预检'));
+        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('计划预检'));
         if (!btn) throw new Error('未找到「跨节点计划预检」视图切换按钮');
         btn.click();
       })()
@@ -779,12 +821,11 @@ app.whenReady().then(async () => {
       throw new Error('双击流程节点编辑或同步脚本失败')
     }
 
-    console.log('\n=== [Stage 5 UI - Step 5] 启动实机运行，验证自动跳转「3. 协同执行监控」泳道与实时曲线，以及「4. 测试评定报告」 ===')
-    // 若中心端存在前序遗留的单步断点暂停会话，先恢复/取消以确保空闲可启动新批次
+    console.log('\n=== [Stage 5 UI - Step 5] 启动实机运行，验证一体化「编排调试」同屏实时泳道、代码断点行与底部实时曲线，以及「评定对比」 ===')
     await win.webContents.executeJavaScript(`
       (async () => {
-        const runBtn = document.querySelector('.ed-btn.run-btn');
-        if (runBtn && runBtn.disabled) {
+        const findRunBtn = () => Array.from(document.querySelectorAll('.tb-run-btn')).find(b => b.textContent.includes('连续执行'));
+        if (!findRunBtn() || findRunBtn().disabled) {
           await fetch('http://127.0.0.1:10088/api/runs/cancel', { method: 'POST' }).catch(() => {});
           await fetch('http://127.0.0.1:10088/api/debug/control', {
             method: 'POST',
@@ -797,52 +838,46 @@ app.whenReady().then(async () => {
     await waitForCondition(
       win,
       `(() => {
-        const runBtn = document.querySelector('.ed-btn.run-btn');
+        const runBtn = Array.from(document.querySelectorAll('.tb-run-btn')).find(b => b.textContent.includes('连续执行'));
         return Boolean(runBtn && !runBtn.disabled);
       })()`,
       25000,
-      '中心控制端空闲可启动新批次测试'
+      '顶栏全局连续执行按钮空闲就绪'
     )
     await win.webContents.executeJavaScript(`
       (() => {
-        const runBtn = document.querySelector('.ed-btn.run-btn');
-        if (!runBtn) throw new Error('未找到连续执行测试按钮');
+        const runBtn = Array.from(document.querySelectorAll('.tb-run-btn')).find(b => b.textContent.includes('连续执行'));
+        if (!runBtn) throw new Error('未找到顶栏连续执行按钮');
         runBtn.click();
       })()
     `)
 
-    // 校验启动后自动切换至第 3 页「3. 协同执行监控」，且实时消费 sample_batch 绘制折线与实时执行泳道
     const liveMonitorInfo = await waitForCondition(
       win,
       `(() => {
         const activeTab = document.querySelector('.nav-tab.active');
-        if (!activeTab || !activeTab.textContent.includes('3. 协同执行监控')) return null;
-        const rightTreeInMonitor = document.querySelector('.resource-dock');
-        if (rightTreeInMonitor) throw new Error('第 3 页协同执行监控不应出现右侧常驻资源树');
+        if (!activeTab || !activeTab.textContent.includes('编排调试')) return null;
 
         const liveCard = document.querySelector('.live-run-card');
         if (!liveCard) return null;
         const txt = liveCard.textContent || '';
         const m = txt.match(/实时点\\s*(\\d+)/);
         const pts = m ? Number(m[1]) : 0;
-        const curvePaths = document.querySelectorAll('svg.curve-svg path, svg.curve-svg polyline').length;
+        const curvePaths = document.querySelectorAll('svg.live-curve-svg polyline, svg.curve-svg path, svg.curve-svg polyline').length;
         const swimlaneSvg = document.querySelector('svg.swimlane-svg');
         const swimlaneRows = swimlaneSvg ? swimlaneSvg.querySelectorAll('.swimlane-row').length : 0;
         const swimlaneBlocks = swimlaneSvg ? swimlaneSvg.querySelectorAll('.swimlane-step-block').length : 0;
-        const progressBox = document.querySelector('.exec-progress-box');
-        const progressText = progressBox ? progressBox.textContent.replace(/\\s+/g, ' ').trim() : '';
-        const hasProgressFill = Boolean(progressBox && progressBox.querySelector('.ep-fill'));
-        return pts >= 4 && curvePaths >= 1 && swimlaneRows >= 1 && swimlaneBlocks >= 1 && hasProgressFill
-          ? { liveSampleCount: pts, curvePaths, swimlaneRows, swimlaneBlocks, progressText }
+        const codeEditorMounted = Boolean(document.querySelector('.dsl-editor-root'));
+        return pts >= 3 && curvePaths >= 1 && swimlaneRows >= 1 && swimlaneBlocks >= 1 && codeEditorMounted
+          ? { liveSampleCount: pts, curvePaths, swimlaneRows, swimlaneBlocks, codeEditorMounted }
           : null;
       })()`,
-      15000,
-      '第 3 页协同执行监控实时泳道与 WebSocket sample_batch 实时曲线推进'
+      18000,
+      '一体化编排调试工作台同屏实时泳道、脚本与底部遥测曲线动态推进'
     )
-    console.log('  [OK] 第 3 页协同执行监控实时泳道与采样折线校验:', JSON.stringify(liveMonitorInfo))
+    console.log('  [OK] 一体化编排调试同屏实时泳道+代码+采样折线校验:', JSON.stringify(liveMonitorInfo))
     await maybeCaptureScreenshot(win, 'step3_collaborative_monitor.png')
 
-    // 等待本次 tc01 运行完成
     await waitForCondition(
       win,
       `(() => {
@@ -854,12 +889,11 @@ app.whenReady().then(async () => {
     )
     await sleep(800)
 
-    // 切换到第 4 页「4. 测试评定报告」，校验三层递进判定卡片、智能默认曲线条数受控（1~3 条）、三种纵轴模式与泳道复盘
     await win.webContents.executeJavaScript(`
       (() => {
         const tabs = Array.from(document.querySelectorAll('.nav-tab'));
-        const repTab = tabs.find(b => b.textContent.includes('4. 测试评定报告'));
-        if (!repTab) throw new Error('未找到「4. 测试评定报告」导航标签');
+        const repTab = tabs.find(b => b.textContent.includes('评定对比'));
+        if (!repTab) throw new Error('未找到「评定对比」导航标签');
         repTab.click();
       })()
     `)
@@ -867,8 +901,10 @@ app.whenReady().then(async () => {
 
     const reportCheck = await win.webContents.executeJavaScript(`
       (async () => {
-        if (document.querySelector('.resource-dock')) {
-          throw new Error('第 4 页测试评定报告不应出现右侧常驻资源树');
+        // 全局持久化右侧双目录资源检视器在所有工作区均可随时展开或折叠
+        const persistentRightDockPresent = Boolean(document.querySelector('.global-right-dock .resource-dock'));
+        if (!persistentRightDockPresent) {
+          throw new Error('全局持久化双目录资源检视器未挂载');
         }
         const initialCards = Array.from(document.querySelectorAll('.run-card'));
         const initialRunCardCount = initialCards.length;

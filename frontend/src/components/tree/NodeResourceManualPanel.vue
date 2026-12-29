@@ -1,28 +1,78 @@
 <template>
   <aside ref="dockRef" class="resource-dock">
     <div class="dock-hdr">
-      <strong>节点资源树与手动施测</strong>
+      <strong>节点资源</strong>
       <div class="dock-hdr-btns">
-        <button class="dk-btn" @click="showHistory = true">耗时记录</button>
-        <button class="dk-btn" @click="store.loadResourceTree(true)">刷新</button>
+        <button class="dk-btn" @click="showHistory = true" title="查看中心端指令转发耗时记录">记录</button>
+        <button class="dk-btn" @click="store.loadResourceTree(true)" title="强制刷新当前节点资源树">刷新</button>
+        <button class="dk-btn" @click="store.showRightTree = false" title="收起右侧资源检视器">✕</button>
       </div>
     </div>
 
     <!-- Node Selector -->
     <div class="node-picker">
       <select v-model="pickedNode" @change="onPickNode" class="node-select" aria-label="切换资源树目标受控节点">
-        <option value="ALL">全局汇总资源树 ({{ store.nodes.length }} 个受控节点)</option>
+        <option value="ALL">全部节点 ({{ store.nodes.length }})</option>
         <option v-for="n in store.nodes" :key="n.name" :value="n.name">
           {{ n.online ? '●' : '○' }} {{ n.name }} ({{ n.ip }})
         </option>
       </select>
     </div>
 
+    <!-- Dual-Directory Filter & Instant Keyword Search -->
+    <div class="tree-filter-bar">
+      <div class="domain-pills" role="tablist" aria-label="双目录资源域筛选">
+        <button
+          type="button"
+          class="dom-pill"
+          :class="{ active: domainFilter === 'all' }"
+          @click="domainFilter = 'all'"
+        >
+          全部
+        </button>
+        <button
+          type="button"
+          class="dom-pill sut"
+          :class="{ active: domainFilter === 'sut' }"
+          @click="domainFilter = 'sut'"
+          title="仅显示只读 /被测软件 状态观测目录"
+        >
+          状态数据
+        </button>
+        <button
+          type="button"
+          class="dom-pill station"
+          :class="{ active: domainFilter === 'station' }"
+          @click="domainFilter = 'station'"
+          title="仅显示受控 /测试站组件 激励与故障控制目录"
+        >
+          控制指令
+        </button>
+      </div>
+      <div class="tree-search-wrap">
+        <input
+          v-model.trim="treeKeyword"
+          type="text"
+          class="tree-search-input"
+          placeholder="搜索状态属性、数据表或指令…"
+        />
+        <button
+          v-if="treeKeyword"
+          type="button"
+          class="tree-search-clear"
+          @click="treeKeyword = ''"
+          title="清空搜索"
+        >
+          ×
+        </button>
+      </div>
+    </div>
+
     <!-- Recursive Resource Tree -->
     <div class="tree-scroll">
-      <ul class="tree-root" role="tree" aria-label="节点资源树" v-if="store.currentTree">
+      <ul class="tree-root" role="tree" aria-label="节点资源树" v-if="filteredTree">
         <RecursiveTreeNode
-          :node="store.currentTree"
+          :node="filteredTree"
           :depth="0"
           :selected-path="store.selectedTreePath"
           parent-path=""
@@ -30,7 +80,9 @@
           @open-datatable="onOpenTable"
         />
       </ul>
-      <div v-else class="tree-empty">正在加载节点资源树...</div>
+      <div v-else class="tree-empty">
+        {{ store.currentTree ? '无匹配的资源节点' : '正在加载节点资源树...' }}
+      </div>
     </div>
 
     <!-- Bottom Manual Command & Path Inspector (Resizable Height) -->
@@ -58,7 +110,7 @@
           class="mb-path-input"
         />
         <button class="dk-btn" @click="copyPath" title="复制该资源路径">复制</button>
-        <button class="dk-btn" @click="insertToEditor" title="将该资源语句插入测试脚本">入脚本</button>
+        <button class="dk-btn" @click="insertToEditor" title="插入到当前脚本">插入</button>
       </div>
 
       <!-- Command Execution Form Forwarded Through Center -->
@@ -79,7 +131,7 @@
           :disabled="cmdBusy"
           @click="executeManualCommand"
         >
-          {{ cmdBusy ? '中心编排端转发执行中...' : '经中心编排控制端转发执行' }}
+          {{ cmdBusy ? '执行中…' : '执行' }}
         </button>
         <div v-if="cmdFeedback" class="cmd-feedback" :class="{ ok: cmdOk, err: !cmdOk }">
           {{ cmdFeedback }}
@@ -139,6 +191,44 @@ import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizab
 
 const store = useTestPlatformStore()
 const pickedNode = ref(store.selectedNodeName)
+const domainFilter = ref<'all' | 'sut' | 'station'>('all')
+const treeKeyword = ref('')
+
+function filterTreeBranch(node: TreeNode, parentPath: string, kwLower: string, dom: 'all' | 'sut' | 'station'): TreeNode | null {
+  const rawName = node.resourceName || node.name || ''
+  const curPath = node.path ? node.path : parentPath ? `${parentPath}/${rawName}` : `/${rawName}`
+
+  if (dom === 'sut' && curPath.includes('/测试站组件')) return null
+  if (dom === 'station' && curPath.includes('/被测软件')) return null
+
+  const selfMatchesKw = !kwLower || rawName.toLowerCase().includes(kwLower) || curPath.toLowerCase().includes(kwLower)
+  if (!Array.isArray(node.children) || node.children.length === 0) {
+    if (dom === 'sut' && !curPath.includes('/被测软件')) return null
+    if (dom === 'station' && !curPath.includes('/测试站组件')) return null
+    return selfMatchesKw ? node : null
+  }
+
+  const nextChildren: TreeNode[] = []
+  for (const ch of node.children) {
+    const kept = filterTreeBranch(ch, curPath === '/' ? '' : curPath, kwLower, dom)
+    if (kept) nextChildren.push(kept)
+  }
+
+  if (nextChildren.length > 0) {
+    return { ...node, children: nextChildren }
+  }
+  if (selfMatchesKw && (dom === 'all' || (dom === 'sut' && curPath.includes('/被测软件')) || (dom === 'station' && curPath.includes('/测试站组件')))) {
+    return { ...node, children: [] }
+  }
+  return null
+}
+
+const filteredTree = computed<TreeNode | null>(() => {
+  if (!store.currentTree) return null
+  const kw = treeKeyword.value.toLowerCase()
+  if (domainFilter.value === 'all' && !kw) return store.currentTree
+  return filterTreeBranch(store.currentTree, '', kw, domainFilter.value)
+})
 const showHistory = ref(false)
 const dockRef = ref<HTMLElement | null>(null)
 
@@ -181,13 +271,13 @@ function isTableType(type: string): boolean {
 }
 
 function formatCompactTypeTag(node: TreeNode): string {
-  if (node.resourceType === 'Command') return '[施测指令]'
+  if (node.resourceType === 'Command') return '指令'
   if (node.resourceType === 'Attribute') {
-    return node.readOnly === false ? '[可写属性]' : '[只读属性]'
+    return '属性'
   }
-  if (isTableType(node.resourceType)) return '[数据表]'
-  if (node.resourceType === 'RefNode') return '[引用节点]'
-  return '[资源目录]'
+  if (isTableType(node.resourceType)) return '数据表'
+  if (node.resourceType === 'RefNode') return '引用'
+  return '目录'
 }
 
 function typeBadgeClass(node: TreeNode): string {
@@ -631,5 +721,127 @@ async function executeManualCommand() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tree-filter-bar {
+  padding: 6px 10px 8px;
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.domain-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.dom-pill {
+  flex: 1;
+  padding: 3px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 4px;
+  border: 1px solid var(--border-light);
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dom-pill.active {
+  background: #E6F0FD;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+}
+
+.dom-pill.sut.active {
+  background: #EFF6FF;
+  border-color: #60A5FA;
+  color: #1D4ED8;
+}
+
+.dom-pill.station.active {
+  background: #F0FDF4;
+  border-color: #86EFAC;
+  color: #15803D;
+}
+
+.tree-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.tree-search-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 24px 0 8px;
+  font-size: 11.5px;
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  background: #FFFFFF;
+  color: var(--text-primary);
+}
+
+.tree-search-clear {
+  position: absolute;
+  right: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 14px;
+  cursor: pointer;
+}
+</style>
+
+<style scoped>
+.dock-hdr {
+  background: #FFFFFF !important;
+  height: 40px;
+  padding: 0 12px !important;
+}
+.dk-btn {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: #475569 !important;
+}
+.dk-btn:hover {
+  background: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+.tree-filter-bar {
+  background: #FFFFFF !important;
+  padding: 6px 10px 8px !important;
+}
+.domain-pills {
+  background: #F1F5F9;
+  padding: 2px;
+  border-radius: 6px;
+  gap: 2px !important;
+}
+.dom-pill {
+  border: none !important;
+  background: transparent !important;
+  color: #64748B !important;
+  border-radius: 4px !important;
+  padding: 4px 6px !important;
+  font-weight: 500 !important;
+}
+.dom-pill.active,
+.dom-pill.sut.active,
+.dom-pill.station.active {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+.mb-type {
+  background: #F1F5F9 !important;
+  color: #475569 !important;
+  border: 1px solid #E2E8F0 !important;
+  font-weight: 500 !important;
 }
 </style>

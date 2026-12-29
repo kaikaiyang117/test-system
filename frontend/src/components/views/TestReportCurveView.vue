@@ -17,7 +17,7 @@
       :style="{ width: effectiveRunsSidebarWidth + 'px' }"
     >
       <div class="side-hdr">
-        <strong>测试运行批次</strong>
+        <strong>运行记录</strong>
         <div class="side-hdr-actions">
           <button
             class="cmp-toggle-btn"
@@ -26,7 +26,7 @@
             title="开启或关闭跨批次定量指标与三层判定结论对比"
             @click="toggleCompareMode"
           >
-            批次对比
+            对比
           </button>
           <button class="mini-refresh" title="刷新历史测试运行批次" @click="store.loadRunHistory()">
             刷新
@@ -58,7 +58,7 @@
           <div class="rc-top">
             <span class="live-dot-wrap">
               <span class="live-dot" :class="{ pulse: Boolean(store.activeRun.running) }"></span>
-              <strong>实时运行批次</strong>
+              <strong>当前运行</strong>
             </span>
             <span class="rc-verdict" :class="'tone-' + resolveVerdictDisplay(store.activeRun).codeTone">
               {{ store.activeRun.running ? '采样进行中' : resolveVerdictDisplay(store.activeRun).codeLabel }}
@@ -71,7 +71,7 @@
           </div>
           <div class="live-jump-row">
             <button class="jump-monitor-btn" @click.stop="enterLiveMonitorConsole">
-              进入监控台 →
+              查看运行 →
             </button>
           </div>
         </div>
@@ -85,7 +85,7 @@
             :class="{ active: batchCategory === 'formal' }"
             @click="batchCategory = 'formal'"
           >
-            正式业务批次
+            业务测试
             <span class="cnt-pill">{{ formalRunsCountLabel }}</span>
           </button>
           <button
@@ -93,7 +93,7 @@
             :class="{ active: batchCategory === 'all' }"
             @click="batchCategory = 'all'"
           >
-            全部记录
+            全部
             <span class="cnt-pill">{{ store.runHistory.length }}</span>
           </button>
         </div>
@@ -103,7 +103,7 @@
             v-model="batchSearchQuery"
             type="text"
             class="batch-search-input"
-            placeholder="搜索用例名 / 批次号 / 备注..."
+            placeholder="搜索记录…"
           />
           <button
             v-if="batchSearchQuery"
@@ -132,7 +132,7 @@
               :class="{ active: verdictFilter === 'pass' }"
               @click="verdictFilter = 'pass'"
             >
-              仅达标
+              通过
             </button>
             <button
               type="button"
@@ -140,7 +140,7 @@
               :class="{ active: verdictFilter === 'abnormal' }"
               @click="verdictFilter = 'abnormal'"
             >
-              仅异常
+              异常
             </button>
           </div>
           <button
@@ -155,7 +155,7 @@
         </div>
 
         <div v-if="isCompareMode" class="cmp-hint-strip">
-          <span>勾选任意 2 个批次对比（基准 A vs 对比 B）</span>
+          <span>勾选任意 2 个对比（基准 A vs 对比 B）</span>
         </div>
       </div>
 
@@ -230,7 +230,7 @@
 
               <div class="rc-top">
                 <span class="rc-name" :title="sanitizeDisplayText(r.case_name)">
-                  {{ sanitizeDisplayText(r.case_name) }}
+                  {{ formatConciseCaseTitle(r.case_name) }}
                 </span>
                 <span
                   class="rc-verdict"
@@ -322,9 +322,9 @@
     <main class="report-main" v-if="isCompareMode">
       <section class="cmp-header-card">
         <div class="cmp-hdr-left">
-          <h2 class="rep-title">跨批次对比评估面板</h2>
+          <h2 class="rep-title">批次对比</h2>
           <p class="rep-sub">
-            并排比对两个测试运行批次的三层递进判定结论、执行通过率与核心定量评估指标变化
+            对比两个运行批次的断言通过情况与定量指标变化
           </p>
         </div>
         <div class="cmp-hdr-right">
@@ -386,7 +386,7 @@
                 {{ formatFullDateTime(compareDetailA.run.start_epoch_ms) }}
               </div>
               <div class="slot-meta">
-                施测扰动: {{ summarizePerturbations(compareDetailA.stepLogs) }}
+                测试条件: {{ summarizePerturbations(compareDetailA.stepLogs) }}
               </div>
             </template>
             <div v-else class="slot-empty">尚未选择基准批次 A（请在左侧列表勾选或点击 A）</div>
@@ -419,7 +419,7 @@
                 {{ formatFullDateTime(compareDetailB.run.start_epoch_ms) }}
               </div>
               <div class="slot-meta">
-                施测扰动: {{ summarizePerturbations(compareDetailB.stepLogs) }}
+                测试条件: {{ summarizePerturbations(compareDetailB.stepLogs) }}
               </div>
             </template>
             <div v-else class="slot-empty">尚未选择对比批次 B（请在左侧列表勾选或点击 B）</div>
@@ -429,7 +429,7 @@
         <!-- Side-by-Side Overview & 3-Layer Progressive Verdict Comparison Table -->
         <section class="panel-card">
           <div class="sec-hdr">
-            <strong>测试概况与三层递进判定结论对比</strong>
+            <strong>批次结果对比</strong>
           </div>
           <div class="tbl-wrap">
             <table class="rep-table cmp-table">
@@ -471,7 +471,7 @@
                     </span>
                     <span v-else class="text-dim">无备注</span>
                   </td>
-                  <td class="text-dim">实验方案 / 施测工况标注</td>
+                  <td class="text-dim">备注说明</td>
                 </tr>
                 <tr>
                   <td class="dim-col">开始执行时间</td>
@@ -549,7 +549,7 @@
         <!-- Quantitative Computed Metrics Alignment Table -->
         <section class="panel-card">
           <div class="sec-hdr">
-            <strong>核心定量评估指标对齐对比表（Δ = 对比批次 B − 基准批次 A）</strong>
+            <strong>定量指标对比（Δ = B − A）</strong>
           </div>
           <div class="tbl-wrap">
             <table class="rep-table cmp-table">
@@ -578,7 +578,7 @@
                 </tr>
                 <tr v-if="alignedCompareMetrics.length === 0">
                   <td colspan="7" class="empty-td">
-                    当前所选两个测试批次均未包含专项定量评估指标（如定位跟踪误差 RMSE/MAE 或故障恢复耗时），可选择包含评估规则的正式业务批次进行定量指标比对。
+                    当前所选两个测试批次均未包含专项定量评估指标（如定位跟踪误差 RMSE/MAE 或故障恢复耗时），可选择包含评估规则的业务测试进行定量指标比对。
                   </td>
                 </tr>
               </tbody>
@@ -603,13 +603,13 @@
               >
                 {{ currentVerdictInfo.codeLabel }}
               </span>
-              <span class="cat-badge" :class="'cat-' + currentVerdictInfo.categoryTone">
+              <span v-if="currentVerdictInfo.categoryTone === 'sys'" class="cat-badge" :class="'cat-' + currentVerdictInfo.categoryTone">
                 {{ currentVerdictInfo.categoryLabel }}
               </span>
               <span v-if="isLiveMode" class="live-tag">
                 {{ store.activeRun.running ? '● 实时采集中' : '实时运行快照' }}
               </span>
-              <h2 class="rep-title">{{ sanitizeDisplayText(displayRunSummary.case_name) }}</h2>
+              <h2 class="rep-title" :title="sanitizeDisplayText(displayRunSummary.case_name)">{{ formatConciseCaseTitle(displayRunSummary.case_name) }}</h2>
 
               <!-- Header Batch Remark Pill / Add Button -->
               <span
@@ -642,15 +642,15 @@
                   class="baseline-cfg-btn"
                   :class="{ active: showBaselinePopover }"
                   :aria-expanded="showBaselinePopover"
-                  title="自定义或开关定量评估指标的参考基线阈值（实时更新指标卡片与导出报告）"
+                  title="自定义或开关定量评估指标的参考参考阈值（实时更新指标卡片与导出报告）"
                   @click="showBaselinePopover = !showBaselinePopover"
                 >
-                  <UiIcon name="sliders" :size="13" /> 基线阈值
+                  <UiIcon name="sliders" :size="13" /> 参考阈值
                 </button>
 
                 <div v-if="showBaselinePopover" class="baseline-popover">
                   <div class="bl-pop-hdr">
-                    <strong>定量评估参考基线设置</strong>
+                    <strong>参考阈值设置</strong>
                     <button
                       type="button"
                       class="bl-pop-close"
@@ -751,7 +751,7 @@
                 @click="handleExportMarkdown"
                 title="导出包含三层递进判定结论、定量评估指标对标、分阶段业务核查与时序记录的评定报告"
               >
-                <UiIcon name="download" :size="12" /> 导出评定报告 (.md)
+                <UiIcon name="download" :size="12" /> 导出报告 (.md)
               </button>
               <button
                 class="exp-btn"
@@ -759,7 +759,7 @@
                 :disabled="displaySamples.length === 0"
                 title="导出带 UTF-8 BOM 的多节点原始采样序列 CSV 文件"
               >
-                <UiIcon name="download" :size="12" /> 导出采样数据 (.csv)
+                <UiIcon name="download" :size="12" /> 导出数据 (.csv)
               </button>
             </div>
           </div>
@@ -832,7 +832,7 @@
                 <strong class="tabular-nums">{{ participatingNodes.length || '-' }} 个</strong>
               </span>
               <span class="kpi-chip kpi-scenario" :title="perturbationSummary">
-                <span class="kpi-lbl">施测工况</span>
+                <span class="kpi-lbl">测试条件</span>
                 <strong>{{ perturbationSummary }}</strong>
               </span>
             </div>
@@ -846,7 +846,7 @@
                 @click="showEngineDetails = !showEngineDetails"
                 title="展开或收起批次号、参测节点清单及时钟同步等底层调度信息"
               >
-                {{ showEngineDetails ? '收起调度信息 ▴' : '批次与调度信息 ▾' }}
+                {{ showEngineDetails ? '收起详情 ▴' : '批次详情 ▾' }}
               </button>
             </div>
           </div>
@@ -951,7 +951,7 @@
                 :class="{ active: activeEvidenceTab === 'curve' }"
                 @click="activeEvidenceTab = 'curve'"
               >
-                核心业务与状态曲线
+                指标曲线
               </button>
               <button
                 role="tab"
@@ -960,7 +960,7 @@
                 :class="{ active: activeEvidenceTab === 'swimlane' }"
                 @click="activeEvidenceTab = 'swimlane'"
               >
-                跨节点执行泳道复盘
+                时间线回放
               </button>
               <button
                 role="tab"
@@ -969,7 +969,7 @@
                 :class="{ active: activeEvidenceTab === 'resource' }"
                 @click="activeEvidenceTab = 'resource'"
               >
-                节点实例资源开销
+                资源开销
                 <span v-if="resourceMetricSeries.length > 0" class="tab-mini-cnt tabular-nums">
                   {{ resourceNodeStats.length }}
                 </span>
@@ -982,7 +982,7 @@
                 :class="{ active: activeEvidenceTab === 'outcomes' }"
                 @click="activeEvidenceTab = 'outcomes'"
               >
-                时效区间判定表
+                断言明细
                 <span
                   class="tab-mini-cnt tabular-nums"
                   :class="{ 'is-warn': itemOutcomeAbnormalCount > 0 }"
@@ -997,7 +997,7 @@
           <div class="chart-controls" v-if="activeEvidenceTab === 'curve'">
             <label class="evt-chk" title="根据步骤日志在横轴标注关键事件虚线与故障持续区间浅色背景带">
               <input type="checkbox" v-model="showEventAnnotations" />
-              <span>事件与故障区间标注</span>
+              <span>显示故障区间</span>
             </label>
 
             <div class="seg-group" v-if="isLiveMode">
@@ -1037,14 +1037,14 @@
                 :class="{ active: scaleMode === 'normalized' }"
                 @click="scaleMode = 'normalized'"
               >
-                0~1 归一化对比
+                归一化
               </button>
               <button
                 class="seg-btn"
                 :class="{ active: scaleMode === 'dual' }"
                 @click="scaleMode = 'dual'"
               >
-                左右双纵轴
+                双纵轴
               </button>
             </div>
 
@@ -1055,17 +1055,17 @@
               title="导出带标题与图例的 2x 高清白底论文插图 PNG"
               @click="handleExportCurvePng"
             >
-              <UiIcon name="download" :size="12" /> 导出曲线 (.png)
+              <UiIcon name="download" :size="12" /> 导出图片
             </button>
           </div>
         </div>
 
-        <!-- Sub-tab 1: 核心业务与状态曲线 (Default Active) -->
+        <!-- Sub-tab 1: 指标曲线 (Default Active) -->
         <div v-if="activeEvidenceTab === 'curve'" class="evidence-pane">
           <div class="series-bar" v-if="displayMetricSeries.length > 0">
             <div class="series-quick-bar">
               <span class="sq-label">
-                已选曲线 {{ activeCheckedSeriesCount }}/{{ displayMetricSeries.length }}（默认智能聚焦核心代表指标）：
+                显示指标 ({{ activeCheckedSeriesCount }}/{{ displayMetricSeries.length }})
               </span>
               <div class="sq-actions">
                 <button
@@ -1078,13 +1078,13 @@
                   <UiIcon name="search" :size="12" /> 已局部放大 [{{ (zoomRangeMs.startMs / 1000).toFixed(1) }}s ~ {{ (zoomRangeMs.endMs / 1000).toFixed(1) }}s] · 重置全时段
                 </button>
                 <span v-else class="curve-interact-hint">
-                  悬停十字读数 · 横向框选放大时段
+                  
                 </span>
                 <button class="quick-filter-btn" @click="applyCoreSeriesPreset">
-                  仅看核心指标
+                  重置选线
                 </button>
                 <button class="quick-filter-btn" @click="applyAllBusinessSeriesPreset">
-                  全选业务指标
+                  全选
                 </button>
               </div>
             </div>
@@ -1100,7 +1100,7 @@
                   derived: s.node_name === '中心评估指标'
                 }"
                 :style="{
-                  borderColor: enabledSeries[seriesKey(s)] ? seriesColor(idx) : 'var(--border-light)'
+                  borderColor: enabledSeries[seriesKey(s)] ? '#CBD5E1' : '#E2E8F0'
                 }"
               >
                 <input
@@ -1434,7 +1434,7 @@
           </div>
         </div>
 
-        <!-- Sub-tab 2: 跨节点执行泳道复盘 -->
+        <!-- Sub-tab 2: 时间线回放 -->
         <div v-else-if="activeEvidenceTab === 'swimlane'" class="evidence-pane swimlane-pane">
           <MultiNodeSwimlaneTimeline
             mode="runtime"
@@ -1445,11 +1445,11 @@
           />
         </div>
 
-        <!-- Sub-tab 3: 节点实例资源开销 -->
+        <!-- Sub-tab 3: 资源开销 -->
         <div v-else-if="activeEvidenceTab === 'resource'" class="evidence-pane resource-pane">
           <template v-if="resourceNodeStats.length > 0">
             <div class="res-sub-title">
-              <strong>各参测节点业务实例 CPU 与内存统计表</strong>
+              <strong>节点资源占用统计表</strong>
               <span class="res-sub-hint">自动聚合运行期采集的业务实例（容器 / 原生进程 / 服务单元）与节点主机 CPU（%）及内存（MB / %）开销</span>
             </div>
 
@@ -1485,7 +1485,7 @@
             <!-- Dedicated Dual-Axis Resource Overhead SVG Curve (Left: CPU %, Right: Memory MB) -->
             <div class="res-chart-block" v-if="resourcePlottedLines.length > 0">
               <div class="res-chart-hdr">
-                <strong>业务实例与节点资源开销双轴时序曲线（左轴：CPU 占用率 % · 右轴：内存开销 MB）</strong>
+                <strong>资源占用双轴时序曲线（左轴：CPU 占用率 % · 右轴：内存开销 MB）</strong>
                 <div class="res-legend-list">
                   <label
                     v-for="(rs, rIdx) in resourceChartSeries"
@@ -1605,7 +1605,7 @@
           </div>
         </div>
 
-        <!-- Sub-tab 4: 时效区间判定表 (Progressive Disclosure for 6-state & [Δt_min, Δt_max] interval table) -->
+        <!-- Sub-tab 4: 断言明细 (Progressive Disclosure for 6-state & [Δt_min, Δt_max] interval table) -->
         <div v-else-if="activeEvidenceTab === 'outcomes'" class="evidence-pane outcomes-pane">
           <div class="outcomes-toolbar">
             <div class="outcomes-summary-chips">
@@ -1690,7 +1690,7 @@
                           !row.execInfo.isExecuted
                             ? '— 未核验'
                             : !row.raw.stimulus_valid
-                              ? '✗ 施测无效'
+                              ? '✗ 指令未生效'
                               : row.raw.functional_pass
                                 ? '✓ 达标'
                                 : '✗ 未达标'
@@ -1763,12 +1763,12 @@
       <section class="panel-card checklist-section">
         <div class="sec-hdr">
           <div class="hdr-left">
-            <strong>分阶段执行操作与断言核查明细</strong>
+            <strong>分阶段执行明细</strong>
             <span class="checklist-hint">（点击任意阶段展开具体步骤与断言记录；存在异常的阶段自动展开）</span>
           </div>
           <label class="raw-debug-toggle">
             <input type="checkbox" v-model="showRawDebugDetails" />
-            <span>显示底层路径与原始求值明细</span>
+            <span>显示原始求值表达式</span>
           </label>
         </div>
 
@@ -1843,7 +1843,7 @@
               <!-- Stage Execution Steps Checklist -->
               <div v-if="stg.steps.length > 0" class="chk-sub-group">
                 <div class="chk-group-title">
-                  节点施测与协同控制操作（{{ stg.passedStepCount }}/{{ stg.steps.length }} 步完成）
+                  执行控制步骤（{{ stg.passedStepCount }}/{{ stg.steps.length }} 步完成）
                 </div>
                 <div class="chk-items-list">
                   <div
@@ -1873,7 +1873,7 @@
               </div>
 
               <div v-if="stg.totalCount === 0" class="chk-empty-row">
-                该阶段无施测操作与断言核查记录。
+                该阶段无步骤或断言记录。
               </div>
             </div>
           </div>
@@ -1913,6 +1913,7 @@ import {
 } from '@/utils/reportExporter'
 import {
   sanitizeDisplayText,
+  formatConciseCaseTitle,
   shortMetricDisplayName,
   inferMetricUnit,
   isResourceOverheadMetric,
@@ -2150,7 +2151,7 @@ function resetBenchmarkToDefaults() {
   )
   const u = defs.spatialUnit || 'm'
   pushToast({
-    title: '已恢复当前集群默认参考基线阈值',
+    title: '已恢复当前集群默认参考参考阈值',
     detail: `RMSE ≤ ${defs.rmseMaxM}${u} · MAE ≤ ${defs.maeMaxM}${u} · 峰值 ≤ ${defs.peakErrorMaxM}${u} · 检出 ≤ ${defs.detectMaxMs}ms · 恢复 ≤ ${defs.recoveryMaxMs}ms`,
     tone: 'info',
     durationMs: 2800
@@ -3191,7 +3192,7 @@ const failureRootCause = computed(() => {
   if (firstFailedStep && (!firstFailedAssertion || firstFailedStep.stage === '环境准备')) {
     return {
       tone: isAmberWarn ? 'amber' : 'red',
-      badge: cat === 'TEST_SYSTEM_EXCEPTION' || v === 'ENV_ERROR' ? '施测/环境异常根因' : '步骤执行失败根因',
+      badge: cat === 'TEST_SYSTEM_EXCEPTION' || v === 'ENV_ERROR' ? '环境异常原因' : '步骤执行失败根因',
       headline: `${firstFailedStep.stage || '测试执行'}阶段节点操作未成功完成`,
       stage: firstFailedStep.stage || '测试执行',
       node: sanitizeDisplayText(firstFailedStep.node_name || '中心控制端'),
@@ -4291,7 +4292,7 @@ const renderedEventMarkers = computed(() => {
       sawCleanupStart = true
       rawMarkers.push({
         elapsedMs: tMs,
-        label: '环境清理与恢复',
+        label: '环境清理',
         color: '#16A34A',
         tooltip: `[${s.step_id}] 进入环境清理阶段 @ ${(tMs / 1000).toFixed(2)}s`
       })
@@ -4441,9 +4442,9 @@ const stageChecklists = computed<StageChecklistGroup[]>(() => {
       Number.isFinite(minStart) && maxEnd >= minStart ? Math.max(sumDur, maxEnd - minStart) : sumDur
     const durationSecText = `${(spanMs / 1000).toFixed(1)}s`
 
-    let summaryText = '无施测操作或核查记录'
+    let summaryText = '无步骤或断言记录'
     if (totalCount > 0 && failureCount === 0) {
-      summaryText = `${steps.length} 项操作与 ${assertions.length} 项核查全部通过 · 耗时 ${durationSecText}`
+      summaryText = `${steps.length} 项操作、${assertions.length} 项核查全部通过 · 耗时 ${durationSecText}`
     } else if (failureCount > 0) {
       summaryText = `检出 ${failureCount} 项未达标（共 ${steps.length} 项操作、${assertions.length} 项核查） · 耗时 ${durationSecText}`
     }
@@ -4582,7 +4583,7 @@ function handleExportCompareMarkdown() {
     benchmarkConfig: { ...benchmarkConfig },
     hasSimNode: clusterHasSimNode.value
   })
-  store.statusBanner = `已导出跨批次对比评定报告: ${fname}`
+  store.statusBanner = `已导出跨对比评定报告: ${fname}`
 }
 
 async function handleExportCurvePng() {
@@ -4685,16 +4686,16 @@ async function handleExportCurvePng() {
     const remark = getRunNote(run.run_id)
     const modeLabel =
       scaleMode.value === 'dual'
-        ? '左右双纵轴'
+        ? '双纵轴'
         : scaleMode.value === 'normalized'
-          ? '0~1 归一化对比'
+          ? '归一化'
           : '原始数值'
     const { minMs, maxMs } = xWindow.value
 
     ctx.fillStyle = '#0F172A'
     ctx.font = `700 15px ${fontStack}`
     ctx.fillText(
-      `${caseTitle}${remark ? ` [${remark}]` : ''} — 核心业务与状态时序曲线`,
+      `${caseTitle}${remark ? ` [${remark}]` : ''} — 关键指标时序曲线`,
       24,
       24
     )
@@ -7682,5 +7683,203 @@ async function handleExportCurvePng() {
   font-size: 11.5px;
   color: var(--text-secondary);
   line-height: 1.45;
+}
+</style>
+
+<style scoped>
+.reports-view {
+  background: #FFFFFF !important;
+}
+.runs-sidebar {
+  background: #F8FAFC !important;
+}
+.side-hdr {
+  background: transparent !important;
+  height: 42px !important;
+}
+.batch-filter-bar {
+  background: transparent !important;
+}
+.batch-seg {
+  background: #EEF2F6 !important;
+  border: none !important;
+  padding: 2px !important;
+  border-radius: 6px !important;
+}
+.batch-seg-btn {
+  border: none !important;
+  border-radius: 4px !important;
+  font-weight: 500 !important;
+}
+.batch-seg-btn.active {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
+}
+.cnt-pill {
+  background: transparent !important;
+  color: #64748B !important;
+  padding: 0 2px !important;
+}
+
+/* Calm Run Cards without bright green boxes on every row */
+.run-card {
+  background: #FFFFFF !important;
+  border-color: #E2E8F0 !important;
+  box-shadow: none !important;
+  padding: 8px 10px !important;
+}
+.run-card.active {
+  border-color: #1D6FE2 !important;
+  background: #FFFFFF !important;
+  box-shadow: 0 0 0 1px #1D6FE2 !important;
+}
+.rc-verdict {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rc-verdict::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94A3B8;
+}
+.rc-verdict.tone-pass { color: #15803D !important; }
+.rc-verdict.tone-pass::before { background: #16A34A; }
+.rc-verdict.tone-fail { color: #B91C1C !important; }
+.rc-verdict.tone-fail::before { background: #DC2626; }
+.rc-verdict.tone-warn,
+.rc-verdict.tone-late { color: #B45309 !important; }
+.rc-verdict.tone-warn::before,
+.rc-verdict.tone-late::before { background: #D97706; }
+
+/* Flat clean report main area without stacked card boxes */
+.report-main {
+  background: #FFFFFF !important;
+  padding: 16px 20px !important;
+  gap: 14px !important;
+}
+.panel-card {
+  border: 1px solid #E2E8F0 !important;
+  box-shadow: none !important;
+  border-radius: 8px !important;
+}
+
+/* Transform the 3 big green boxes into a sleek, compact, neutral horizontal check bar! */
+.verdict-pyramid-strip {
+  margin-top: 10px !important;
+  padding: 8px 12px !important;
+  background: #F8FAFC !important;
+  border: 1px solid #E2E8F0 !important;
+  border-radius: 6px !important;
+  gap: 12px !important;
+  align-items: center !important;
+}
+.verdict-layer-card {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px !important;
+  flex: 1 1 0 !important;
+}
+.vlc-top {
+  margin-bottom: 0 !important;
+  gap: 6px !important;
+  flex-shrink: 0;
+}
+.vlc-title {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #0F172A !important;
+  white-space: nowrap;
+}
+.layer-badge {
+  padding: 1px 6px !important;
+  border-radius: 4px !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  background: #FFFFFF !important;
+  border: 1px solid #E2E8F0 !important;
+}
+.layer-badge.lb-pass {
+  color: #15803D !important;
+  border-color: #BBF7D0 !important;
+  background: #F0FDF4 !important;
+}
+.layer-badge.lb-fail {
+  color: #B91C1C !important;
+  border-color: #FECACA !important;
+  background: #FEF2F2 !important;
+}
+.layer-badge.lb-warn {
+  color: #B45309 !important;
+  border-color: #FDE68A !important;
+  background: #FFFBEB !important;
+}
+.vlc-detail {
+  font-size: 11.5px !important;
+  color: #64748B !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vlc-arrow {
+  color: #CBD5E1 !important;
+  font-size: 12px !important;
+}
+
+/* Calm KPI strip without pill borders */
+.kpi-chip {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 10px 0 0 !important;
+  border-right: 1px solid #E2E8F0 !important;
+  border-radius: 0 !important;
+}
+.kpi-chip:last-child {
+  border-right: none !important;
+}
+
+/* Calm Curve Legend Chips without colored pill outlines */
+.series-pill,
+.curve-series-chip {
+  background: #F8FAFC !important;
+  border-color: #E2E8F0 !important;
+  box-shadow: none !important;
+}
+.axis-pill {
+  background: #F1F5F9 !important;
+  color: #475569 !important;
+  border: none !important;
+  font-weight: 500 !important;
+}
+</style>
+
+<style scoped>
+.hero-header-card {
+  border-left: 3px solid #10B981 !important;
+}
+.evidence-tab.active {
+  color: #1D4ED8 !important;
+  background: #FFFFFF !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
+}
+.add-note-mini-btn,
+.hdr-add-note-btn {
+  background: #F8FAFC !important;
+  border-color: #E2E8F0 !important;
+  color: #64748B !important;
 }
 </style>

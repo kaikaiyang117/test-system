@@ -13,7 +13,7 @@
       "label": "装配方案一 (艇端融合)",
       "tooltip": "将七节点协同集群重置为艇端融合实验基线",
       "confirm_title": "确认执行「装配方案一 (艇端融合)」集群重置？",
-      "description": "将 1号无人艇配置为编队前线融合核心，其余无人平台与岸基指挥节点按艇端融合拓扑协同。\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。",
+      "description": "将 1号无人艇配置为编队前线融合核心，其余无人平台、岸基指挥节点按艇端融合拓扑协同。\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。",
       "impact_detail": "受影响节点：7 个协同容器节点（岸基指挥节点、固定翼无人机、多旋翼无人机、1~3号无人艇、中继浮标节点）+ 仿真环境节点。",
       "confirm_text": "确认装配方案一",
       "progress_hint": "正在重置七节点容器状态与协同配置",
@@ -29,7 +29,7 @@
       "label": "装配方案二 (岸基融合)",
       "tooltip": "将七节点协同集群重置为岸基融合实验基线",
       "confirm_title": "确认执行「装配方案二 (岸基融合)」集群重置？",
-      "description": "将岸基指挥节点配置为中心集中融合核心，各无人艇与无人机前端采集上报。\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。",
+      "description": "将岸基指挥节点配置为中心集中融合核心，各无人艇、无人机前端采集上报。\n重置操作不可逆，将清空各节点当前会话缓存并重新加载协同配置。",
       "impact_detail": "受影响节点：7 个协同容器节点（岸基指挥节点、固定翼无人机、多旋翼无人机、1~3号无人艇、中继浮标节点）+ 仿真环境节点。",
       "confirm_text": "确认装配方案二",
       "progress_hint": "正在重置七节点容器状态与协同配置",
@@ -114,17 +114,30 @@
       "escorts": [
         {
           "slot_name": "北侧伴随阵位",
-          "candidate_platforms": ["1号无人艇"],
+          "candidate_platforms": [
+            "1号无人艇"
+          ],
           "status_col": "平台状态",
-          "exclude_statuses": ["fault", "offline", "drift"],
+          "exclude_statuses": [
+            "fault",
+            "offline",
+            "drift"
+          ],
           "desired_offset_east_m": 0.0,
           "desired_offset_north_m": 200.0
         },
         {
           "slot_name": "南侧伴随阵位",
-          "candidate_platforms": ["2号无人艇", "3号无人艇"],
+          "candidate_platforms": [
+            "2号无人艇",
+            "3号无人艇"
+          ],
           "status_col": "平台状态",
-          "exclude_statuses": ["fault", "offline", "drift"],
+          "exclude_statuses": [
+            "fault",
+            "offline",
+            "drift"
+          ],
           "desired_offset_east_m": 0.0,
           "desired_offset_north_m": -200.0
         }
@@ -145,7 +158,7 @@
       "fusion_sim_time_col": "sim_time_ms",
       "fusion_east_col": "east_m",
       "fusion_north_col": "north_m",
-      "reference_truth_json_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_reference_truth.json",
+      "reference_truth_json_path": "testcases/datasets/sc02_reference_truth.json",
       "truth_frames_key": "frames",
       "truth_sim_time_col": "sim_time_ms",
       "truth_east_col": "truth_east_m",
@@ -166,9 +179,9 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "VIS",
-      "category_label": "指挥指控节点",
-      "lane_color": "#15803D",
-      "role": "岸基任务指控与态势显控节点",
+      "category_label": "岸基指挥",
+      "lane_color": "#0D9488",
+      "role": "全域任务指控节点",
       "runtime": {
         "mode": "docker",
         "container": "crms-shore",
@@ -204,8 +217,8 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
-      "category_label": "空中侦察节点",
-      "lane_color": "#2563EB",
+      "category_label": "空中侦察",
+      "lane_color": "#6366F1",
       "role": "广域巡逻侦察节点",
       "runtime": {
         "mode": "docker",
@@ -235,8 +248,8 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
-      "category_label": "空中侦察节点",
-      "lane_color": "#2563EB",
+      "category_label": "空中查证",
+      "lane_color": "#8B5CF6",
       "role": "抵近光电查证节点",
       "runtime": {
         "mode": "docker",
@@ -267,9 +280,9 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
-      "category_label": "水面协同节点",
-      "lane_color": "#1D6FE2",
-      "role": "护航编队主领航与航迹融合节点",
+      "category_label": "水面领航",
+      "lane_color": "#2563EB",
+      "role": "编队领航融合节点",
       "runtime": {
         "mode": "docker",
         "container": "crms-usv-1",
@@ -307,9 +320,9 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
-      "category_label": "水面协同节点",
-      "lane_color": "#1D6FE2",
-      "role": "护航编队右翼协同节点",
+      "category_label": "水面伴随",
+      "lane_color": "#0284C7",
+      "role": "编队右翼伴随节点",
       "runtime": {
         "mode": "docker",
         "container": "crms-usv-2",
@@ -340,9 +353,9 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
-      "category_label": "水面协同节点",
-      "lane_color": "#1D6FE2",
-      "role": "护航编队左翼与备份接管节点",
+      "category_label": "水面替补",
+      "lane_color": "#3B82F6",
+      "role": "编队备用伴随节点",
       "runtime": {
         "mode": "docker",
         "container": "crms-usv-3",
@@ -373,9 +386,9 @@
       "host_ip": "127.0.0.1",
       "username": "mars",
       "type": "RPI",
-      "category_label": "通信中继节点",
-      "lane_color": "#14B8A6",
-      "role": "跨域通信链路中继节点",
+      "category_label": "通信中继",
+      "lane_color": "#0891B2",
+      "role": "海空链路中继节点",
       "runtime": {
         "mode": "docker",
         "container": "crms-relay",
@@ -402,16 +415,16 @@
       "slug": "simulator",
       "ip": "127.0.0.1",
       "host_ip": "127.0.0.1",
-      "username": "mars",
       "type": "SIM",
-      "category_label": "物理环境与真值源",
+      "category_label": "环境仿真",
       "lane_color": "#D97706",
-      "role": "战场物理环境仿真与客观真值采集节点",
+      "role": "三维战场仿真网关",
       "runtime": {
-        "mode": "process"
+        "mode": "remote"
       },
-      "simulator_root": "/home/mars/thesis-project/unmanned-cluster-simulator",
-      "default_scenario": "/home/mars/thesis-project/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
+      "transport_mode": "tcp_gateway",
+      "gateway_host": "127.0.0.1",
+      "gateway_port": 19090,
       "plugin_so": "libsim_replay_ext.so"
     }
   ]

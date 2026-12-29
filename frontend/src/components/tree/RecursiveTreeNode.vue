@@ -256,8 +256,8 @@ function isTableType(type: string): boolean {
 const compactTypeTag = computed(() => {
   const t = props.node.resourceType
   if (t === 'Attribute') return props.node.readOnly === false ? '[可写属性]' : '[只读属性]'
-  if (isTableType(t)) return '[数据表]'
-  if (t === 'Command') return '[施测指令]'
+  if (isTableType(t)) return '数据表'
+  if (t === 'Command') return '指令'
   return ''
 })
 

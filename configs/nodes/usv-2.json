@@ -5,9 +5,9 @@
   "host_ip": "127.0.0.1",
   "username": "mars",
   "type": "RPI",
-  "category_label": "水面协同节点",
-  "lane_color": "#1D6FE2",
-  "role": "护航编队右翼协同节点",
+  "category_label": "水面伴随",
+  "lane_color": "#0284C7",
+  "role": "编队右翼伴随节点",
   "runtime": {
     "mode": "docker",
     "container": "crms-usv-2",
@@ -47,7 +47,9 @@
   "center_host": "127.0.0.1",
   "center_tcp_port": 10087,
   "heartbeat_interval_ms": 5000,
-  "plugin_dir": "/home/mars/thesis-project/test-system/backend/build",
-  "crms_bridge_bin": "/home/mars/thesis-project/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
-  "simulator_repo": "/home/mars/thesis-project/unmanned-cluster-simulator"
+  "plugin_dir": "backend/build",
+  "crms_bridge_bin": "${SUT_ROOT}/connector/control-bridge/build/crms-control-bridge",
+  "station_subtrees": [
+    "subtrees/station_crms_runtime.subtree.json"
+  ]
 }

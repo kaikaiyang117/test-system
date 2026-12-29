@@ -160,7 +160,7 @@
         <template v-if="form.actionKind === 'wait_until'">
           <div class="form-grid-2">
             <div class="form-row">
-              <label>比较符与目标期望值</label>
+              <label>目标期望值</label>
               <div class="inline-pair">
                 <select v-model="form.op" class="op-sel">
                   <option value="==">==</option>
@@ -200,7 +200,7 @@
 
           <template v-else>
             <div class="form-row" v-if="form.op !== 'abs_diff_le'">
-              <label>比较运算符与期望值</label>
+              <label>目标期望值</label>
               <div class="inline-pair">
                 <select v-model="form.op" class="op-sel-wide">
                   <option value="==">== (等于)</option>
@@ -218,7 +218,7 @@
 
             <div class="form-grid-2" v-else>
               <div class="form-row">
-                <label>比较方式与误差阈值</label>
+                <label>允许误差阈值</label>
                 <div class="inline-pair">
                   <select v-model="form.op" class="op-sel-wide">
                     <option value="abs_diff_le">误差&lt;= (跨节点绝对误差)</option>

@@ -1,81 +1,103 @@
 <template>
   <div class="step1-workspace">
-    <!-- Top Environment Assembly & Quick Action Bar -->
-    <div class="assembly-topbar">
-      <div class="assembly-metrics">
-        <div class="readiness-pill" :class="{ ready: allNodesOnline }">
-          <span class="rp-dot"></span>
-          <span class="rp-label">受控节点在线</span>
-          <strong class="rp-val tabular-nums">{{ store.onlineNodeCount }} / {{ store.nodes.length }}</strong>
-        </div>
-
-        <div class="readiness-pill" :class="{ ready: allBusinessContainersRunning }">
-          <span class="rp-label">业务实例运行</span>
-          <strong class="rp-val tabular-nums">{{ runningBusinessContainerCount }} / {{ totalBusinessNodeCount }}</strong>
-        </div>
-
-        <div v-if="simNode" class="readiness-pill" :class="{ ready: simNodeOnline }">
-          <span class="rp-label">{{ simNode.name }}</span>
-          <strong class="rp-val">{{ simNodeStatusLabel }}</strong>
-        </div>
-
-        <div v-if="totalClusterFaults > 0" class="readiness-pill fault-warn">
-          <span class="rp-label">当前激活故障</span>
-          <strong class="rp-val tabular-nums">{{ totalClusterFaults }} 项</strong>
+    <!-- Sleek Single-Row Cluster Header -->
+    <header class="topo-flat-header">
+      <div class="tfh-left">
+        <h2 class="tfh-title">集群节点</h2>
+        <div class="tfh-stats tabular-nums">
+          <span class="tfh-stat">
+            <i class="st-dot" :class="allNodesOnline ? 'ok' : 'warn'"></i>
+            <span>{{ store.onlineNodeCount }}/{{ store.nodes.length }} 在线</span>
+          </span>
+          <span class="tfh-dot">·</span>
+          <span class="tfh-stat">
+            <span>{{ runningBusinessContainerCount }}/{{ totalBusinessNodeCount }} 服务运行</span>
+          </span>
+          <template v-if="simNode">
+            <span class="tfh-dot">·</span>
+            <span class="tfh-stat">
+              <span>{{ simNode.name }}：{{ simNodeStatusLabel }}</span>
+            </span>
+          </template>
+          <template v-if="totalClusterFaults > 0">
+            <span class="tfh-dot">·</span>
+            <span class="tfh-stat is-fault">
+              <i class="st-dot warn"></i>
+              <span>{{ totalClusterFaults }} 项激活故障</span>
+            </span>
+          </template>
         </div>
       </div>
 
-      <div class="assembly-actions">
-        <button
-          v-for="preset in store.assemblyPresets"
-          :key="preset.id"
-          class="asm-btn"
-          :disabled="Boolean(assemblyBusy)"
-          @click="runAssemblyPreset(preset)"
-          :title="preset.tooltip || preset.description || preset.label"
-        >
-          <span v-if="assemblyBusy === preset.id" class="btn-spinner"></span>
-          <span>{{ assemblyBusy === preset.id ? `${preset.label}执行中...` : preset.label }}</span>
-        </button>
+      <div class="tfh-right">
+        <!-- Environment Actions Consolidated Dropdown -->
+        <div ref="envMenuRef" class="env-menu-wrap">
+          <button
+            type="button"
+            class="asm-btn"
+            :disabled="Boolean(assemblyBusy) || probingAll"
+            @click="envMenuOpen = !envMenuOpen"
+          >
+            <span>{{ assemblyBusy ? '环境操作执行中…' : '环境操作' }}</span>
+            <span class="caret">▾</span>
+          </button>
+
+          <div v-if="envMenuOpen" class="env-dropdown" role="menu">
+            <template v-if="store.assemblyPresets.length > 0">
+              <div class="ed-group-lbl">环境初始化预设</div>
+              <button
+                v-for="preset in store.assemblyPresets"
+                :key="preset.id"
+                type="button"
+                class="ed-item"
+                @click="envMenuOpen = false; runAssemblyPreset(preset)"
+              >
+                {{ preset.label }}
+              </button>
+              <div class="ed-divider"></div>
+            </template>
+            <button
+              type="button"
+              class="ed-item"
+              @click="envMenuOpen = false; clearAllOnlineNodeFaults()"
+            >
+              清除全部故障
+            </button>
+            <button
+              type="button"
+              class="ed-item"
+              @click="envMenuOpen = false; probeAllClusterNodes()"
+            >
+              检查全部节点连接
+            </button>
+            <button
+              type="button"
+              class="ed-item"
+              @click="envMenuOpen = false; refreshTopologyAndTree()"
+            >
+              刷新状态
+            </button>
+          </div>
+        </div>
 
         <button
-          class="asm-btn warn-outline"
-          :disabled="Boolean(assemblyBusy)"
-          @click="clearAllOnlineNodeFaults"
-          title="并发向全部在线受控节点发送清除残留故障指令"
-        >
-          <span v-if="assemblyBusy === 'CLEAR'" class="btn-spinner"></span>
-          <span>{{ assemblyBusy === 'CLEAR' ? '清除故障中...' : '全节点清除残留故障' }}</span>
-        </button>
-
-        <span class="asm-sep" aria-hidden="true"></span>
-
-        <button
+          type="button"
           class="asm-btn"
           :disabled="Boolean(store.activeRun.running)"
           @click="store.openClusterConfigDrawer('edit', store.activeProfileId)"
-          title="可视化新增或编辑被测集群配置档、节点宿主运行模式与装配指标规则"
         >
-          集群与节点配置
+          节点配置
         </button>
 
         <button
-          class="asm-btn"
-          @click="showRightTree = !showRightTree"
-          title="显示或收起右侧节点资源树面板"
-        >
-          {{ showRightTree ? '收起资源树' : '展开资源树' }}
-        </button>
-
-        <button
+          type="button"
           class="cta-next-btn"
           @click="store.activeTab = 'editor'"
-          title="进入下一步：可视化流程图与测试脚本业务编排"
         >
-          进入业务编排 →
+          去编排 →
         </button>
       </div>
-    </div>
+    </header>
 
     <!-- Live Multi-Step Assembly / Fault-Clear Progress Bar -->
     <div v-if="assemblyBusy" class="assembly-progress-strip">
@@ -123,12 +145,7 @@
         <!-- Star Topology SVG Card -->
         <div class="topo-canvas-card" :style="{ flex: `0 0 calc(${effectiveTopoTopRatio}% - 5px)` }">
           <div class="card-hdr">
-            <div class="hdr-titles">
-              <strong>星型测试控制拓扑视图</strong>
-              <span class="sub-hint">
-                中心编排控制端统一汇聚 {{ store.nodes.length }} 个受控节点状态并转发施测指令，测试管理通道与被测业务链路隔离
-              </span>
-            </div>
+            <div class="hdr-titles"><strong>连接拓扑</strong></div>
             <div class="topo-hdr-actions">
               <div class="topo-zoom-group" role="group" aria-label="星型拓扑视图缩放与平移复位">
                 <button
@@ -166,7 +183,7 @@
                   复位
                 </button>
               </div>
-              <button class="refresh-btn" @click="refreshTopologyAndTree">刷新拓扑状态</button>
+              
             </div>
           </div>
 
@@ -206,38 +223,37 @@
                   :x2="pos.x"
                   :y2="pos.y"
                   :stroke="linkStrokeColor(pos.node)"
-                  :stroke-width="store.selectedNodeName === pos.node.name ? 2.4 : 1.5"
+                  :stroke-width="store.selectedNodeName === pos.node.name ? 1.8 : 1.15"
                   :stroke-dasharray="pos.node.online ? 'none' : '5,4'"
-                  :opacity="store.selectedNodeName === pos.node.name ? 0.95 : 0.72"
                 />
               </g>
 
-              <!-- Center Orchestration Hub -->
-              <circle cx="460" cy="210" r="82" fill="url(#hubGlowLight)" />
+              <!-- Center Orchestration Hub (Restrained Architectural Style) -->
               <g
                 class="hub-group"
                 tabindex="0"
                 role="button"
-                aria-label="中心编排控制端，点击检视全局汇总资源树"
+                aria-label="测试中心，点击检视全局汇总资源树"
                 @click="handleSelectTopoNode('ALL', false)"
                 @keydown.enter.prevent="handleSelectTopoNode('ALL', false)"
                 @keydown.space.prevent="handleSelectTopoNode('ALL', false)"
               >
                 <rect
-                  x="376"
-                  y="179"
-                  width="168"
-                  height="62"
+                  x="378"
+                  y="180"
+                  width="164"
+                  height="60"
                   rx="8"
-                  :fill="store.selectedNodeName === 'ALL' ? '#DBEAFE' : '#EFF6FF'"
-                  stroke="#1D6FE2"
-                  :stroke-width="store.selectedNodeName === 'ALL' ? 2.4 : 1.8"
+                  :fill="store.selectedNodeName === 'ALL' ? '#EFF6FF' : '#F8FAFC'"
+                  :stroke="store.selectedNodeName === 'ALL' ? '#2563EB' : '#94A3B8'"
+                  :stroke-width="store.selectedNodeName === 'ALL' ? 1.75 : 1.3"
                 />
-                <text x="460" y="205" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0F172A">
-                  中心编排控制端
+                <circle cx="425" cy="202" r="3.5" fill="#2563EB" />
+                <text x="466" y="206" text-anchor="middle" font-size="13" font-weight="700" fill="#0F172A">
+                  测试中心
                 </text>
-                <text x="460" y="225" text-anchor="middle" font-size="11" font-weight="500" fill="#1D6FE2">
-                  全局调度与状态汇聚
+                <text x="460" y="225" text-anchor="middle" font-size="10.8" font-weight="500" fill="#64748B">
+                  全局编排调度
                 </text>
               </g>
 
@@ -254,15 +270,16 @@
                 @keydown.space.prevent="handleSelectTopoNode(pos.node.name, true)"
               >
                 <rect
-                  :x="pos.x - 88"
+                  :x="pos.x - 92"
                   :y="pos.y - 33"
-                  width="176"
+                  width="184"
                   height="66"
                   rx="7"
-                  :fill="store.selectedNodeName === pos.node.name ? '#E6F0FD' : '#FFFFFF'"
+                  :fill="store.selectedNodeName === pos.node.name ? '#F8FAFF' : '#FFFFFF'"
                   :stroke="nodeStrokeColor(pos.node, pos.faults)"
-                  :stroke-width="store.selectedNodeName === pos.node.name ? 2.2 : 1.3"
+                  :stroke-width="store.selectedNodeName === pos.node.name ? 1.75 : 1.1"
                 />
+
 
                 <!-- Online Indicator -->
                 <circle
@@ -279,16 +296,16 @@
 
                 <!-- Role Badge Pill -->
                 <rect
-                  :x="pos.x + 32"
+                  :x="pos.x + 28"
                   :y="pos.y - 23"
-                  width="48"
-                  height="16"
+                  width="56"
+                  height="17"
                   rx="4"
                   :fill="typeBgColor(pos.node)"
                 />
                 <text
                   :x="pos.x + 56"
-                  :y="pos.y - 11.5"
+                  :y="pos.y - 11"
                   text-anchor="middle"
                   font-size="10.2"
                   font-weight="600"
@@ -299,7 +316,7 @@
 
                 <!-- Business Network IP -->
                 <text :x="pos.x - 76" :y="pos.y + 7" font-size="10.5" fill="#475569">
-                  业务网: {{ pos.node.ip }}
+                  {{ pos.node.ip }}
                 </text>
 
                 <!-- Container CPU% & Memory MB -->
@@ -347,21 +364,19 @@
         <div class="node-table-card">
           <div class="card-hdr">
             <div class="hdr-titles">
-              <strong>受控节点健康度与业务服务状态表</strong>
-              <span class="sub-hint">点击拓扑卡片或表格行，可在右侧面板检视节点资源树并下发单步施测指令</span>
-            </div>
+              <strong>节点列表</strong></div>
           </div>
           <div class="table-wrap">
             <table class="node-grid">
               <thead>
                 <tr>
                   <th>节点名称</th>
-                  <th>角色类型</th>
+                  <th>分类</th>
                   <th>节点职责</th>
-                  <th>业务网地址</th>
-                  <th>业务服务与实例状态</th>
+                  <th>地址</th>
+                  <th>运行状态</th>
                   <th>CPU / 内存占用</th>
-                  <th>在线状态</th>
+                  <th>连接</th>
                 </tr>
               </thead>
               <tbody>
@@ -393,7 +408,8 @@
                   <td class="svc-cell ellipsis-cell" :title="formatServiceStatus(n)">{{ formatServiceStatus(n) }}</td>
                   <td class="mono nowrap-cell">{{ fmtNodeCpu(n) }} / {{ fmtNodeMem(n) }}</td>
                   <td class="nowrap-cell">
-                    <span class="online-pill" :class="{ on: n.online }">
+                    <span class="calm-conn" :class="{ on: n.online }">
+                      <i class="st-dot" :class="n.online ? 'ok' : 'off'"></i>
                       {{ n.online ? '在线' : '离线' }}
                     </span>
                   </td>
@@ -404,23 +420,7 @@
         </div>
       </div>
 
-      <PaneSplitter
-        v-show="showRightTree"
-        direction="vertical"
-        title="左右拖拽调节右侧节点资源树面板宽度（双击恢复默认）"
-        @drag-start="onTreeSplitStart"
-        @drag-move="onTreeSplitMove"
-        @reset="resetRightTreeWidth"
-      />
 
-      <!-- Right Integrated Node Resource Tree & Manual Operation Panel -->
-      <div
-        v-show="showRightTree"
-        class="right-tree-shell"
-        :style="{ width: effectiveRightTreeWidth + 'px' }"
-      >
-        <NodeResourceManualPanel />
-      </div>
     </div>
   </div>
 </template>
@@ -428,19 +428,54 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
-import { forwardManualCommand } from '@/services/centerApi'
+import { forwardManualCommand, probeManagedNode } from '@/services/centerApi'
 import { unwrapVariant } from '@/services/variant'
 import { sanitizeDisplayText } from '@/utils/displayFormatters'
 import { requestConfirm, pushToast } from '@/utils/uxFeedback'
+import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 import type { ManagedNodeStatus, AssemblyPresetConfig } from '@/types/platform'
 import type { TreeNode } from '@/types/tree'
-import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.vue'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
 import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
 
 const store = useTestPlatformStore()
 
-const showRightTree = ref(true)
+const envMenuOpen = ref(false)
+const envMenuRef = ref<HTMLElement | null>(null)
+useDismissibleLayer(envMenuOpen, {
+  onClose: () => { envMenuOpen.value = false },
+  outsideContainerRef: envMenuRef,
+  restoreFocus: false
+})
+const probingAll = ref(false)
+
+async function probeAllClusterNodes() {
+  if (probingAll.value || store.nodes.length === 0) return
+  probingAll.value = true
+  try {
+    const results = await Promise.all(
+      store.nodes.map((n) =>
+        probeManagedNode(store.centerHost, {
+          node_name: n.name,
+          profile_id: store.activeProfileId
+        }).catch((e) => ({ ok: false, node_name: n.name, summary: String(e) }))
+      )
+    )
+    const onlineCnt = results.filter((r: any) => Boolean(r.online ?? r.agent_online)).length
+    const totalAttrs = results.reduce((acc: number, r: any) => acc + Number(r.sut_attr_count ?? r.resolved_attribute_count ?? 0), 0)
+    const totalCmds = results.reduce((acc: number, r: any) => acc + Number(r.station_cmd_count ?? r.resolved_command_count ?? 0), 0)
+    const warnNodes = results.filter((r: any) => Array.isArray(r.warnings) && r.warnings.length > 0)
+    const msg = `已完成 ${results.length} 个受控节点挂载探测：在线代理 ${onlineCnt}/${results.length}，汇聚只读属性 ${totalAttrs} 项、受控指令 ${totalCmds} 项${warnNodes.length > 0 ? `（${warnNodes.length} 个节点存在待关注提示）` : '，双目录子树全部就绪'}`
+    assemblyFeedback.value = { ok: onlineCnt === results.length, text: msg }
+    pushToast({
+      title: '全集群节点与子树挂载探测完成',
+      detail: msg,
+      tone: onlineCnt === results.length ? 'success' : 'warn'
+    })
+  } finally {
+    probingAll.value = false
+  }
+}
 const step1BodyRef = ref<HTMLElement | null>(null)
 const leftColRef = ref<HTMLElement | null>(null)
 const starSvgRef = ref<SVGSVGElement | null>(null)
@@ -815,8 +850,8 @@ const simNodeStatusLabel = computed(() => {
   const proc =
     findNodeSubAttrByLeaf(simNode.value.name, '仿真进程状态') ??
     resolveNodeInstanceState(simNode.value)
-  if (proc === 'running') return '在线 · 引擎运行中'
-  return '在线 · 守护就绪'
+  if (proc === 'running') return '运行中'
+  return '就绪'
 })
 
 const positionedNodes = computed(() => {
@@ -851,40 +886,31 @@ function hexToSoftBg(hex: string): string {
 }
 
 function typeBadge(n: ManagedNodeStatus): string {
-  const t = n.type || 'RPI'
-  if (t === 'VIS') return '显控指控'
-  if (t === 'SIM') return '仿真环境'
-  if (t === 'RPI') return '计算节点'
   const cat = (n.category_label || n.config?.category_label || '').trim().replace(/节点$/, '')
   if (cat) return cat.slice(0, 4)
-  return t.slice(0, 5)
+  const t = n.type || 'RPI'
+  if (t === 'VIS') return '岸基指挥'
+  if (t === 'SIM') return '环境仿真'
+  return '业务节点'
 }
 
-function typeBgColor(n: ManagedNodeStatus): string {
-  const t = n.type || 'RPI'
-  if (t === 'VIS') return '#DCFCE7'
-  if (t === 'SIM') return '#FEF3C7'
-  if (t === 'RPI') return '#EFF6FF'
-  return hexToSoftBg(resolveCustomHexColor(n))
+function typeBgColor(_n: ManagedNodeStatus): string {
+  return '#F1F5F9'
 }
 
-function typeTextColor(n: ManagedNodeStatus): string {
-  const t = n.type || 'RPI'
-  if (t === 'VIS') return '#15803D'
-  if (t === 'SIM') return '#B45309'
-  if (t === 'RPI') return '#1D6FE2'
-  return resolveCustomHexColor(n)
+function typeTextColor(_n: ManagedNodeStatus): string {
+  return '#475569'
 }
 
 function linkStrokeColor(n: ManagedNodeStatus): string {
-  if (!n.online) return '#CBD5E1'
-  if (store.selectedNodeName === n.name) return '#1D6FE2'
-  return '#3B82F6'
+  if (!n.online) return '#E2E8F0'
+  if (store.selectedNodeName === n.name) return '#2563EB'
+  return '#CBD5E1'
 }
 
 function nodeStrokeColor(n: ManagedNodeStatus, faults: number): string {
   if (!n.online) return '#EF4444'
-  if (store.selectedNodeName === n.name) return '#1D6FE2'
+  if (store.selectedNodeName === n.name) return '#2563EB'
   if (faults > 0) return '#F59E0B'
   return '#CBD5E1'
 }
@@ -929,8 +955,8 @@ function formatServiceStatus(n: ManagedNodeStatus): string {
     findNodeSubAttrByLeaf(n.name, '业务服务在线') ??
     findNodeSubAttrByLeaf(n.name, '服务在线')
   if (rawState === 'running') {
-    if (svcOnline === '1' || svcOnline === 'true') return sanitizeDisplayText('业务实例运行中 · 协同服务在线')
-    return sanitizeDisplayText('业务实例运行中 (running)')
+    if (svcOnline === '1' || svcOnline === 'true') return sanitizeDisplayText('运行中 · 服务正常')
+    return sanitizeDisplayText('运行中 (running)')
   }
   if (rawState === 'paused') {
     return '业务实例已暂停 (paused)'
@@ -1692,5 +1718,171 @@ async function clearAllOnlineNodeFaults() {
 .online-pill.on {
   background: #DCFCE7;
   color: #15803D;
+}
+</style>
+
+<style scoped>
+.step1-workspace {
+  background: #FFFFFF !important;
+}
+.topo-flat-header {
+  height: 42px;
+  min-height: 42px;
+  padding: 0 16px;
+  background: #FFFFFF;
+  border-bottom: 1px solid #E2E8F0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tfh-left,
+.tfh-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tfh-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0F172A;
+}
+.tfh-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #64748B;
+  margin-left: 6px;
+}
+.tfh-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tfh-stat.is-fault {
+  color: #B45309;
+  font-weight: 500;
+}
+.tfh-dot {
+  color: #CBD5E1;
+}
+.st-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94A3B8;
+  display: inline-block;
+}
+.st-dot.ok { background: #16A34A; }
+.st-dot.warn { background: #D97706; }
+.st-dot.off { background: #DC2626; }
+
+.env-menu-wrap {
+  position: relative;
+}
+.caret {
+  font-size: 10px;
+  color: #64748B;
+  margin-left: 3px;
+}
+.env-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 196px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.1);
+  padding: 5px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ed-group-lbl {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  color: #94A3B8;
+  font-weight: 500;
+}
+.ed-divider {
+  height: 1px;
+  background: #F1F5F9;
+  margin: 3px 0;
+}
+.ed-item {
+  text-align: left;
+  padding: 6px 9px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #1E293B;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ed-item:hover {
+  background: #F1F5F9;
+}
+
+.asm-btn {
+  height: 28px !important;
+  padding: 0 10px !important;
+  border-radius: 6px !important;
+  border: 1px solid #E2E8F0 !important;
+  background: #FFFFFF !important;
+  color: #1E293B !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+.asm-btn:hover:not(:disabled) {
+  background: #F8FAFC !important;
+  border-color: #CBD5E1 !important;
+}
+.cta-next-btn {
+  height: 28px !important;
+  padding: 0 11px !important;
+  border-radius: 6px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+/* Flat full-bleed split without box-in-box margins */
+.step1-body {
+  padding: 0 !important;
+  gap: 0 !important;
+  background: #FFFFFF !important;
+}
+.topo-canvas-card,
+.health-table-card {
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.card-hdr {
+  padding: 8px 16px !important;
+  background: #FFFFFF !important;
+  border-bottom: 1px solid #F1F5F9 !important;
+}
+.card-hdr strong {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #475569 !important;
+}
+.role-tag {
+  font-weight: 500 !important;
+  padding: 1px 7px !important;
+  border-radius: 4px !important;
+}
+.calm-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #64748B;
+}
+.calm-conn.on {
+  color: #0F172A;
 }
 </style>

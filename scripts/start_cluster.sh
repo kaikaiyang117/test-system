@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
+export NO_PROXY="127.0.0.1,localhost,172.28.0.0/16"
+export no_proxy="127.0.0.1,localhost,172.28.0.0/16"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${ROOT_DIR}/backend/build"

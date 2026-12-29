@@ -32,11 +32,11 @@ export function getNodeColor(nodeName: string, nodeObj?: ManagedNodeStatus | nul
 export function getNodeCategoryLabel(nodeName: string, nodeObj?: ManagedNodeStatus | null): string {
   const cfgLbl = nodeObj?.config?.category_label || nodeObj?.category_label
   if (typeof cfgLbl === 'string' && cfgLbl.trim()) return cfgLbl.trim()
-  if (nodeObj?.type === 'SIM') return '外部仿真节点'
-  if (nodeObj?.type === 'VIS') return '指控显控节点'
-  if (nodeObj?.type === 'RPI') return '边缘执行节点'
-  if (nodeName === '全局编排判定') return '中心条件与编排'
-  return '受控执行节点'
+  if (nodeObj?.type === 'SIM') return '仿真节点'
+  if (nodeObj?.type === 'VIS') return '指挥节点'
+  if (nodeObj?.type === 'RPI') return '执行节点'
+  if (nodeName === '全局编排判定') return '全局条件判定'
+  return '业务节点'
 }
 
 export function pickDefaultNodeName(nodeOptions: string[], preferred?: string): string {
@@ -521,24 +521,24 @@ export function buildThreeLayerVerdictSteps(
     return [
       {
         layer: 1,
-        title: '第一层：施测与观测有效性',
+        title: '步骤执行',
         status: 'running',
-        badgeText: '执行采集中',
+        badgeText: '运行中',
         detailText: `已完成步骤 ${passedSteps}/${totalSteps} · 实时样本 ${sampleCount} 点`
       },
       {
         layer: 2,
-        title: '第二层：被测业务功能正确性',
+        title: '功能断言',
         status: 'running',
-        badgeText: '实时核查中',
+        badgeText: '检查中',
         detailText: `已核查断言 ${passedAssertions}/${totalAssertions}`
       },
       {
         layer: 3,
-        title: '第三层：被测业务响应时效性',
+        title: '响应时限',
         status: 'running',
-        badgeText: '待完成评估',
-        detailText: '等待执行阶段限时与扩展观察窗口结束'
+        badgeText: '待检查',
+        detailText: '等待限时条件判定结束'
       }
     ]
   }
@@ -549,32 +549,32 @@ export function buildThreeLayerVerdictSteps(
 
   if (isSysException) {
     const codeMap: Record<string, string> = {
-      ENV_SETUP_FAILED: '环境准备阶段异常，未进入被测业务缺陷归因',
-      NODE_OFFLINE: '受控节点离线中断，施测条件不完整',
-      TIMELINE_CONFLICT: '施测时间窗口超界冲突，运行结果无效',
-      USER_CANCELLED: '人工取消测试任务并已触发清理恢复'
+      ENV_SETUP_FAILED: '环境初始化失败，测试提前终止',
+      NODE_OFFLINE: '节点连接中断，测试提前终止',
+      TIMELINE_CONFLICT: '时间窗口约束冲突，测试未完成',
+      USER_CANCELLED: '已手动停止并执行环境清理'
     }
     return [
       {
         layer: 1,
-        title: '第一层：施测与观测有效性',
+        title: '步骤执行',
         status: code === 'USER_CANCELLED' ? 'warn' : 'fail',
-        badgeText: code === 'USER_CANCELLED' ? '人工终止' : '施测或环境异常',
-        detailText: codeMap[code] || '环境准备或施测通道异常（未进入业务缺陷归因）'
+        badgeText: code === 'USER_CANCELLED' ? '人工终止' : '环境异常',
+        detailText: codeMap[code] || '环境或通道异常，未进入业务判定'
       },
       {
         layer: 2,
-        title: '第二层：被测业务功能正确性',
+        title: '功能断言',
         status: 'skipped',
-        badgeText: '未进入判定',
-        detailText: '前置施测有效性未通过，不归因为被测软件功能缺陷'
+        badgeText: '未执行',
+        detailText: '因环境异常跳过业务断言检查'
       },
       {
         layer: 3,
-        title: '第三层：被测业务响应时效性',
+        title: '响应时限',
         status: 'skipped',
-        badgeText: '未进入判定',
-        detailText: '前置阶段终止，未执行时效合规评估'
+        badgeText: '未执行',
+        detailText: '前置检查未完成，跳过时限检查'
       }
     ]
   }
@@ -582,10 +582,10 @@ export function buildThreeLayerVerdictSteps(
   // 第一层通过
   const layer1: ThreeLayerVerdictStep = {
     layer: 1,
-    title: '第一层：施测与观测有效性',
+    title: '步骤执行',
     status: 'pass',
     badgeText: '有效',
-    detailText: `步骤完成 ${passedSteps}/${totalSteps} · 采集有效样本 ${sampleCount} 点`
+    detailText: `步骤完成 ${passedSteps}/${totalSteps} · 采样 ${sampleCount} 点`
   }
 
   const isFuncFail =
@@ -597,27 +597,27 @@ export function buildThreeLayerVerdictSteps(
       layer1,
       {
         layer: 2,
-        title: '第二层：被测业务功能正确性',
+        title: '功能断言',
         status: 'fail',
-        badgeText: '业务功能未达标',
-        detailText: `断言通过 ${passedAssertions}/${totalAssertions}，存在未满足的业务状态核查项`
+        badgeText: '未通过',
+        detailText: `断言通过 ${passedAssertions}/${totalAssertions}，存在未通过的断言项`
       },
       {
         layer: 3,
-        title: '第三层：被测业务响应时效性',
+        title: '响应时限',
         status: 'skipped',
-        badgeText: '未进入判定',
-        detailText: '业务核心功能未达标，不进入时效合规评定'
+        badgeText: '未执行',
+        detailText: '断言未通过，跳过时限检查'
       }
     ]
   }
 
   const layer2: ThreeLayerVerdictStep = {
     layer: 2,
-    title: '第二层：被测业务功能正确性',
+    title: '功能断言',
     status: 'pass',
-    badgeText: '功能合格',
-    detailText: `核心业务功能断言通过 (${passedAssertions}/${totalAssertions})`
+    badgeText: '通过',
+    detailText: `断言全部通过 (${passedAssertions}/${totalAssertions})`
   }
 
   if (code === 'FAIL_TIMEOUT_LATE') {
@@ -626,10 +626,10 @@ export function buildThreeLayerVerdictSteps(
       layer2,
       {
         layer: 3,
-        title: '第三层：被测业务响应时效性',
+        title: '响应时限',
         status: 'warn',
-        badgeText: '超时晚恢复违约',
-        detailText: '功能在扩展观察期内恢复，但超出考核规定响应时限'
+        badgeText: '超时恢复',
+        detailText: '状态已恢复，但超出规定响应时限'
       }
     ]
   }
@@ -639,10 +639,10 @@ export function buildThreeLayerVerdictSteps(
     layer2,
     {
       layer: 3,
-      title: '第三层：被测业务响应时效性',
+      title: '响应时限',
       status: 'pass',
-      badgeText: '按时合规达标',
-      detailText: '全部限时响应、持续保持与时间窗口均在规定时限内完成'
+      badgeText: '合规',
+      detailText: '各项响应耗时均在设定时限内'
     }
   ]
 }
@@ -928,4 +928,44 @@ export function isFormalBusinessRun(
     return true
   }
   return (r.total_steps ?? 0) >= 2
+}
+
+
+const CONCISE_CASE_MAP: Record<string, { code: string; title: string }> = {
+  tc01_cluster_baseline_health: { code: 'TC-01', title: '集群基线健康检查' },
+  tc02_full_coop_mission_normal: { code: 'TC-02', title: '协同围控常规流程测试' },
+  tc03_usv2_disconnect_backup_takeover: { code: 'TC-03', title: '伴随艇掉线替补接管测试' },
+  tc04_basic_service_unload_reload: { code: 'TC-04', title: '业务服务在线热重启测试' },
+  tc05_weak_network_delay_loss: { code: 'TC-05', title: '弱网环境航迹保持测试' },
+  tc06_timeline_event_driven_guard: { code: 'TC-06', title: '时序窗口事件触发测试' },
+  sc01_cluster_lifecycle_and_migration: { code: 'SC-01', title: '融合服务跨节点迁移验证' },
+  sc02_offline_replay_cross_deployment: { code: 'SC-02', title: '多源离线报文回放验证' },
+  sc03_closed_loop_full_coop_1x: { code: 'SC-03', title: '等速闭环协同围控验证' },
+  sc04_runtime_fault_takeover_and_compound_netem: { code: 'SC-04', title: '复合弱网动态接管验证' }
+}
+
+export function extractCaseCodeAndTitle(
+  rawName?: string | null,
+  caseId?: string | null
+): { code: string; title: string; isScenario: boolean } {
+  const cid = (caseId || '').trim().replace(/\.tdsl$/i, '')
+  if (cid && CONCISE_CASE_MAP[cid]) {
+    const hit = CONCISE_CASE_MAP[cid]
+    return { code: hit.code, title: hit.title, isScenario: hit.code.startsWith('SC') }
+  }
+  const name = sanitizeDisplayText(rawName || '').trim()
+  for (const v of Object.values(CONCISE_CASE_MAP)) {
+    if (name === v.title || name === `${v.code} ${v.title}`) {
+      return { code: v.code, title: v.title, isScenario: v.code.startsWith('SC') }
+    }
+  }
+  const m = cid.match(/^([a-zA-Z]{2,4})(\d{1,3})/)
+  const code = m ? `${m[1].toUpperCase()}-${m[2].padStart(2, '0')}` : ''
+  const shortTitle = name ? (name.length > 16 ? name.slice(0, 16) + '…' : name) : (cid || '未命名脚本')
+  return { code, title: shortTitle, isScenario: code.startsWith('SC') }
+}
+
+export function formatConciseCaseTitle(rawName?: string | null, caseId?: string | null): string {
+  const { code, title } = extractCaseCodeAndTitle(rawName, caseId)
+  return code ? `${code} ${title}` : title
 }

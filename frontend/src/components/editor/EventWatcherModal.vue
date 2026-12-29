@@ -17,7 +17,7 @@
         <div class="modal-body">
           <!-- Section 1: Watcher Identity, Stage, Monitor Node & Delay -->
           <div class="sec-box">
-            <div class="sec-title">1. 状态监听与触发条件配置</div>
+            <div class="sec-title">1. 触发条件配置</div>
 
             <div class="form-grid-2">
               <div class="form-row">
@@ -181,7 +181,7 @@
           <template v-if="form.actionKind === 'assert'">
             <div class="form-grid-2" v-if="form.assertOp !== 'abs_diff_le'">
               <div class="form-row">
-                <label>断言比较符与期望值</label>
+                <label>目标期望值</label>
                 <div class="inline-pair">
                   <select v-model="form.assertOp" class="op-sel">
                     <option value="==">==</option>
@@ -217,7 +217,7 @@
 
             <div class="form-grid-2" v-else>
               <div class="form-row">
-                <label>比较方式与误差阈值</label>
+                <label>允许误差阈值</label>
                 <div class="inline-pair">
                   <select v-model="form.assertOp" class="op-sel">
                     <option value="abs_diff_le">误差&lt;=</option>

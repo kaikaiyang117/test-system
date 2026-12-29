@@ -1,7 +1,7 @@
 {
   "subtree_id": "crms_foundation",
   "default_mount": "被测软件/基础支撑软件",
-  "description": "CRMS 分布式基础支撑软件运行状态与邻居订阅连接状态表",
+  "description": "采集服务在线状态、已加载服务清单及节点订阅表",
   "resources": [
     {
       "kind": "Attribute",
@@ -9,7 +9,10 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/服务在线" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/服务在线"
+      }
     },
     {
       "kind": "Attribute",
@@ -17,7 +20,11 @@
       "data_type": "String",
       "default_value": "",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/部署变体" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "/root/global/岸基指挥节点/岸基指挥节点/协同任务/任务指挥/融合节点",
+        "transform": "fusion_node_to_variant"
+      }
     },
     {
       "kind": "Attribute",
@@ -25,7 +32,10 @@
       "data_type": "String",
       "default_value": "",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/已加载服务列表" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/运行服务"
+      }
     },
     {
       "kind": "Attribute",
@@ -33,7 +43,11 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/活跃服务数" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/运行服务",
+        "transform": "csv_count"
+      }
     },
     {
       "kind": "Attribute",
@@ -41,7 +55,10 @@
       "data_type": "String",
       "default_value": "",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/最近互操作脚本" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/运行服务"
+      }
     },
     {
       "kind": "Attribute",
@@ -49,18 +66,34 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "业务服务/互操作执行计数" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/服务在线"
+      }
     },
     {
       "kind": "DataTable",
       "name": "订阅连接状态表",
       "row_limit": 32,
       "columns": [
-        ["对端节点", "String"],
-        ["通信地址", "String"],
-        ["连接状态", "String"]
+        [
+          "对端节点",
+          "String"
+        ],
+        [
+          "通信地址",
+          "String"
+        ],
+        [
+          "连接状态",
+          "String"
+        ]
       ],
-      "binding": { "handler": "crms_neighbor_table", "source_path": "/root/global" }
+      "binding": {
+        "handler": "crms_neighbor_table",
+        "source_path": "/root/global"
+      }
     }
-  ]
+  ],
+  "title": "基础服务运行状态"
 }

@@ -5,9 +5,9 @@
   "host_ip": "127.0.0.1",
   "username": "mars",
   "type": "RPI",
-  "category_label": "水面协同节点",
-  "lane_color": "#1D6FE2",
-  "role": "护航编队主领航与航迹融合节点",
+  "category_label": "水面领航",
+  "lane_color": "#2563EB",
+  "role": "编队领航融合节点",
   "runtime": {
     "mode": "docker",
     "container": "crms-usv-1",
@@ -43,7 +43,7 @@
           "read_only": true,
           "binding": {
             "handler": "crms_http_attr",
-            "source_path": "/root/global/岸基指挥节点/岸基指挥节点/多源航迹融合/融合状态/服务进程号"
+            "source_path": "/root/global/岸基指挥节点/岸基指挥节点/协同任务/航迹融合/激活序号"
           }
         }
       ]
@@ -70,7 +70,9 @@
   "center_host": "127.0.0.1",
   "center_tcp_port": 10087,
   "heartbeat_interval_ms": 5000,
-  "plugin_dir": "/home/mars/thesis-project/test-system/backend/build",
-  "crms_bridge_bin": "/home/mars/thesis-project/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
-  "simulator_repo": "/home/mars/thesis-project/unmanned-cluster-simulator"
+  "plugin_dir": "backend/build",
+  "crms_bridge_bin": "${SUT_ROOT}/connector/control-bridge/build/crms-control-bridge",
+  "station_subtrees": [
+    "subtrees/station_crms_runtime.subtree.json"
+  ]
 }

@@ -2,7 +2,7 @@
   "subtree_id": "track_fusion",
   "service_name": "TrackFusionService",
   "default_mount": "被测软件/业务功能服务/多源航迹融合",
-  "description": "多源航迹融合服务可观测子树（跨艇端 V1 与岸基 V2 宿主复用）",
+  "description": "采集融合目标坐标、建航状态、融合源数及融合航迹表",
   "resources": [
     {
       "kind": "Attribute",
@@ -10,7 +10,10 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "多源航迹融合/融合状态/服务进程号" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/航迹融合/激活序号"
+      }
     },
     {
       "kind": "Attribute",
@@ -18,7 +21,10 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "多源航迹融合/融合状态/融合航迹已建立" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/航迹融合/航迹已建立"
+      }
     },
     {
       "kind": "Attribute",
@@ -26,7 +32,10 @@
       "data_type": "String",
       "default_value": "",
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "多源航迹融合/融合状态/融合航迹编号" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/航迹融合/融合航迹号"
+      }
     },
     {
       "kind": "Attribute",
@@ -34,7 +43,10 @@
       "data_type": "Double",
       "default_value": 0.0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "多源航迹融合/融合状态/融合东向坐标" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/航迹融合/融合东向"
+      }
     },
     {
       "kind": "Attribute",
@@ -42,7 +54,10 @@
       "data_type": "Double",
       "default_value": 0.0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "多源航迹融合/融合状态/融合北向坐标" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/航迹融合/融合北向"
+      }
     },
     {
       "kind": "Attribute",
@@ -50,7 +65,10 @@
       "data_type": "Double",
       "default_value": 0.0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "多源航迹融合/融合状态/融合置信度" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/航迹融合/融合置信度"
+      }
     },
     {
       "kind": "Attribute",
@@ -58,25 +76,65 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "多源航迹融合/融合状态/融合更新次数" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/航迹融合/更新次数"
+      }
     },
     {
       "kind": "DataTable",
       "name": "融合航迹表",
       "row_limit": 60,
       "columns": [
-        ["sim_time_ms", "Int"],
-        ["fused_track_id", "String"],
-        ["host_node", "String"],
-        ["source_count", "Int"],
-        ["sources", "String"],
-        ["east_m", "Double"],
-        ["north_m", "Double"],
-        ["vel_east_mps", "Double"],
-        ["vel_north_mps", "Double"],
-        ["confidence", "Double"]
+        [
+          "sim_time_ms",
+          "Int"
+        ],
+        [
+          "fused_track_id",
+          "String"
+        ],
+        [
+          "host_node",
+          "String"
+        ],
+        [
+          "source_count",
+          "Int"
+        ],
+        [
+          "sources",
+          "String"
+        ],
+        [
+          "east_m",
+          "Double"
+        ],
+        [
+          "north_m",
+          "Double"
+        ],
+        [
+          "vel_east_mps",
+          "Double"
+        ],
+        [
+          "vel_north_mps",
+          "Double"
+        ],
+        [
+          "confidence",
+          "Double"
+        ]
       ],
-      "binding": { "handler": "crms_http_table", "source_path": "多源航迹融合/融合航迹表" }
+      "binding": {
+        "handler": "crms_http_table",
+        "source_path": "协同任务/航迹融合/融合航迹表",
+        "column_map": {
+          "timestamp_ms": "sim_time_ms"
+        }
+      }
     }
-  ]
+  ],
+  "title": "多源航迹融合"
 }

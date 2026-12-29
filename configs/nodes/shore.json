@@ -5,9 +5,9 @@
   "host_ip": "127.0.0.1",
   "username": "mars",
   "type": "VIS",
-  "category_label": "指挥指控节点",
-  "lane_color": "#15803D",
-  "role": "岸基任务指控与态势显控节点",
+  "category_label": "岸基指挥",
+  "lane_color": "#0D9488",
+  "role": "全域任务指控节点",
   "runtime": {
     "mode": "docker",
     "container": "crms-shore",
@@ -48,7 +48,7 @@
           "read_only": true,
           "binding": {
             "handler": "crms_http_attr",
-            "source_path": "/root/global/1号无人艇/1号无人艇/业务服务/已加载服务列表",
+            "source_path": "/root/global/1号无人艇/1号无人艇/协同任务/运行服务",
             "transform": "csv_count"
           }
         },
@@ -60,7 +60,7 @@
           "read_only": true,
           "binding": {
             "handler": "crms_http_attr",
-            "source_path": "/root/global/1号无人艇/1号无人艇/多源航迹融合/融合状态/服务进程号"
+            "source_path": "/root/global/1号无人艇/1号无人艇/协同任务/航迹融合/激活序号"
           }
         }
       ]
@@ -69,6 +69,7 @@
     "subtrees/track_fusion.subtree.json"
   ],
   "station_subtrees": [
+    "subtrees/station_crms_runtime.subtree.json",
     "subtrees/station_shore_commands.subtree.json"
   ],
   "expected_services": [
@@ -81,7 +82,6 @@
   "center_host": "127.0.0.1",
   "center_tcp_port": 10087,
   "heartbeat_interval_ms": 5000,
-  "plugin_dir": "/home/mars/thesis-project/test-system/backend/build",
-  "crms_bridge_bin": "/home/mars/thesis-project/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
-  "simulator_repo": "/home/mars/thesis-project/unmanned-cluster-simulator"
+  "plugin_dir": "backend/build",
+  "crms_bridge_bin": "${SUT_ROOT}/connector/control-bridge/build/crms-control-bridge"
 }

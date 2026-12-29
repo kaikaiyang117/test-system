@@ -6,7 +6,7 @@
       </svg>
     </div>
     <span class="cmd-name">{{ sanitizeDisplayText(node.resourceName) }}</span>
-    <span class="cmd-tag">[施测指令]</span>
+    <span class="cmd-tag">指令</span>
     <span class="cmd-status" :class="statusClass">{{ node.execStatus ?? 'idle' }}</span>
   </div>
 </template>

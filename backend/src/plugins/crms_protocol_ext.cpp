@@ -33,6 +33,7 @@
 #include <httplib.h>
 #include "common/logger.hpp"
 #include "common/resource_descriptor_loader.hpp"
+#include "common/source_time_normalizer.hpp"
 #include "common/time_utils.hpp"
 #include "node/drivers/http_port_driver.hpp"
 
@@ -455,23 +456,17 @@ public:
             }
         }
 
-        tree.registerAttribute(bridge_status_path_, "String", "待连接", true);
-        tree.registerAttribute(input_ctrl_path_ + "/最近回放总帧数", "Int", int64_t{0}, true);
-        tree.registerAttribute(input_ctrl_path_ + "/最近回放首帧源端时刻ms", "Int", int64_t{0}, true);
-        tree.registerAttribute(input_ctrl_path_ + "/最近回放末帧源端时刻ms", "Int", int64_t{0}, true);
-        tree.registerDataTable(input_ctrl_path_ + "/回放帧写入记录表", {
-            {"frame_idx", "Int"},
-            {"sim_time_ms", "Int"},
-            {"source_write_epoch_ms", "Int"},
-            {"packet_count", "Int"},
-            {"target_channel", "String"}
-        });
-
         static const std::unordered_set<std::string> kAllowedHandlers = {
             "crms_http_attr",
             "crms_http_table",
             "crms_neighbor_table",
-            "crms_cli_template"
+            "crms_cli_template",
+            "crms_bridge_status",
+            "crms_raw_stmt_cmd",
+            "crms_http_read_cmd",
+            "crms_service_start_cmd",
+            "crms_service_stop_cmd",
+            "crms_interop_cmd"
         };
 
         if (ResourceDescriptorLoader::hasTwoLevelDescriptors(cfg_)) {
@@ -497,13 +492,21 @@ public:
                 return false;
             }
             registerDescriptorBindings(report);
+            for (const auto& [cpath, _] : dynamic_service_lock_cmds_) {
+                const std::string param_key = dynamic_service_lock_cmds_[cpath];
+                tree.setCommandLockResolver(cpath, [this, cpath, param_key](const nlohmann::json& args) {
+                    return resolveServiceLockPrefixes(
+                        cpath, args.is_object() ? args.value(param_key, "") : "");
+                });
+            }
+            if (!has_bridge_status_decl_) {
+                tree.registerAttribute(bridge_status_path_, "String", "待连接", true);
+            }
         } else {
+            tree.registerAttribute(bridge_status_path_, "String", "待连接", true);
             setupWatchedAttributesFromLegacyConfig(tree);
             setupWatchedTablesFromLegacyConfig(tree);
-        }
-
-        setupStandardCommands(tree);
-        if (!ResourceDescriptorLoader::hasTwoLevelDescriptors(cfg_)) {
+            setupStandardCommands(tree);
             setupLegacyCustomCommands(tree);
         }
 
@@ -579,7 +582,12 @@ public:
                     const int dtype_code = vobj.value("type", 13);
                     nlohmann::json decoded = decodeCrmsPodBase64(b64, dtype_code);
                     if (containsForbiddenTruth(decoded)) continue;
-                    if (wa.transform == "csv_count") {
+                    if (wa.transform == "fusion_node_to_variant") {
+                        const std::string fn = trimWhitespace(jsonScalarToPlain(decoded));
+                        if (fn == "岸基指挥节点") decoded = "V2";
+                        else if (!fn.empty()) decoded = "V1";
+                        else decoded = "";
+                    } else if (wa.transform == "csv_count") {
                         const std::string csv = trimWhitespace(jsonScalarToPlain(decoded));
                         int64_t cnt = 0;
                         if (!csv.empty()) {
@@ -639,6 +647,7 @@ private:
         std::string source_full_path;
         std::string local_path;
         int row_limit = 60;
+        nlohmann::json binding = nlohmann::json::object();
     };
 
     void resetHttpClientLocked() {
@@ -741,13 +750,17 @@ private:
                         decl.binding.value("transform", "")
                     });
                 }
+            } else if (decl.kind == ResourceKind::Attribute && handler == "crms_bridge_status") {
+                bridge_status_path_ = decl.canonical_path;
+                has_bridge_status_decl_ = true;
             } else if (decl.kind == ResourceKind::DataTable && handler == "crms_http_table") {
                 const std::string src = decl.binding.value("source_path", "");
                 if (!src.empty()) {
                     watched_tables_.push_back({
                         resolveSourcePath(src),
                         decl.canonical_path,
-                        decl.row_limit
+                        decl.row_limit,
+                        decl.binding
                     });
                 }
             } else if (decl.kind == ResourceKind::DataTable && handler == "crms_neighbor_table") {
@@ -758,6 +771,150 @@ private:
 
     CommandHandler bindDescriptorCommand(const ResolvedResourceDecl& decl, ResourceTree& tree) {
         const std::string handler = decl.binding.value("handler", "");
+        if (handler == "crms_raw_stmt_cmd") {
+            return [this](const nlohmann::json& args) -> CommandResult {
+                if (containsForbiddenTruth(args)) {
+                    return {false, "安全拦截：禁止向被测节点写入仿真真值字段", {}};
+                }
+                std::string sql = args.value("sql_cmd", "");
+                if (sql.empty()) return {false, "sql_cmd 不能为空", {}};
+                auto [rc, out] = runOneShotBridge({
+                    bridge_bin_, "--host", host_ip_,
+                    "--port", std::to_string(cli_port_),
+                    "--app-name", "thesis_cmd_" + slug_,
+                    "--cmd", sql
+                });
+                try {
+                    auto j = nlohmann::json::parse(out);
+                    if (containsForbiddenTruth(j)) {
+                        return {false, "安全拦截：返回结果包含禁止的客观真值字段", {}};
+                    }
+                    bool ok = j.value("ok", rc == 0);
+                    return {ok, j.value("detail_message", ok ? "资源控制语句执行成功" : "资源控制语句执行失败"), j};
+                } catch (...) {
+                    return {rc == 0, out.empty() ? "执行失败" : out, {{"raw", out}}};
+                }
+            };
+        }
+        if (handler == "crms_http_read_cmd") {
+            return [this](const nlohmann::json& args) -> CommandResult {
+                if (containsForbiddenTruth(args)) {
+                    return {false, "安全拦截：禁止在节点查询中使用真值关键字", {}};
+                }
+                std::string rpath = args.value("resource_path", "");
+                if (rpath.empty()) return {false, "resource_path 不能为空", {}};
+                const int core_port = (rest_port_ > 0) ? rest_port_ : cli_port_;
+                if (webview_http_port_ <= 0 || !HttpPortDriver::probeTcpPort(host_ip_, core_port, 150)) {
+                    return {false, "读取路径超时或节点未连接: " + rpath, {}};
+                }
+                nlohmann::json doc;
+                WebviewQueryState qst;
+                {
+                    std::lock_guard<std::mutex> lk(poll_mtx_);
+                    qst = queryWebviewResourceLocked(rpath, doc);
+                }
+                if (qst == WebviewQueryState::TransportError) {
+                    return {false, "读取路径失败或显控查询接口不可达: " + rpath, {}};
+                }
+                if (qst == WebviewQueryState::ResourceNotExist) {
+                    return {false, "目标资源路径不存在: " + rpath, {{"status", "Resource_not_exist"}}};
+                }
+                if (containsForbiddenTruth(doc)) {
+                    return {false, "安全拦截：读取结果包含禁止的客观真值字段", {}};
+                }
+                nlohmann::json out = {{"path", rpath}, {"type", doc.value("type", 0)}};
+                if (doc.value("type", 0) == 1101 && doc.contains("value") && doc["value"].is_object()) {
+                    out["value"] = decodeCrmsPodBase64(
+                        doc["value"].value("data", ""),
+                        doc["value"].value("type", 13));
+                } else {
+                    out["raw"] = doc;
+                }
+                return {true, "读取完成: " + rpath, out};
+            };
+        }
+        if (handler == "crms_service_start_cmd") {
+            dynamic_service_lock_cmds_[decl.canonical_path] = "service_spec";
+            const std::string spec_tpl = decl.binding.value(
+                "lib_spec_template", "${service_name}=/opt/crms-dut/lib/lib${service_name}.so");
+            return [this, &tree, spec_tpl](const nlohmann::json& args) -> CommandResult {
+                if (containsForbiddenTruth(args)) {
+                    return {false, "安全拦截：禁止向被测节点写入仿真真值字段", {}};
+                }
+                std::string spec = args.value("service_spec", "");
+                if (spec.empty()) return {false, "service_spec 不能为空", {}};
+                if (spec.find('=') == std::string::npos && spec.find('/') == std::string::npos) {
+                    spec = replaceAll(spec_tpl, "${service_name}", spec);
+                }
+                auto [rc, out] = runOneShotBridge({
+                    bridge_bin_, "--host", host_ip_,
+                    "--port", std::to_string(cli_port_),
+                    "--app-name", "thesis_cmd_" + slug_,
+                    "--start-service", spec
+                });
+                forceImmediateRefresh(tree);
+                try {
+                    auto j = nlohmann::json::parse(out);
+                    bool ok = j.value("ok", rc == 0);
+                    return {ok, ok ? ("已启动基础服务: " + spec) : j.value("detail_message", out), j};
+                } catch (...) {
+                    return {rc == 0, out, {{"raw", out}}};
+                }
+            };
+        }
+        if (handler == "crms_service_stop_cmd") {
+            dynamic_service_lock_cmds_[decl.canonical_path] = "service_name";
+            return [this, &tree](const nlohmann::json& args) -> CommandResult {
+                if (containsForbiddenTruth(args)) {
+                    return {false, "安全拦截：禁止向被测节点写入仿真真值字段", {}};
+                }
+                std::string sname = args.value("service_name", "");
+                if (sname.empty()) return {false, "service_name 不能为空", {}};
+                auto [rc, out] = runOneShotBridge({
+                    bridge_bin_, "--host", host_ip_,
+                    "--port", std::to_string(cli_port_),
+                    "--app-name", "thesis_cmd_" + slug_,
+                    "--stop-service", sname
+                });
+                forceImmediateRefresh(tree);
+                try {
+                    auto j = nlohmann::json::parse(out);
+                    bool ok = j.value("ok", rc == 0);
+                    return {ok, ok ? ("已停止基础服务: " + sname) : j.value("detail_message", out), j};
+                } catch (...) {
+                    return {rc == 0, out, {{"raw", out}}};
+                }
+            };
+        }
+        if (handler == "crms_interop_cmd") {
+            return [this](const nlohmann::json& args) -> CommandResult {
+                if (containsForbiddenTruth(args)) {
+                    return {false, "安全拦截：禁止向互操作脚本传入仿真真值字段", {}};
+                }
+                std::string sname = args.value("script_name", "");
+                if (sname.empty()) return {false, "script_name 不能为空", {}};
+                std::vector<std::string> cmd = {
+                    bridge_bin_, "--host", host_ip_,
+                    "--port", std::to_string(cli_port_),
+                    "--interop-port", std::to_string(interop_port_),
+                    "--app-name", "thesis_cmd_" + slug_,
+                    "--run-script", sname
+                };
+                std::string pk = args.value("param_key", "");
+                if (!pk.empty()) {
+                    cmd.push_back("--script-param");
+                    cmd.push_back(pk + "=" + args.value("param_val", ""));
+                }
+                auto [rc, out] = runOneShotBridge(cmd);
+                try {
+                    auto j = nlohmann::json::parse(out);
+                    bool ok = j.value("ok", rc == 0);
+                    return {ok, ok ? ("互操作脚本已触发: " + sname) : j.value("detail_message", out), j};
+                } catch (...) {
+                    return {rc == 0, out, {{"raw", out}}};
+                }
+            };
+        }
         if (handler != "crms_cli_template") {
             return nullptr;
         }
@@ -934,6 +1091,18 @@ private:
                     } else {
                         row_obj[cname] = row_cells[ci];
                     }
+                }
+                if (wt.binding.contains("column_map") && wt.binding["column_map"].is_object()) {
+                    for (auto mit = wt.binding["column_map"].begin(); mit != wt.binding["column_map"].end(); ++mit) {
+                        const std::string src_col = mit.key();
+                        const std::string dst_col = mit.value().is_string() ? mit.value().get<std::string>() : "";
+                        if (!dst_col.empty() && row_obj.contains(src_col) && !row_obj.contains(dst_col)) {
+                            row_obj[dst_col] = row_obj[src_col];
+                        }
+                    }
+                }
+                if (row_obj.contains("timestamp_ms") && !row_obj.contains("sim_time_ms")) {
+                    row_obj["sim_time_ms"] = row_obj["timestamp_ms"];
                 }
                 if (containsForbiddenTruth(row_obj)) continue;
                 raw_rows.push_back(std::move(row_obj));
@@ -1221,21 +1390,7 @@ private:
             },
             "通过互操作端口触发节点预置互操作脚本", {base_path_}, 30000, "non_idempotent");
 
-        tree.registerCommand(
-            input_ctrl_path_ + "/加载并同步回放本地数据包",
-            {
-                {"dataset_path", "String", "", "本地预录 JSONL 数据包文件路径"},
-                {"interval_ms", "Int", 1000, "相邻回放帧周期 (ms)"},
-                {"target_input_table", "String", "", "可选本地输入数据表路径；为空或为 sim_port 时写入节点本地观测接入端口"},
-                {"max_frames", "Int", 0, "最大回放逻辑帧数 (0 表示回放全部帧)"}
-            },
-            [this, &tree](const nlohmann::json& args) -> CommandResult {
-                return executeLocalPacketReplay(tree, args);
-            },
-            "读取本地预录 JSONL 数据包并按单调时钟周期同步注入节点本地观测输入通道",
-            {input_ctrl_path_ + "/加载并同步回放本地数据包"},
-            180000,
-            "non_idempotent");
+
     }
 
     void setupLegacyCustomCommands(ResourceTree& tree) {
@@ -1308,293 +1463,8 @@ private:
         }
     }
 
-    CommandResult executeLocalPacketReplay(ResourceTree& tree, const nlohmann::json& args) {
-        if (containsForbiddenTruth(args)) {
-            return {false, "安全拦截：回放命令参数包含禁止的客观真值字段", {}};
-        }
-
-        const std::string dataset_path =
-            (args.contains("dataset_path") && args["dataset_path"].is_string())
-                ? trimWhitespace(args["dataset_path"].get<std::string>())
-                : std::string("");
-        const int64_t interval_ms = std::max<int64_t>(0, extractReplayIntArg(args, "interval_ms", 1000));
-        const std::string raw_target_table =
-            (args.contains("target_input_table") && args["target_input_table"].is_string())
-                ? trimWhitespace(args["target_input_table"].get<std::string>())
-                : std::string("");
-        const int64_t max_frames = std::max<int64_t>(0, extractReplayIntArg(args, "max_frames", 0));
-
-        if (dataset_path.empty()) {
-            return {false, "dataset_path 不能为空", {}};
-        }
-        std::ifstream ifs(dataset_path);
-        if (!ifs.is_open() || !ifs.good()) {
-            return {false, "无法打开或读取本地预录数据包文件: " + dataset_path, {}};
-        }
-
-        struct SelectedReplayPacket {
-            bool has_frame_idx = false;
-            int64_t frame_idx = 0;
-            int64_t sim_time_ms = 0;
-            nlohmann::json raw_json;
-        };
-
-        std::vector<SelectedReplayPacket> selected;
-        bool any_has_frame_idx = false;
-        std::string raw_line;
-        std::size_t line_no = 0;
-        while (std::getline(ifs, raw_line)) {
-            ++line_no;
-            const std::string trimmed = trimWhitespace(raw_line);
-            if (trimmed.empty()) continue;
-
-            nlohmann::json line_json;
-            try {
-                line_json = nlohmann::json::parse(trimmed);
-            } catch (const std::exception& ex) {
-                return {false, "解析本地回放数据包第 " + std::to_string(line_no) + " 行失败: " + ex.what(), {}};
-            }
-            if (!line_json.is_object()) {
-                return {false, "本地回放数据包第 " + std::to_string(line_no) + " 行不是 JSON 对象", {}};
-            }
-            if (containsForbiddenTruth(line_json)) {
-                return {false, "安全拦截：回放数据包包含禁止的客观真值字段", {}};
-            }
-
-            const std::string target_node =
-                (line_json.contains("target_node") && line_json["target_node"].is_string())
-                    ? line_json["target_node"].get<std::string>()
-                    : std::string("");
-            if (!target_node.empty()) {
-                if (target_node != node_name_) {
-                    continue;
-                }
-            } else if (line_json.contains("payload") && line_json["payload"].is_object()) {
-                const auto& pl = line_json["payload"];
-                const std::string pid =
-                    (pl.contains("platform_id") && pl["platform_id"].is_string())
-                        ? pl["platform_id"].get<std::string>()
-                        : std::string("");
-                const std::string oid =
-                    (pl.contains("observer_id") && pl["observer_id"].is_string())
-                        ? pl["observer_id"].get<std::string>()
-                        : std::string("");
-                if (!pid.empty() || !oid.empty()) {
-                    const bool match_pid = !pid.empty() && (pid == node_name_);
-                    const bool match_oid = !oid.empty() && (oid == node_name_);
-                    if (!match_pid && !match_oid) {
-                        continue;
-                    }
-                }
-            }
-
-            SelectedReplayPacket pkt;
-            if (line_json.contains("frame_idx") && line_json["frame_idx"].is_number_integer()) {
-                pkt.has_frame_idx = true;
-                pkt.frame_idx = line_json["frame_idx"].get<int64_t>();
-                any_has_frame_idx = true;
-            }
-            if (line_json.contains("sim_time_ms") && line_json["sim_time_ms"].is_number()) {
-                pkt.sim_time_ms = static_cast<int64_t>(std::llround(line_json["sim_time_ms"].get<double>()));
-            } else if (line_json.contains("payload") && line_json["payload"].is_object() &&
-                       line_json["payload"].contains("sim_time_ms") &&
-                       line_json["payload"]["sim_time_ms"].is_number()) {
-                pkt.sim_time_ms =
-                    static_cast<int64_t>(std::llround(line_json["payload"]["sim_time_ms"].get<double>()));
-            }
-            pkt.raw_json = std::move(line_json);
-            selected.push_back(std::move(pkt));
-        }
-
-        struct ReplayLogicalFrame {
-            int64_t sim_time_ms = 0;
-            std::vector<nlohmann::json> packets;
-        };
-
-        std::vector<ReplayLogicalFrame> frames;
-        if (any_has_frame_idx) {
-            std::map<int64_t, ReplayLogicalFrame> grouped;
-            int64_t auto_next_idx = 0;
-            for (auto& sp : selected) {
-                const int64_t fkey = sp.has_frame_idx ? sp.frame_idx : auto_next_idx++;
-                if (fkey >= auto_next_idx) auto_next_idx = fkey + 1;
-                auto& lf = grouped[fkey];
-                if (lf.packets.empty() || (lf.sim_time_ms == 0 && sp.sim_time_ms > 0)) {
-                    lf.sim_time_ms = sp.sim_time_ms;
-                }
-                lf.packets.push_back(std::move(sp.raw_json));
-            }
-            frames.reserve(grouped.size());
-            for (auto& [_, lf] : grouped) {
-                frames.push_back(std::move(lf));
-            }
-        } else {
-            for (auto& sp : selected) {
-                if (!frames.empty() && sp.sim_time_ms > 0 && frames.back().sim_time_ms == sp.sim_time_ms) {
-                    frames.back().packets.push_back(std::move(sp.raw_json));
-                } else {
-                    ReplayLogicalFrame lf;
-                    lf.sim_time_ms = sp.sim_time_ms;
-                    lf.packets.push_back(std::move(sp.raw_json));
-                    frames.push_back(std::move(lf));
-                }
-            }
-        }
-
-        if (max_frames > 0 && frames.size() > static_cast<std::size_t>(max_frames)) {
-            frames.resize(static_cast<std::size_t>(max_frames));
-        }
-        if (frames.empty()) {
-            return {false, "数据集中未找到当前节点可回放帧: " + node_name_, {}};
-        }
-
-        bool use_local_table = false;
-        std::string resolved_table;
-        if (!raw_target_table.empty() && raw_target_table != "sim_port") {
-            if (tree.hasDataTable(raw_target_table)) {
-                use_local_table = true;
-                resolved_table = raw_target_table;
-            } else if (raw_target_table.front() != '/' &&
-                       tree.hasDataTable(base_path_ + "/" + raw_target_table)) {
-                use_local_table = true;
-                resolved_table = base_path_ + "/" + raw_target_table;
-            } else {
-                return {false, "目标本地输入数据表不存在: " + raw_target_table, {}};
-            }
-        }
-
-        const bool want_sim_port =
-            (raw_target_table.empty() || raw_target_table == "sim_port" ||
-             cfg_.value("replay_also_send_sim_port", false));
-        int sim_fd = -1;
-        if (want_sim_port && sim_port_ > 0) {
-            sim_fd = connectTcpNoDelay(host_ip_, sim_port_, 2000);
-            if (sim_fd < 0 && (raw_target_table.empty() || raw_target_table == "sim_port")) {
-                return {false, "连接本地观测输入端口失败: " + host_ip_ + ":" + std::to_string(sim_port_), {}};
-            }
-        }
-        if (sim_fd < 0 && !use_local_table) {
-            return {false, "连接本地观测输入端口失败: " + host_ip_ + ":" + std::to_string(sim_port_), {}};
-        }
-
-        std::string channel_desc;
-        if (sim_fd >= 0 && use_local_table) {
-            channel_desc = "sim_port:" + std::to_string(sim_port_) + "+" + resolved_table;
-        } else if (sim_fd >= 0) {
-            channel_desc = "sim_port:" + std::to_string(sim_port_);
-        } else {
-            channel_desc = resolved_table;
-        }
-
-        const std::string record_table_path = input_ctrl_path_ + "/回放帧写入记录表";
-        tree.setDataTableRows(record_table_path, {});
-
-        std::size_t total_packets = 0;
-        for (const auto& f : frames) {
-            total_packets += f.packets.size();
-        }
-        const std::size_t max_record_rows = std::max<std::size_t>(200, frames.size() + 16);
-        const std::size_t max_input_rows = std::max<std::size_t>(200, total_packets + 16);
-
-        const auto t0_steady = std::chrono::steady_clock::now();
-        int64_t first_ep = 0;
-        int64_t last_ep = 0;
-        int64_t auto_seq = 0;
-        nlohmann::json records_json = nlohmann::json::array();
-
-        for (std::size_t k = 0; k < frames.size(); ++k) {
-            if (shutting_down_.load(std::memory_order_acquire)) {
-                if (sim_fd >= 0) ::close(sim_fd);
-                return {false, "节点正在退出，已中止本地数据包回放", {}};
-            }
-            if (k > 0 && interval_ms > 0) {
-                std::this_thread::sleep_until(
-                    t0_steady + std::chrono::milliseconds(static_cast<int64_t>(k) * interval_ms));
-            }
-            if (shutting_down_.load(std::memory_order_acquire)) {
-                if (sim_fd >= 0) ::close(sim_fd);
-                return {false, "节点正在退出，已中止本地数据包回放", {}};
-            }
-
-            const int64_t write_epoch_ms = nowEpochMs();
-            if (k == 0) first_ep = write_epoch_ms;
-            last_ep = write_epoch_ms;
-
-            const auto& frame = frames[k];
-            if (sim_fd >= 0) {
-                std::string wire_batch;
-                for (const auto& pkt : frame.packets) {
-                    ++auto_seq;
-                    nlohmann::json wire_pkt = pkt;
-                    wire_pkt.erase("target_node");
-                    wire_pkt.erase("frame_idx");
-                    if (wire_pkt.contains("message_type") && wire_pkt.contains("payload")) {
-                        if (!wire_pkt.contains("schema_version")) {
-                            wire_pkt["schema_version"] = "0.1";
-                        }
-                        if (!wire_pkt.contains("sim_time_ms")) {
-                            wire_pkt["sim_time_ms"] = frame.sim_time_ms;
-                        }
-                        if (!wire_pkt.contains("sequence")) {
-                            wire_pkt["sequence"] = auto_seq;
-                        }
-                    }
-                    wire_batch += wire_pkt.dump();
-                    wire_batch.push_back('\n');
-                }
-                if (!wire_batch.empty() && !sendAllNoSignal(sim_fd, wire_batch)) {
-                    ::close(sim_fd);
-                    return {
-                        false,
-                        "向本地观测输入端口发送回放帧失败: " + host_ip_ + ":" + std::to_string(sim_port_),
-                        {}
-                    };
-                }
-            }
-
-            if (use_local_table) {
-                for (const auto& pkt : frame.packets) {
-                    nlohmann::json row_pkt = pkt;
-                    row_pkt.erase("target_node");
-                    tree.appendDataTableRow(resolved_table, row_pkt, max_input_rows);
-                }
-            }
-
-            nlohmann::json rec = {
-                {"frame_idx", static_cast<int64_t>(k)},
-                {"sim_time_ms", frame.sim_time_ms},
-                {"source_write_epoch_ms", write_epoch_ms},
-                {"packet_count", static_cast<int64_t>(frame.packets.size())},
-                {"target_channel", channel_desc}
-            };
-            tree.appendDataTableRow(record_table_path, rec, max_record_rows);
-            records_json.push_back(std::move(rec));
-        }
-
-        if (sim_fd >= 0) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            ::close(sim_fd);
-            sim_fd = -1;
-        }
-
-        tree.setAttributeValue(input_ctrl_path_ + "/最近回放总帧数", static_cast<int64_t>(frames.size()));
-        tree.setAttributeValue(input_ctrl_path_ + "/最近回放首帧源端时刻ms", first_ep);
-        tree.setAttributeValue(input_ctrl_path_ + "/最近回放末帧源端时刻ms", last_ep);
-        forceImmediateRefresh(tree);
-
-        return CommandResult{
-            true,
-            "已完成本地数据包周期同步回放",
-            {
-                {"node_name", node_name_},
-                {"frames_sent", frames.size()},
-                {"interval_ms", interval_ms},
-                {"first_frame_epoch_ms", first_ep},
-                {"last_frame_epoch_ms", last_ep},
-                {"frame_records", std::move(records_json)}
-            }
-        };
-    }
+    bool has_bridge_status_decl_ = false;
+    std::unordered_map<std::string, std::string> dynamic_service_lock_cmds_;
 
     nlohmann::json cfg_;
     std::string node_name_;

@@ -2,7 +2,7 @@
   "subtree_id": "fixedwing_recon",
   "service_name": "FixedWingReconService",
   "default_mount": "被测软件/业务功能服务/广域侦察跟踪",
-  "description": "固定翼无人机广域侦察探测与空中局部航迹服务子树",
+  "description": "采集固定翼巡逻状态、探测目标数及空中航迹表",
   "resources": [
     {
       "kind": "Attribute",
@@ -10,7 +10,10 @@
       "data_type": "Int",
       "default_value": 0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "空中局部航迹/活跃航迹数" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/局部跟踪/活跃航迹数"
+      }
     },
     {
       "kind": "Attribute",
@@ -18,7 +21,10 @@
       "data_type": "Double",
       "default_value": 0.0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "空中局部航迹/最新估计东向" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/局部跟踪/目标东向"
+      }
     },
     {
       "kind": "Attribute",
@@ -26,7 +32,10 @@
       "data_type": "Double",
       "default_value": 0.0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "空中局部航迹/最新估计北向" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/局部跟踪/目标北向"
+      }
     },
     {
       "kind": "Attribute",
@@ -34,24 +43,61 @@
       "data_type": "Double",
       "default_value": 0.0,
       "read_only": true,
-      "binding": { "handler": "crms_http_attr", "source_path": "空中局部航迹/最新航迹置信度" }
+      "binding": {
+        "handler": "crms_http_attr",
+        "source_path": "协同任务/局部跟踪/航迹置信度"
+      }
     },
     {
       "kind": "DataTable",
       "name": "空中局部航迹表",
       "row_limit": 50,
       "columns": [
-        ["sim_time_ms", "Int"],
-        ["track_id", "String"],
-        ["source_node", "String"],
-        ["sensor_type", "String"],
-        ["candidate_class", "String"],
-        ["est_east_m", "Double"],
-        ["est_north_m", "Double"],
-        ["confidence", "Double"],
-        ["observation_ref", "String"]
+        [
+          "sim_time_ms",
+          "Int"
+        ],
+        [
+          "track_id",
+          "String"
+        ],
+        [
+          "source_node",
+          "String"
+        ],
+        [
+          "sensor_type",
+          "String"
+        ],
+        [
+          "candidate_class",
+          "String"
+        ],
+        [
+          "est_east_m",
+          "Double"
+        ],
+        [
+          "est_north_m",
+          "Double"
+        ],
+        [
+          "confidence",
+          "Double"
+        ],
+        [
+          "observation_ref",
+          "String"
+        ]
       ],
-      "binding": { "handler": "crms_http_table", "source_path": "空中局部航迹/空中局部航迹表" }
+      "binding": {
+        "handler": "crms_http_table",
+        "source_path": "协同任务/局部跟踪/局部航迹表",
+        "column_map": {
+          "timestamp_ms": "sim_time_ms"
+        }
+      }
     }
-  ]
+  ],
+  "title": "广域侦察跟踪"
 }

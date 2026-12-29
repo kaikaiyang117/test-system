@@ -103,6 +103,12 @@
       <path d="M18 9a9 9 0 0 1-9 9" />
     </template>
 
+    <!-- chart: Evaluation report & analytics -->
+    <template v-else-if="name === 'chart'">
+      <polyline points="3 3 3 21 21 21" />
+      <polyline points="7 15 11 10 15 13 20 6" />
+    </template>
+
     <!-- help: Shortcuts / help guide -->
     <template v-else-if="name === 'help'">
       <circle cx="12" cy="12" r="9.5" />
@@ -130,6 +136,7 @@ withDefaults(
       | 'cluster'
       | 'refresh'
       | 'branch'
+      | 'chart'
       | 'help'
     size?: number
     strokeWidth?: number

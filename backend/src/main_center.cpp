@@ -24,6 +24,7 @@
 #include "center/task_dispatcher.hpp"
 #include "center/ws_push_server.hpp"
 #include "common/logger.hpp"
+#include "common/path_resolver.hpp"
 
 namespace {
 std::atomic<bool> g_shutdown{false};
@@ -35,7 +36,8 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
 
-    std::string cfg_path = "/home/mars/thesis-project/test-system/configs/center.json";
+    const std::string boot_root = thesis::PathResolver::detectRepoRoot();
+    std::string cfg_path = thesis::PathResolver::resolvePath("configs/center.json", boot_root);
     std::string requested_profile_id;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -54,18 +56,27 @@ int main(int argc, char** argv) {
         return 2;
     }
     nlohmann::json center_cfg = nlohmann::json::parse(ifs);
+    const std::string repo_root = thesis::PathResolver::detectRepoRoot(cfg_path);
+    thesis::PathResolver::expandJsonTokensInPlace(center_cfg, repo_root);
 
-    const std::string cluster_cfg_path = center_cfg.value("cluster_config_path", "");
-    const std::string testcase_dir = center_cfg.value("testcase_dir", "/home/mars/thesis-project/test-system/testcases");
+    const std::string raw_cluster = center_cfg.value("cluster_config_path", "");
+    const std::string cluster_cfg_path = raw_cluster.empty()
+        ? ""
+        : thesis::PathResolver::resolvePath(raw_cluster, repo_root);
+    const std::string testcase_dir = thesis::PathResolver::resolvePath(
+        center_cfg.value("testcase_dir", ""), repo_root, "testcases");
     std::string profiles_cfg_path = center_cfg.value("profiles_config_path", "");
-    if (profiles_cfg_path.empty() && !requested_profile_id.empty()) {
+    if (!profiles_cfg_path.empty()) {
+        profiles_cfg_path = thesis::PathResolver::resolvePath(profiles_cfg_path, repo_root);
+    } else if (!requested_profile_id.empty()) {
         auto candidate = std::filesystem::path(cfg_path).parent_path() / "profiles.json";
         if (std::filesystem::exists(candidate)) {
             profiles_cfg_path = candidate.string();
         }
     }
 
-    const std::string db_path = center_cfg.value("sqlite_db_path", "/home/mars/thesis-project/test-system/runtime/test_records.db");
+    const std::string db_path = thesis::PathResolver::resolvePath(
+        center_cfg.value("sqlite_db_path", ""), repo_root, "runtime/test_records.db");
     std::filesystem::create_directories(std::filesystem::path(db_path).parent_path());
 
     const std::string lock_path = db_path + ".lock";

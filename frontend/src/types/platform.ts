@@ -398,3 +398,54 @@ export interface SwimlaneTimelineProps {
   durationMs?: number
   planRevisions?: PlanRevisionEventRecord[]
 }
+
+
+export interface SubtreeDescriptorMeta {
+  subtree_id: string
+  filename: string
+  domain: 'sut' | 'station' | string
+  display_name: string
+  mount_group: string
+  description: string
+  plugin_so?: string
+  attribute_count: number
+  table_count: number
+  command_count: number
+}
+
+export interface NodeProbeResult {
+  ok: boolean
+  node_name: string
+  slug: string
+  agent_online: boolean
+  ip: string
+  host_ip: string
+  runtime_mode: string
+  plugin_so: string
+  transport_mode: string
+  sut_subtree_count: number
+  station_subtree_count: number
+  resolved_attribute_count: number
+  resolved_table_count: number
+  resolved_command_count: number
+  warnings: string[]
+  summary: string
+}
+
+export interface StnPlanStepEntry {
+  step_id: string
+  earliest_ms: number
+  latest_ms?: number
+  slack_ms?: number
+  node_name?: string
+  stage?: string
+}
+
+export interface StnPlanPreviewResponse {
+  ok: boolean
+  feasible: boolean
+  solve_time_ms?: number
+  diagnostics?: CompilerDiagnostic[]
+  stn_plan?: Record<string, any>
+  flow_graph?: FlowGraphSpec
+}

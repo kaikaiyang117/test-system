@@ -1,5 +1,5 @@
 {
-  "case_name": "四探测节点同帧离线回放与跨部署航迹融合一致性验证",
+  "case_name": "多源离线报文回放验证",
   "edges": [
     {
       "from": "STAGE_环境准备",
@@ -31,22 +31,22 @@
     },
     {
       "from": "S5",
-      "to": "STAGE_同帧离线回放与跨部署融合一致性"
+      "to": "STAGE_多源报文同步离线回放"
     },
     {
-      "from": "STAGE_同帧离线回放与跨部署融合一致性",
+      "from": "STAGE_多源报文同步离线回放",
       "to": "R_FW"
     },
     {
-      "from": "STAGE_同帧离线回放与跨部署融合一致性",
+      "from": "STAGE_多源报文同步离线回放",
       "to": "R_USV1"
     },
     {
-      "from": "STAGE_同帧离线回放与跨部署融合一致性",
+      "from": "STAGE_多源报文同步离线回放",
       "to": "R_USV2"
     },
     {
-      "from": "STAGE_同帧离线回放与跨部署融合一致性",
+      "from": "STAGE_多源报文同步离线回放",
       "to": "R_USV3"
     },
     {
@@ -373,10 +373,10 @@
       "y": 638.0
     },
     {
-      "id": "STAGE_同帧离线回放与跨部署融合一致性",
+      "id": "STAGE_多源报文同步离线回放",
       "kind": "stage_header",
-      "label": "阶段：同帧离线回放与跨部署融合一致性",
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "label": "阶段：多源报文同步离线回放",
+      "stage": "多源报文同步离线回放",
       "x": 420.0,
       "y": 722.0
     },
@@ -398,7 +398,7 @@
         "_line": 54,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -412,7 +412,7 @@
             "_line": 55,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -426,7 +426,7 @@
         "target_mode": "role",
         "type": "task"
       },
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "x": 90.0,
       "y": 800.0
     },
@@ -448,7 +448,7 @@
         "_line": 57,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -462,7 +462,7 @@
             "_line": 58,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -476,7 +476,7 @@
         "target_mode": "role",
         "type": "task"
       },
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "x": 310.0,
       "y": 800.0
     },
@@ -498,7 +498,7 @@
         "_line": 60,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -512,7 +512,7 @@
             "_line": 61,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -526,7 +526,7 @@
         "target_mode": "role",
         "type": "task"
       },
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "x": 530.0,
       "y": 800.0
     },
@@ -548,7 +548,7 @@
         "_line": 63,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -562,7 +562,7 @@
             "_line": 64,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -576,7 +576,7 @@
         "target_mode": "role",
         "type": "task"
       },
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "x": 750.0,
       "y": 800.0
     },
@@ -640,14 +640,14 @@
         "type": "assertion",
         "within_ms": 3000
       },
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "x": 420.0,
       "y": 892.0
     },
     {
       "id": "E_ASSERT_RELAY",
       "kind": "assertion",
-      "label": "断言: 浮标中继转发完整性与保序验证",
+      "label": "断言: 浮标中继转发保序验证",
       "node_name": "中继浮标节点",
       "spec": {
         "_auto_id": false,
@@ -675,16 +675,16 @@
         "expected": 10,
         "hold_ms": 0,
         "mode": "within",
-        "name": "断言: 浮标中继转发完整性与保序验证",
+        "name": "断言: 浮标中继转发保序验证",
         "node_name": "中继浮标节点",
         "op": ">=",
         "path": "/root/中继浮标节点/被测软件/业务功能服务/海空通信中继/累计转发计数",
         "step_id": "E_ASSERT_RELAY",
-        "test_item": "浮标中继转发完整性与保序验证",
+        "test_item": "浮标中继转发保序验证",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "x": 420.0,
       "y": 976.0
     },
@@ -768,7 +768,7 @@
         "type": "assertion",
         "within_ms": 6000
       },
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "x": 420.0,
       "y": 1060.0
     },
@@ -838,12 +838,12 @@
     {
       "kind": "param",
       "name": "DATASET_PATH",
-      "value": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
+      "value": "testcases/datasets/sc02_standard_4probe_tracks.jsonl"
     }
   ],
   "phase_order": [
     "环境准备",
-    "同帧离线回放与跨部署融合一致性",
+    "多源报文同步离线回放",
     "环境清理"
   ],
   "phases": [
@@ -856,7 +856,7 @@
     {
       "budget_ms": 60000,
       "kind": "phase",
-      "name": "同帧离线回放与跨部署融合一致性",
+      "name": "多源报文同步离线回放",
       "target_mode": "role"
     },
     {
@@ -909,13 +909,13 @@
         "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合更新次数",
         "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/任务激活"
       ],
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "stop_condition_text": "",
       "stop_condition_tree": {}
     }
   ],
   "stage_budgets": {
-    "同帧离线回放与跨部署融合一致性": 60000,
+    "多源报文同步离线回放": 60000,
     "环境准备": 90000,
     "环境清理": 30000
   },
@@ -937,7 +937,7 @@
         "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/任务激活"
       ],
       "setup_budget_ms": 200,
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "stop_condition_text": "",
       "stop_condition_tree": {},
       "sub_id": ""
@@ -953,7 +953,7 @@
         "/中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表"
       ],
       "setup_budget_ms": 200,
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "stop_condition_text": "",
       "stop_condition_tree": {},
       "sub_id": "SUB_RELAY"
@@ -969,7 +969,7 @@
         "/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹表"
       ],
       "setup_budget_ms": 200,
-      "stage": "同帧离线回放与跨部署融合一致性",
+      "stage": "多源报文同步离线回放",
       "stop_condition_text": "",
       "stop_condition_tree": {},
       "sub_id": "SUB_FUSION"
@@ -977,7 +977,7 @@
   ],
   "table_subscriptions": {
     "*": [],
-    "同帧离线回放与跨部署融合一致性": [
+    "多源报文同步离线回放": [
       {
         "_col": 3,
         "_line": 50,
@@ -999,7 +999,7 @@
         ],
         "raw_table_path": "/root/中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表",
         "setup_budget_ms": 200,
-        "stage": "同帧离线回放与跨部署融合一致性",
+        "stage": "多源报文同步离线回放",
         "stop_condition_text": "",
         "stop_condition_tree": {},
         "sub_id": "SUB_RELAY",
@@ -1026,7 +1026,7 @@
         ],
         "raw_table_path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表",
         "setup_budget_ms": 200,
-        "stage": "同帧离线回放与跨部署融合一致性",
+        "stage": "多源报文同步离线回放",
         "stop_condition_text": "",
         "stop_condition_tree": {},
         "sub_id": "SUB_FUSION",

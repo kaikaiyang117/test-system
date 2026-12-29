@@ -1,5 +1,5 @@
 {
-  "case_name": "集群运维控制、基础服务在线热拔插与跨部署融合切换验证",
+  "case_name": "融合服务跨节点迁移验证",
   "edges": [
     {
       "from": "STAGE_环境准备",
@@ -15,10 +15,10 @@
     },
     {
       "from": "S3",
-      "to": "STAGE_基础服务热拔插与跨部署迁移"
+      "to": "STAGE_融合服务跨节点热迁移"
     },
     {
-      "from": "STAGE_基础服务热拔插与跨部署迁移",
+      "from": "STAGE_融合服务跨节点热迁移",
       "to": "E_PROBE_WEB_BEFORE"
     },
     {
@@ -113,7 +113,7 @@
         "path": "/root/仿真环境节点/测试站组件/仿真运行控制/重置七节点实验环境",
         "step_id": "S1",
         "target_mode": "role",
-        "test_item": "七节点容器与Redis基线有序重置",
+        "test_item": "集群服务容器基线重置",
         "type": "task"
       },
       "stage": "环境准备",
@@ -123,7 +123,7 @@
     {
       "id": "S2",
       "kind": "assertion",
-      "label": "断言: 七节点容器与Redis基线有序重置",
+      "label": "断言: 集群服务容器基线重置",
       "node_name": "岸基指挥节点",
       "spec": {
         "_auto_id": false,
@@ -161,12 +161,12 @@
         "expected": "running",
         "hold_ms": 0,
         "mode": "within",
-        "name": "断言: 七节点容器与Redis基线有序重置",
+        "name": "断言: 集群服务容器基线重置",
         "node_name": "岸基指挥节点",
         "op": "==",
         "path": "/root/岸基指挥节点/被测软件/宿主与进程状态/业务容器运行状态",
         "step_id": "S2",
-        "test_item": "七节点容器与Redis基线有序重置",
+        "test_item": "集群服务容器基线重置",
         "type": "assertion",
         "within_ms": 8000
       },
@@ -177,7 +177,7 @@
     {
       "id": "S3",
       "kind": "assertion",
-      "label": "断言: 七节点容器与Redis基线有序重置",
+      "label": "断言: 集群服务容器基线重置",
       "node_name": "1号无人艇",
       "spec": {
         "_auto_id": false,
@@ -225,12 +225,12 @@
         "expected": "running",
         "hold_ms": 0,
         "mode": "within",
-        "name": "断言: 七节点容器与Redis基线有序重置",
+        "name": "断言: 集群服务容器基线重置",
         "node_name": "1号无人艇",
         "op": "==",
         "path": "/root/1号无人艇/被测软件/宿主与进程状态/业务容器运行状态",
         "step_id": "S3",
-        "test_item": "七节点容器与Redis基线有序重置",
+        "test_item": "集群服务容器基线重置",
         "type": "assertion",
         "within_ms": 8000
       },
@@ -239,10 +239,10 @@
       "y": 302.0
     },
     {
-      "id": "STAGE_基础服务热拔插与跨部署迁移",
+      "id": "STAGE_融合服务跨节点热迁移",
       "kind": "stage_header",
-      "label": "阶段：基础服务热拔插与跨部署迁移",
-      "stage": "基础服务热拔插与跨部署迁移",
+      "label": "阶段：融合服务跨节点热迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 386.0
     },
@@ -292,7 +292,7 @@
         "test_item": "外围显控服务独立重启隔离性验证",
         "type": "task"
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 464.0
     },
@@ -359,7 +359,7 @@
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 548.0
     },
@@ -401,14 +401,14 @@
         "test_item": "外围显控服务独立重启隔离性验证",
         "type": "task"
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 632.0
     },
     {
       "id": "E_PRE_MIRROR",
       "kind": "assertion",
-      "label": "断言: 单机基础服务在线卸载重载与远端目录同步",
+      "label": "断言: 单机基础服务在线重载验证",
       "node_name": "岸基指挥节点",
       "spec": {
         "_auto_id": false,
@@ -436,16 +436,16 @@
         "expected": 0,
         "hold_ms": 0,
         "mode": "within",
-        "name": "断言: 单机基础服务在线卸载重载与远端目录同步",
+        "name": "断言: 单机基础服务在线重载验证",
         "node_name": "岸基指挥节点",
         "op": ">",
         "path": "/root/岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号",
         "step_id": "E_PRE_MIRROR",
-        "test_item": "单机基础服务在线卸载重载与远端目录同步",
+        "test_item": "单机基础服务在线重载验证",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 716.0
     },
@@ -465,7 +465,7 @@
         "step_id": "E_LEAD_OBS",
         "type": "wait"
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 800.0
     },
@@ -500,17 +500,17 @@
         "path": "/root/1号无人艇/测试站组件/软件运行控制/停止基础服务",
         "step_id": "E_STOP_FUSION",
         "target_mode": "role",
-        "test_item": "单机基础服务在线卸载重载与远端目录同步",
+        "test_item": "单机基础服务在线重载验证",
         "type": "task"
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 884.0
     },
     {
       "id": "E_ASSERT_UNLOAD_SYNC",
       "kind": "assertion",
-      "label": "断言: 单机基础服务在线卸载重载与远端目录同步",
+      "label": "断言: 单机基础服务在线重载验证",
       "node_name": "1号无人艇",
       "spec": {
         "_auto_id": false,
@@ -548,16 +548,16 @@
         "expected": 0,
         "hold_ms": 0,
         "mode": "within",
-        "name": "断言: 单机基础服务在线卸载重载与远端目录同步",
+        "name": "断言: 单机基础服务在线重载验证",
         "node_name": "1号无人艇",
         "op": "==",
         "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号",
         "step_id": "E_ASSERT_UNLOAD_SYNC",
-        "test_item": "单机基础服务在线卸载重载与远端目录同步",
+        "test_item": "单机基础服务在线重载验证",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 968.0
     },
@@ -592,17 +592,17 @@
         "path": "/root/1号无人艇/测试站组件/软件运行控制/启动基础服务",
         "step_id": "E_RELOAD_FUSION",
         "target_mode": "role",
-        "test_item": "单机基础服务在线卸载重载与远端目录同步",
+        "test_item": "单机基础服务在线重载验证",
         "type": "task"
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 1052.0
     },
     {
       "id": "E_ASSERT_RELOAD_SYNC",
       "kind": "assertion",
-      "label": "断言: 单机基础服务在线卸载重载与远端目录同步",
+      "label": "断言: 单机基础服务在线重载验证",
       "node_name": "1号无人艇",
       "spec": {
         "_auto_id": false,
@@ -640,16 +640,16 @@
         "expected": 0,
         "hold_ms": 0,
         "mode": "within",
-        "name": "断言: 单机基础服务在线卸载重载与远端目录同步",
+        "name": "断言: 单机基础服务在线重载验证",
         "node_name": "1号无人艇",
         "op": ">",
         "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号",
         "step_id": "E_ASSERT_RELOAD_SYNC",
-        "test_item": "单机基础服务在线卸载重载与远端目录同步",
+        "test_item": "单机基础服务在线重载验证",
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 1136.0
     },
@@ -689,7 +689,7 @@
         "test_item": "跨部署方案艇端至岸基融合切换验证",
         "type": "task"
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 1220.0
     },
@@ -753,7 +753,7 @@
         "type": "assertion",
         "within_ms": 5000
       },
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "x": 420.0,
       "y": 1304.0
     },
@@ -834,7 +834,7 @@
   ],
   "phase_order": [
     "环境准备",
-    "基础服务热拔插与跨部署迁移",
+    "融合服务跨节点热迁移",
     "环境清理"
   ],
   "phases": [
@@ -847,7 +847,7 @@
     {
       "budget_ms": 180000,
       "kind": "phase",
-      "name": "基础服务热拔插与跨部署迁移",
+      "name": "融合服务跨节点热迁移",
       "target_mode": "role"
     },
     {
@@ -884,13 +884,13 @@
         "/root/1号无人艇/被测软件/基础支撑软件/远端岸基融合服务进程号",
         "/root/1号无人艇/被测软件/基础支撑软件/活跃服务数"
       ],
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "stop_condition_text": "",
       "stop_condition_tree": {}
     }
   ],
   "stage_budgets": {
-    "基础服务热拔插与跨部署迁移": 180000,
+    "融合服务跨节点热迁移": 180000,
     "环境准备": 90000,
     "环境清理": 60000
   },
@@ -915,7 +915,7 @@
         "/1号无人艇/被测软件/基础支撑软件/活跃服务数"
       ],
       "setup_budget_ms": 200,
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "stop_condition_text": "",
       "stop_condition_tree": {},
       "sub_id": ""
@@ -931,7 +931,7 @@
         "/岸基指挥节点/被测软件/业务功能服务/多源航迹融合/融合航迹表"
       ],
       "setup_budget_ms": 200,
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "stop_condition_text": "/岸基指挥节点/被测软件/基础支撑软件/部署方案 == \"V2\" && /岸基指挥节点/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0",
       "stop_condition_tree": {
         "kind": "logic",
@@ -962,7 +962,7 @@
         "/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表"
       ],
       "setup_budget_ms": 200,
-      "stage": "基础服务热拔插与跨部署迁移",
+      "stage": "融合服务跨节点热迁移",
       "stop_condition_text": "/1号无人艇/被测软件/基础支撑软件/远端岸基融合服务进程号 > 0",
       "stop_condition_tree": {
         "expected": 0,
@@ -975,7 +975,7 @@
   ],
   "table_subscriptions": {
     "*": [],
-    "基础服务热拔插与跨部署迁移": [
+    "融合服务跨节点热迁移": [
       {
         "_col": 3,
         "_line": 43,
@@ -997,7 +997,7 @@
         ],
         "raw_table_path": "/root/岸基指挥节点/被测软件/业务功能服务/多源航迹融合/融合航迹表",
         "setup_budget_ms": 200,
-        "stage": "基础服务热拔插与跨部署迁移",
+        "stage": "融合服务跨节点热迁移",
         "stop_condition_text": "/岸基指挥节点/被测软件/基础支撑软件/部署方案 == \"V2\" && /岸基指挥节点/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0",
         "stop_condition_tree": {
           "kind": "logic",
@@ -1039,7 +1039,7 @@
         ],
         "raw_table_path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表",
         "setup_budget_ms": 200,
-        "stage": "基础服务热拔插与跨部署迁移",
+        "stage": "融合服务跨节点热迁移",
         "stop_condition_text": "/1号无人艇/被测软件/基础支撑软件/远端岸基融合服务进程号 > 0",
         "stop_condition_tree": {
           "expected": 0,

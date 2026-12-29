@@ -21,6 +21,9 @@
 #   ./start.sh --stop          # 一键停止前端桌面窗口、三维仿真视窗与全部后台测试服务
 # ==============================================================================
 set -euo pipefail
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
+export NO_PROXY="127.0.0.1,localhost,172.28.0.0/16"
+export no_proxy="127.0.0.1,localhost,172.28.0.0/16"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_DIR="${ROOT_DIR}/backend"
@@ -148,14 +151,16 @@ detect_x11_env() {
 
 resolve_sim_desktop_dir() {
     python3 - "${SIM_NODE_JSON}" <<'PY'
-import json, pathlib, sys
+import json, os, pathlib, sys
 p = pathlib.Path(sys.argv[1])
-sim_root = "/home/mars/thesis-project/unmanned-cluster-simulator"
+sim_root = str(pathlib.Path(sys.argv[1]).resolve().parents[2].parent / "unmanned-cluster-simulator")
 if p.is_file():
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))
         if doc.get("simulator_root"):
-            sim_root = str(doc["simulator_root"])
+            raw_sr = str(doc["simulator_root"])
+            default_sut = str(pathlib.Path(sys.argv[1]).resolve().parents[2].parent / "unmanned-cluster-simulator")
+            sim_root = raw_sr.replace("${SUT_ROOT}", os.environ.get("THESIS_SUT_ROOT", default_sut))
     except Exception:
         pass
 desktop = pathlib.Path(sim_root) / "desktop"

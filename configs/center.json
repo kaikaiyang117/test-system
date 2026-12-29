@@ -3,9 +3,9 @@
   "http_port": 10088,
   "ws_port": 10089,
   "tcp_mgmt_port": 10087,
-  "cluster_config_path": "/home/mars/thesis-project/test-system/configs/cluster_nodes.json",
-  "profiles_config_path": "/home/mars/thesis-project/test-system/configs/profiles.json",
-  "testcase_dir": "/home/mars/thesis-project/test-system/testcases",
-  "sqlite_db_path": "/home/mars/thesis-project/test-system/runtime/test_records.db",
+  "cluster_config_path": "configs/cluster_nodes.json",
+  "profiles_config_path": "configs/profiles.json",
+  "testcase_dir": "testcases",
+  "sqlite_db_path": "runtime/test_records.db",
   "heartbeat_timeout_ms": 15000
 }

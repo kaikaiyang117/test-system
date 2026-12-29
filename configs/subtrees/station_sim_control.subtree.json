@@ -1,0 +1,310 @@
+{
+  "subtree_id": "station_sim_control",
+  "default_mount": "测试站组件/仿真运行控制",
+  "description": "控制仿真启停、倍率调节、集群环境重置及想定故障触发",
+  "resources": [
+    {
+      "kind": "Attribute",
+      "name": "仿真进程状态",
+      "data_type": "String",
+      "default_value": "stopped",
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_attr",
+        "field": "engine_status"
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "当前仿真时间秒",
+      "data_type": "Double",
+      "default_value": 0.0,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_attr",
+        "field": "sim_time_s"
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "当前想定阶段",
+      "data_type": "String",
+      "default_value": "未启动",
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_attr",
+        "field": "phase"
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "已接入CRMS节点数",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_attr",
+        "field": "connected_nodes_count"
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "累计仿真事件数",
+      "data_type": "Int",
+      "default_value": 0,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_attr",
+        "field": "event_count"
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "等速步进同步正常",
+      "data_type": "Bool",
+      "default_value": true,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_attr",
+        "field": "step_sync_ok"
+      }
+    },
+    {
+      "kind": "Attribute",
+      "name": "最大单步计算耗时ms",
+      "data_type": "Double",
+      "default_value": 0.0,
+      "read_only": true,
+      "binding": {
+        "handler": "sim_gateway_attr",
+        "field": "max_step_compute_ms"
+      }
+    },
+    {
+      "kind": "DataTable",
+      "name": "仿真事件记录表",
+      "row_limit": 150,
+      "columns": [
+        [
+          "仿真时间ms",
+          "Int"
+        ],
+        [
+          "事件编号",
+          "String"
+        ],
+        [
+          "事件类型",
+          "String"
+        ],
+        [
+          "来源节点",
+          "String"
+        ],
+        [
+          "事件描述",
+          "String"
+        ]
+      ],
+      "binding": {
+        "handler": "sim_gateway_table",
+        "stream": "sim.event",
+        "source_time": {
+          "field": "仿真时间ms",
+          "unit": "ms",
+          "epoch": "relative_sim"
+        }
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "重置七节点实验环境",
+      "description": "向独立环境守护网关发送集群环境重置指令并等待服务恢复就绪",
+      "timeout_ms": 90000,
+      "side_effect": "non_idempotent",
+      "lock_prefixes": [
+        "测试站组件/仿真运行控制"
+      ],
+      "params": [
+        {
+          "name": "variant",
+          "type": "String",
+          "default": "V1",
+          "description": "部署方案变体 (V1 / V2)"
+        },
+        {
+          "name": "wait_timeout_ms",
+          "type": "Int",
+          "default": 45000,
+          "description": "等待节点收敛超时 (ms)"
+        }
+      ],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "env.reset_cluster",
+        "reset_local_state": true
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "启动仿真进程",
+      "description": "请求外部仿真守护网关启动物理环境仿真会话",
+      "timeout_ms": 15000,
+      "side_effect": "non_idempotent",
+      "lock_prefixes": [
+        "测试站组件/仿真运行控制"
+      ],
+      "params": [
+        {
+          "name": "profile",
+          "type": "String",
+          "default": "normal",
+          "description": "想定配置 (normal / tc07_normal_recovery / tc07_timeout_recovery)"
+        },
+        {
+          "name": "autostart",
+          "type": "Bool",
+          "default": true,
+          "description": "启动后立即推进仿真时钟"
+        },
+        {
+          "name": "auto_task",
+          "type": "Bool",
+          "default": false,
+          "description": "是否自动触发初始协同任务"
+        }
+      ],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "sim.launch"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "停止仿真进程",
+      "description": "请求外部仿真守护网关停止当前物理仿真会话",
+      "timeout_ms": 10000,
+      "side_effect": "idempotent",
+      "lock_prefixes": [
+        "测试站组件/仿真运行控制"
+      ],
+      "params": [],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "sim.terminate",
+        "reset_local_state": true
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "暂停仿真推进",
+      "description": "暂停仿真时钟推进",
+      "timeout_ms": 5000,
+      "side_effect": "idempotent",
+      "params": [],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "sim.pause"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "继续仿真推进",
+      "description": "恢复仿真时钟推进",
+      "timeout_ms": 5000,
+      "side_effect": "idempotent",
+      "params": [],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "sim.resume"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "重置仿真场景",
+      "description": "将仿真世界时钟与全部平台真值姿态重置到初始状态",
+      "timeout_ms": 10000,
+      "side_effect": "non_idempotent",
+      "params": [
+        {
+          "name": "profile",
+          "type": "String",
+          "default": "normal",
+          "description": "重置后使用的想定配置"
+        }
+      ],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "sim.reset",
+        "reset_step_sync": true
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "设置仿真倍速",
+      "description": "动态调整仿真时钟推进倍速",
+      "timeout_ms": 5000,
+      "side_effect": "idempotent",
+      "params": [
+        {
+          "name": "rate",
+          "type": "Double",
+          "default": 2.0,
+          "description": "仿真推进倍速 (如 1.0, 2.0, 4.0)"
+        }
+      ],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "sim.set_rate"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "注入仿真故障TC07",
+      "description": "触发仿真环境预置的 TC07 伴随艇异常与替补接管场景条件",
+      "timeout_ms": 10000,
+      "side_effect": "non_idempotent",
+      "lock_prefixes": [
+        "测试站组件/仿真运行控制/注入仿真故障TC07"
+      ],
+      "params": [],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "fault.inject_tc07",
+        "success_message": "已向仿真环境注入 TC07 协同故障条件"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "清除仿真故障",
+      "description": "清除仿真环境中的注入故障条件",
+      "timeout_ms": 5000,
+      "side_effect": "idempotent",
+      "params": [],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "fault.clear"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "加载离线回放数据包",
+      "description": "加载离线采集的数据包开展确定性回放验证",
+      "timeout_ms": 10000,
+      "side_effect": "non_idempotent",
+      "params": [
+        {
+          "name": "replay_path",
+          "type": "String",
+          "default": "",
+          "description": "离线回放 JSONL 数据包路径"
+        }
+      ],
+      "binding": {
+        "handler": "sim_gateway_cmd",
+        "command_type": "replay.load"
+      }
+    }
+  ],
+  "title": "仿真环境运行控制"
+}

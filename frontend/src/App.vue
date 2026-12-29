@@ -1,18 +1,35 @@
 <template>
   <div class="app-shell">
-    <PlatformTopBar />
-    <DebugControlStrip />
+    <WorkbenchTopBar />
 
-    <div class="app-workspace">
+    <div ref="shellBodyRef" class="app-workspace">
+      <WorkbenchNavRail />
+
       <main class="workspace-center">
         <ClusterTopologyView v-if="store.activeTab === 'topology'" />
-        <FlowScriptEditorView v-else-if="store.activeTab === 'editor'" />
-        <CollaborativeMonitorView v-else-if="store.activeTab === 'monitor'" />
+        <FlowScriptEditorView
+          v-else-if="store.activeTab === 'editor' || store.activeTab === 'monitor'"
+        />
         <TestReportCurveView v-else-if="store.activeTab === 'reports'" />
       </main>
-    </div>
 
-    <PlatformStatusBar />
+      <PaneSplitter
+        v-show="store.showRightTree"
+        direction="vertical"
+        title="左右拖拽调节右侧全局节点双目录资源检视器宽度（双击恢复默认）"
+        @drag-start="onRightSplitStart"
+        @drag-move="onRightSplitMove"
+        @reset="resetRightDockWidth"
+      />
+
+      <div
+        v-show="store.showRightTree"
+        class="global-right-dock"
+        :style="{ width: effectiveRightDockWidth + 'px' }"
+      >
+        <NodeResourceManualPanel />
+      </div>
+    </div>
 
     <ConfirmDialogModal />
     <ToastOverlay />
@@ -22,7 +39,7 @@
 </template>
 
 <script setup lang="ts">
-import { watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import { resolveVerdictDisplay } from '@/utils/reportExporter'
 import { sanitizeDisplayText } from '@/utils/displayFormatters'
@@ -32,13 +49,14 @@ import {
   confirmState,
   shortcutsHelpVisible
 } from '@/utils/uxFeedback'
-import PlatformTopBar from '@/components/layout/PlatformTopBar.vue'
-import DebugControlStrip from '@/components/layout/DebugControlStrip.vue'
-import PlatformStatusBar from '@/components/layout/PlatformStatusBar.vue'
+import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
+import WorkbenchTopBar from '@/components/layout/WorkbenchTopBar.vue'
+import WorkbenchNavRail from '@/components/layout/WorkbenchNavRail.vue'
 import ClusterTopologyView from '@/components/views/ClusterTopologyView.vue'
 import FlowScriptEditorView from '@/components/views/FlowScriptEditorView.vue'
-import CollaborativeMonitorView from '@/components/views/CollaborativeMonitorView.vue'
 import TestReportCurveView from '@/components/views/TestReportCurveView.vue'
+import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.vue'
+import PaneSplitter from '@/components/common/PaneSplitter.vue'
 import ConfirmDialogModal from '@/components/common/ConfirmDialogModal.vue'
 import ToastOverlay from '@/components/common/ToastOverlay.vue'
 import ShortcutsHelpModal from '@/components/common/ShortcutsHelpModal.vue'
@@ -47,6 +65,32 @@ import ClusterConfigDrawer from '@/components/common/ClusterConfigDrawer.vue'
 const DEFAULT_DOC_TITLE = '无人群分布式软件业务测试编排系统'
 
 const store = useTestPlatformStore()
+const shellBodyRef = ref<HTMLElement | null>(null)
+const { width: shellWidth } = useElementSize(shellBodyRef, 1480, 860)
+
+const {
+  size: rightDockWidth,
+  setSize: setRightDockWidth,
+  resetSize: resetRightDockWidth
+} = usePersistedPaneSize('layout.global.rightResourceWidth', 350, 260, 620)
+
+const effectiveRightDockWidth = computed(() =>
+  clampSize(
+    rightDockWidth.value,
+    260,
+    Math.max(280, Math.min(620, Math.round(shellWidth.value * 0.38)))
+  )
+)
+
+let rightSplitOrigin = 350
+function onRightSplitStart() {
+  rightSplitOrigin = effectiveRightDockWidth.value
+}
+function onRightSplitMove(offsetPx: number) {
+  const maxAllowed = Math.max(280, Math.min(620, Math.round(shellWidth.value * 0.42)))
+  setRightDockWidth(rightSplitOrigin - offsetPx, maxAllowed)
+}
+
 let titleResetTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearTitleAlert() {
@@ -61,9 +105,14 @@ function clearTitleAlert() {
 
 watch(
   () => store.activeTab,
-  (tab) => {
-    if (tab === 'monitor' || tab === 'reports') {
+  (tab, prevTab) => {
+    if (tab === 'monitor' || tab === 'reports' || tab === 'editor') {
       clearTitleAlert()
+    }
+    if (tab === 'topology') {
+      store.showRightTree = true
+    } else if (prevTab === 'topology') {
+      store.showRightTree = false
     }
   }
 )
@@ -94,27 +143,13 @@ watch(
         durationMs: 5200
       })
 
-      if (store.activeTab !== 'monitor' && typeof document !== 'undefined') {
+      if (store.activeTab !== 'monitor' && store.activeTab !== 'editor' && typeof document !== 'undefined') {
         clearTitleAlert()
         document.title = `${isPass ? '[✓ 达标]' : '[✗ 未达标]'} ${DEFAULT_DOC_TITLE}`
         titleResetTimer = setTimeout(() => {
           titleResetTimer = null
           document.title = DEFAULT_DOC_TITLE
         }, 9000)
-      }
-
-      try {
-        if (typeof Notification !== 'undefined' && Notification?.permission === 'granted') {
-          new Notification(
-            `${isPass ? '✓ 测试达标' : '✗ 测试未达标'} · ${vd.codeLabel}`,
-            {
-              body: summaryText ? `${caseLabel}\n${summaryText}` : caseLabel,
-              silent: false
-            }
-          )
-        }
-      } catch {
-        // Ignore desktop notification errors in restricted environments
       }
     }
   }
@@ -190,6 +225,16 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+.global-right-dock {
+  flex-shrink: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+  border-left: 1px solid var(--border);
   overflow: hidden;
 }
 </style>

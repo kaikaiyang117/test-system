@@ -1,7 +1,7 @@
 {
   "subtree_id": "station_shore_commands",
   "default_mount": "测试站组件/测试输入控制",
-  "description": "岸基测试站受控业务任务请求输入指令子树",
+  "description": "向岸基节点注入协同搜寻任务请求",
   "resources": [
     {
       "kind": "Command",
@@ -13,15 +13,31 @@
         "测试站组件/测试输入控制/下发协同任务请求"
       ],
       "params": [
-        { "name": "task_id", "type": "String", "default": "TASK-A-01", "description": "协同任务编号" },
-        { "name": "coordinator_node", "type": "String", "default": "1号无人艇", "description": "编队协同领航节点" },
-        { "name": "sim_time_ms", "type": "Int", "default": 20000, "description": "任务下发仿真时刻 (ms)" }
+        {
+          "name": "task_id",
+          "type": "String",
+          "default": "TASK-A-01",
+          "description": "协同任务编号"
+        },
+        {
+          "name": "coordinator_node",
+          "type": "String",
+          "default": "1号无人艇",
+          "description": "编队协同领航节点"
+        },
+        {
+          "name": "sim_time_ms",
+          "type": "Int",
+          "default": 20000,
+          "description": "任务下发仿真时刻 (ms)"
+        }
       ],
       "binding": {
         "handler": "crms_cli_template",
-        "statement_template": "UPDATE Command(content: Content(Row(sim_time_ms: ${sim_time_ms}, task_id: '${task_id}', command_type: 'mission.start', region_west_m: -500.0, region_east_m: 1500.0, region_south_m: -500.0, region_north_m: 500.0, coordinator_node: '${coordinator_node}'))) TO /root/${node_name}/任务管理/协同任务请求;",
+        "statement_template": "UPDATE Command(content: Content(Row(timestamp_ms: ${sim_time_ms}, task_id: '${task_id}', command_type: 'mission.start', region_west_m: -500.0, region_east_m: 1500.0, region_south_m: -500.0, region_north_m: 500.0, coordinator_node: '${coordinator_node}'))) TO /root/${node_name}/协同任务/任务指挥/协同任务请求;",
         "success_message": "已下发协同任务请求: ${task_id}"
       }
     }
-  ]
+  ],
+  "title": "协同任务指令注入"
 }

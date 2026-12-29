@@ -1,13 +1,13 @@
 # 面向无人群分布式软件簇的测试系统 (`thesis-project`)
 
-本项目从原运行编排工程提炼 C++17 资源树与通信基础组件，围绕 `/home/mars/thesis-project/unmanned-cluster-simulator` 七节点 CRMS 容器集群与战场物理仿真环境改造为星型主从架构的非侵入式自动化测试系统。
+本项目从原运行编排工程提炼 C++17 资源树与通信基础组件，围绕 `/home/mika/thesis/unmanned-cluster-simulator` 七节点 CRMS 容器集群与战场物理仿真环境改造为星型主从架构的非侵入式自动化测试系统。
 
 > 详细模块接口契约、五阶段开发任务书与实机防踩坑经验见 [docs/DEVELOPMENT_SPEC.md](docs/DEVELOPMENT_SPEC.md)。
 
 ## 1. 目录结构
 
 ```text
-/home/mars/thesis-project/test-system/
+/home/mika/thesis/test-system/
 ├── backend/                  # C++17 后端源码 (CMake 构建)
 │   ├── include/              # 中心控制端、节点执行端、通信协议、脚本解析器与插件接口头文件
 │   ├── src/
@@ -27,7 +27,7 @@
 ├── frontend/                 # 测试控制客户端 (Electron + Vue 3 + Pinia + TypeScript)
 │   └── src/                  # 星型拓扑监控、单表按需拉取抽屉、多业务阶段菱形条件流程图与双击节点编辑、带路径自动补全的 DslCodeEditor、
 │                             # 在线计划修订高亮泳道、6态子项与 [Δt_min, Δt_max] 双端误差区间评定表、Markdown 报告与 UTF-8 BOM CSV 导出
-├── configs/                  # 多被测集群配置档注册表 (profiles.json)、中心配置 (center.json)、默认海战8节点配置与通用空地4节点进程簇配置 (profiles/generic-air-ground-4node/)
+├── configs/                  # 被测集群配置档注册表 (profiles.json)、中心配置 (center.json)、节点配置 (nodes/) 与声明式功能模块子树 (subtrees/)
 ├── testcases/                # 快速回归用例 (tc01 ~ tc06)、1:1 等速标准实验场景 (sc01 ~ sc04) 与离线标准航迹数据集 (datasets/)
 ├── scripts/                  # 集群一键启停、五阶段基线回归、三阶段时间编排验收与表8能力基准套件 (run_benchmark_suite.py)
 ├── runtime/                  # 运行日志、PID、SQLite 测试记录库 (test_records.db) 与基准评测报告 (benchmarks/)
@@ -53,7 +53,7 @@
 
 ## 3. 标准测试用例库 (`testcases/`)
 
-仓库预置 10 套（6 套快速回归 `tc01`~`tc06` + 4 套标准场景 `sc01`~`sc04`，另在 `configs/profiles/generic-air-ground-4node/testcases/` 含 2 套异构空地集群用例 `ag01`~`ag02`）统一采用 `TestFlowDSL v2` 语法（`setup` / `phase*` / `cleanup` → `task ... on ...` → `exec ... with ...` 三层结构，英文关键字 + 中文资源树路径）的端到端标准测试用例（每套均含无损互转的 `.tdsl` 与 `.flow.json`）：
+仓库预置 10 套（6 套快速回归 `tc01`~`tc06` + 4 套标准场景 `sc01`~`sc04`）统一采用 `TestFlowDSL v2` 语法（`setup` / `phase*` / `cleanup` → `task ... on ...` → `exec ... with ...` 三层结构，英文关键字 + 中文资源树路径）的端到端标准测试用例（每套均含无损互转的 `.tdsl` 与 `.flow.json`）：
 
 | 用例编号 | 脚本文件 | 覆盖测试场景与关键能力 |
 | --- | --- | --- |
@@ -73,7 +73,7 @@
 ### 4.0 根目录一键启动全套系统
 
 ```bash
-cd /home/mars/thesis-project/test-system
+cd /home/mika/thesis/test-system
 
 # 一键启动（自动检查/编译后端、唤醒被测容器、启动 1+8 集群、打开测试控制桌面端与三维仿真视窗）
 ./start.sh
@@ -88,7 +88,7 @@ cd /home/mars/thesis-project/test-system
 ### 4.1 编译 C++17 后端与动态扩展库
 
 ```bash
-cd /home/mars/thesis-project/test-system/backend
+cd /home/mika/thesis/test-system/backend
 mkdir -p build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release ..
 cmake --build . -j"$(nproc)"
@@ -100,34 +100,31 @@ cmake --build . -j"$(nproc)"
 
 ```bash
 # 启动默认配置档 (maritime-crms-8node: 1 个 test_center 与 8 个 test_node 后台实例)
-/home/mars/thesis-project/test-system/scripts/start_cluster.sh
+./scripts/start_cluster.sh
 
-# 在线切换并启动内置第二套通用空地协同进程簇 (generic-air-ground-4node: 4 个原生 process 节点)
-/home/mars/thesis-project/test-system/scripts/start_cluster.sh --profile generic-air-ground-4node
-
-# 运行多被测集群工作区静态解耦扫描与在线切换端到端验收门禁
-python3 /home/mars/thesis-project/test-system/scripts/verify_multi_profile_workspace.py
+# 运行零重编译接入异构原生进程集群的解耦验收脚本
+python3 ./scripts/verify_decoupled_generic_swarm.py
 
 # 单项执行基线冒烟与阶段一～阶段五自动化验收脚本
-python3 /home/mars/thesis-project/test-system/scripts/run_smoke_test.py
-python3 /home/mars/thesis-project/test-system/scripts/verify_stage1_dsl.py
-python3 /home/mars/thesis-project/test-system/scripts/verify_stage2_crms_metrics.py
-python3 /home/mars/thesis-project/test-system/scripts/verify_stage3_timeline_verdict.py
-python3 /home/mars/thesis-project/test-system/scripts/verify_stage4_locks_cgroup.py
-bash /home/mars/thesis-project/test-system/scripts/verify_stage5_ui.sh
+python3 /home/mika/thesis/test-system/scripts/run_smoke_test.py
+python3 /home/mika/thesis/test-system/scripts/verify_stage1_dsl.py
+python3 /home/mika/thesis/test-system/scripts/verify_stage2_crms_metrics.py
+python3 /home/mika/thesis/test-system/scripts/verify_stage3_timeline_verdict.py
+python3 /home/mika/thesis/test-system/scripts/verify_stage4_locks_cgroup.py
+bash /home/mika/thesis/test-system/scripts/verify_stage5_ui.sh
 
 # 或直接运行全阶段一键回归脚本（自动预检 14 个被测容器与 1+8 集群并输出耗时汇总表）
-/home/mars/thesis-project/test-system/scripts/run_all_verifications.sh
+/home/mika/thesis/test-system/scripts/run_all_verifications.sh
 
 # 运行通用异构集群零编译接入、时间约束编排三迭代验收门禁与表8核心技术指标基准评测套件
-python3 /home/mars/thesis-project/test-system/scripts/verify_decoupled_generic_swarm.py
-python3 /home/mars/thesis-project/test-system/scripts/verify_temporal_iter1_stn_predispatch.py
-python3 /home/mars/thesis-project/test-system/scripts/verify_temporal_iter2_dynamic_verdict.py
-python3 /home/mars/thesis-project/test-system/scripts/verify_temporal_iter3_scenarios_benchmark.py
-python3 /home/mars/thesis-project/test-system/scripts/run_benchmark_suite.py
+python3 /home/mika/thesis/test-system/scripts/verify_decoupled_generic_swarm.py
+python3 /home/mika/thesis/test-system/scripts/verify_temporal_iter1_stn_predispatch.py
+python3 /home/mika/thesis/test-system/scripts/verify_temporal_iter2_dynamic_verdict.py
+python3 /home/mika/thesis/test-system/scripts/verify_temporal_iter3_scenarios_benchmark.py
+python3 /home/mika/thesis/test-system/scripts/run_benchmark_suite.py
 
 # 停止全部后台测试进程（退出前自动清理未到期故障并释放监听端口）
-/home/mars/thesis-project/test-system/scripts/stop_cluster.sh
+/home/mika/thesis/test-system/scripts/stop_cluster.sh
 ```
 
 ### 4.3 构建与启动前端桌面客户端
@@ -136,7 +133,7 @@ python3 /home/mars/thesis-project/test-system/scripts/run_benchmark_suite.py
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 
-cd /home/mars/thesis-project/test-system/frontend
+cd /home/mika/thesis/test-system/frontend
 npm run typecheck
 npm run build
 npx vite build --config vite.config.ts

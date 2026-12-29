@@ -173,7 +173,7 @@ phase "跨节点条件分支核验" {
     }
     wait T_WAIT (/${TARGET_USV}/测试站组件/网络链路控制/当前激活故障数 == 0) timeout ${RECOVER_LIMIT_MS}ms
     task T_DRMS on ${TARGET_USV} {
-      exec /测试站组件/软件运行控制/执行CRMS语句 with { sql_cmd: "RETRIEVE FROM /root/1号无人艇/业务服务/已加载服务列表;" }
+      exec /测试站组件/软件运行控制/执行CRMS语句 with { sql_cmd: "RETRIEVE FROM /root/1号无人艇/协同任务/运行服务;" }
     }
   } else {
     wait F_FALLBACK 200ms

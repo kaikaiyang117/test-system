@@ -9,13 +9,13 @@
     <div class="swimlane-legend-bar">
       <div class="legend-left">
         <span class="mode-pill" :class="mode === 'plan' ? 'is-plan' : 'is-runtime'">
-          {{ mode === 'plan' ? '静态编排计划视图' : '跨节点实测时序泳道' }}
+          {{ mode === 'plan' ? '计划时间线' : '运行时间线' }}
         </span>
         <span class="meta-stat" v-if="swimlaneRows.length > 0">
-          参测泳道 <strong>{{ swimlaneRows.length }}</strong> 条
+          <strong>{{ swimlaneRows.length }}</strong> 个节点
         </span>
         <span class="meta-stat" v-if="mode === 'plan' && planStepBlocks.length > 0">
-          编排动作 <strong>{{ planStepBlocks.length }}</strong> 项
+          <strong>{{ planStepBlocks.length }}</strong> 个步骤
         </span>
         <span class="meta-stat" v-if="mode === 'runtime'">
           已记录 <strong>{{ runtimeStepBlocks.filter(b => !b.isSkipped).length }}</strong> 项
@@ -24,7 +24,7 @@
           </template>
         </span>
         <span
-          v-if="swimlanePlanRevSummary"
+          v-if="swimlanePlanRevSummary && swimlanePlanRevSummary.isRevised"
           class="sl-plan-rev-badge"
           :class="{ 'is-revised': swimlanePlanRevSummary.isRevised }"
           :title="swimlanePlanRevSummary.tooltip"
@@ -41,22 +41,22 @@
 
       <div class="legend-right">
         <div class="legend-items">
-          <span class="lg-item"><i class="lg-swatch cmd"></i>施测指令</span>
-          <span class="lg-item"><i class="lg-swatch assert"></i>断言核查</span>
-          <span class="lg-item"><i class="lg-swatch fault"></i>故障扰动</span>
-          <span class="lg-item" v-if="mode === 'plan'"><i class="lg-swatch sample"></i>持续采样覆盖</span>
-          <span class="lg-item" v-if="mode === 'runtime'"><i class="lg-swatch fault-band"></i>故障持续窗口</span>
+          <span class="lg-item"><i class="lg-swatch cmd"></i>控制指令</span>
+          <span class="lg-item"><i class="lg-swatch assert"></i>断言</span>
+          <span class="lg-item"><i class="lg-swatch fault"></i>故障</span>
+          <span class="lg-item" v-if="mode === 'plan'"><i class="lg-swatch sample"></i>采样区间</span>
+          <span class="lg-item" v-if="mode === 'runtime'"><i class="lg-swatch fault-band"></i>故障区间</span>
           <span class="lg-item"><i class="lg-swatch event"></i><UiIcon name="bolt" :size="11" /> 事件 / ⑂ 分支</span>
         </div>
 
         <div class="swimlane-actions">
-          <div class="sl-zoom-group" role="group" aria-label="泳道视图缩放与复位">
+          <div class="sl-zoom-group" role="group" aria-label="时间轴横向缩放">
             <button
               type="button"
               class="sl-zoom-btn"
               :disabled="swimlaneRows.length === 0 || swimlaneZoom <= SWIMLANE_ZOOM_MIN + 0.001"
-              title="缩小泳道视图 (Ctrl + 滚轮)"
-              @click="stepSwimlaneZoom(-0.1)"
+              title="收缩时间轴比例 (鼠标滚轮)"
+              @click="stepSwimlaneZoom(-1)"
             >
               −
             </button>
@@ -64,8 +64,8 @@
               type="button"
               class="sl-zoom-btn sl-zoom-pct"
               :disabled="swimlaneRows.length === 0"
-              title="当前缩放比例，点击恢复 100%"
-              @click="setSwimlaneZoom(1)"
+              title="当前时间轴横向展开倍率（滚轮缩放 100%~800%，点击在 100%/250% 间切换）"
+              @click="setSwimlaneZoom(swimlaneZoom > 1.05 ? 1.0 : 2.5)"
             >
               {{ Math.round(swimlaneZoom * 100) }}%
             </button>
@@ -73,8 +73,8 @@
               type="button"
               class="sl-zoom-btn"
               :disabled="swimlaneRows.length === 0 || swimlaneZoom >= SWIMLANE_ZOOM_MAX - 0.001"
-              title="放大泳道视图 (Ctrl + 滚轮)"
-              @click="stepSwimlaneZoom(0.1)"
+              title="横向拉开时间轴以展开完整步骤文字 (鼠标滚轮)"
+              @click="stepSwimlaneZoom(1)"
             >
               +
             </button>
@@ -82,7 +82,7 @@
               type="button"
               class="sl-zoom-btn sl-zoom-reset"
               :disabled="swimlaneRows.length === 0"
-              title="复位泳道缩放比例与滚动位置"
+              title="恢复 100% 全景时间轴"
               @click="resetSwimlaneView"
             >
               复位
@@ -98,7 +98,7 @@
               title="将当前尚无执行步骤的节点压缩为 34px 紧凑等待泳道，有步骤执行时自动展开"
               @click="compactIdleLanes = !compactIdleLanes"
             >
-              紧凑空白泳道
+              紧凑行高
             </button>
             <button
               type="button"
@@ -107,7 +107,7 @@
               title="暂时隐藏当前无本地步骤的节点泳道（至少保留活跃泳道）"
               @click="hideIdleLanes = !hideIdleLanes"
             >
-              隐藏无步骤泳道<template v-if="hideIdleLanes && hiddenIdleLaneCount > 0"> ({{ hiddenIdleLaneCount }})</template>
+              仅看活跃节点<template v-if="hideIdleLanes && hiddenIdleLaneCount > 0"> ({{ hiddenIdleLaneCount }})</template>
             </button>
           </template>
 
@@ -141,6 +141,8 @@
       :class="{ 'is-panning': isPanning }"
       @mousedown="onScrollBoxMouseDown"
       @wheel="onScrollBoxWheel"
+      @scroll="onScrollBoxScroll"
+      @dblclick="onScrollBoxDblClick"
     >
       <svg
         ref="svgRef"
@@ -194,17 +196,7 @@
           stroke-width="1"
         />
 
-        <!-- Left Node Header Label -->
-        <text
-          :x=" NODE_LABEL_W / 2"
-          :y="HEADER_H / 2 + 4"
-          text-anchor="middle"
-          font-size="11.5"
-          font-weight="700"
-          fill="#334155"
-        >
-          参测节点泳道
-        </text>
+        <!-- Left Node Header Label rendered in sticky overlay below -->
 
         <!-- ==================== PLAN MODE HEADER & STAGE BANDS ==================== -->
         <template v-if="mode === 'plan'">
@@ -327,61 +319,15 @@
             "
           />
 
-          <!-- Left Sticky-style Swimlane Header Cell -->
-          <rect
-            x="0"
-            :y="row.y"
-            :width="NODE_LABEL_W"
-            :height="row.height"
-            :fill="row.isCompact ? '#F8FAFC' : rIdx % 2 === 1 ? '#F8FAFC' : '#FFFFFF'"
-          />
-          <!-- Left Accent Indicator Strip -->
-          <rect
-            x="0"
-            :y="row.y"
-            width="4"
-            :height="row.height"
-            :fill="nodeRoleAccent(row.nodeName)"
-            :opacity="row.isCompact ? 0.55 : 1"
-          />
-          <template v-if="row.isCompact">
-            <text
-              x="14"
-              :y="row.y + row.height / 2 + 4"
-              font-size="11.2"
-              font-weight="600"
-              fill="#64748B"
-            >
-              {{ sanitizeDisplayText(row.nodeName) }}
-            </text>
-            <text
-              :x="NODE_LABEL_W + 16"
-              :y="row.y + row.height / 2 + 3.5"
-              font-size="10"
-              fill="#94A3B8"
-            >
-              等待调度 / 无本地步骤
-            </text>
-          </template>
-          <template v-else>
-            <text
-              x="14"
-              :y="row.y + row.height / 2 - 3"
-              font-size="12"
-              font-weight="700"
-              fill="#1E293B"
-            >
-              {{ sanitizeDisplayText(row.nodeName) }}
-            </text>
-            <text
-              x="14"
-              :y="row.y + row.height / 2 + 12"
-              font-size="10"
-              fill="#64748B"
-            >
-              {{ nodeRoleTag(row.nodeName) }}
-            </text>
-          </template>
+          <text
+            v-if="row.isCompact"
+            :x="NODE_LABEL_W + 16"
+            :y="row.y + row.height / 2 + 3.5"
+            font-size="10"
+            fill="#94A3B8"
+          >
+            无本地步骤
+          </text>
 
           <!-- Row Bottom Divider -->
           <line
@@ -460,15 +406,7 @@
           </template>
         </g>
 
-        <!-- Vertical Divider between Node Labels and Timeline Plot -->
-        <line
-          :x1="NODE_LABEL_W"
-          y1="0"
-          :x2="NODE_LABEL_W"
-          :y2="svgHeight"
-          stroke="#CBD5E1"
-          stroke-width="1.2"
-        />
+
 
         <!-- ==================== PLAN MODE OVERLAYS & STEP BLOCKS ==================== -->
         <template v-if="mode === 'plan'">
@@ -690,8 +628,100 @@
             >
               {{ rblk.subLabel }}
             </text>
+            <!-- True physical duration bar along bottom edge when card expanded for text readability -->
+            <rect
+              v-if="!rblk.isSkipped && rblk.naturalW < rblk.width - 6"
+              :x="rblk.x + 3.5"
+              :y="rblk.y + rblk.height - 3"
+              :width="Math.max(5, Math.min(rblk.width - 5, rblk.naturalW))"
+              height="2"
+              rx="1"
+              :fill="rblk.accent"
+              opacity="0.45"
+            />
           </g>
         </template>
+
+        <!-- ==================== STICKY LEFT NODE HEADER COLUMN ==================== -->
+        <g class="swimlane-sticky-left" :transform="`translate(${scrollLeftPx}, 0)`">
+          <rect x="0" y="0" :width="NODE_LABEL_W" :height="HEADER_H" fill="#F8FAFC" />
+          <line x1="0" :y1="HEADER_H" :x2="NODE_LABEL_W" :y2="HEADER_H" stroke="#CBD5E1" stroke-width="1" />
+          <text
+            :x="NODE_LABEL_W / 2"
+            :y="HEADER_H / 2 + 4"
+            text-anchor="middle"
+            font-size="11.5"
+            font-weight="700"
+            fill="#334155"
+          >
+            节点
+          </text>
+
+          <g v-for="(row, rIdx) in swimlaneRows" :key="'sticky-lbl-' + row.nodeName">
+            <rect
+              x="0"
+              :y="row.y"
+              :width="NODE_LABEL_W"
+              :height="row.height"
+              :fill="row.isCompact ? '#F8FAFC' : rIdx % 2 === 1 ? '#F8FAFC' : '#FFFFFF'"
+            />
+            <rect
+              x="0"
+              :y="row.y"
+              width="3"
+              :height="row.height"
+              :fill="nodeRoleAccent(row.nodeName)"
+              :opacity="row.isCompact ? 0.5 : 0.85"
+            />
+            <template v-if="row.isCompact">
+              <text
+                x="13"
+                :y="row.y + row.height / 2 + 4"
+                font-size="11.2"
+                font-weight="600"
+                fill="#64748B"
+              >
+                {{ sanitizeDisplayText(row.nodeName) }}
+              </text>
+            </template>
+            <template v-else>
+              <text
+                x="13"
+                :y="row.y + row.height / 2 - 3"
+                font-size="12"
+                font-weight="600"
+                fill="#0F172A"
+              >
+                {{ sanitizeDisplayText(row.nodeName) }}
+              </text>
+              <text
+                x="13"
+                :y="row.y + row.height / 2 + 12"
+                font-size="10"
+                fill="#64748B"
+              >
+                {{ nodeRoleTag(row.nodeName) }}
+              </text>
+            </template>
+            <line
+              x1="0"
+              :y1="row.y + row.height"
+              :x2="NODE_LABEL_W"
+              :y2="row.y + row.height"
+              stroke="#E2E8F0"
+              stroke-width="1"
+            />
+          </g>
+
+          <line
+            :x1="NODE_LABEL_W"
+            y1="0"
+            :x2="NODE_LABEL_W"
+            :y2="svgHeight"
+            :stroke="scrollLeftPx > 2 ? '#94A3B8' : '#CBD5E1'"
+            stroke-width="1.2"
+          />
+        </g>
       </svg>
     </div>
 
@@ -771,10 +801,11 @@ const compactIdleLanes = ref(true)
 const hideIdleLanes = ref(false)
 const nowMs = ref(Date.now())
 
-const SWIMLANE_ZOOM_MIN = 0.6
-const SWIMLANE_ZOOM_MAX = 1.8
+const SWIMLANE_ZOOM_MIN = 1.0
+const SWIMLANE_ZOOM_MAX = 8.0
 const PAN_DRAG_THRESHOLD_PX = 4
 const swimlaneZoom = ref(1.0)
+const scrollLeftPx = ref(0)
 const isPanning = ref(false)
 
 let panPointerActive = false
@@ -791,7 +822,12 @@ function clampSwimlaneZoom(val: number): number {
   return Math.round(clamped * 100) / 100
 }
 
-function applySwimlaneZoomAnchored(nextZoomRaw: number, clientX?: number, clientY?: number) {
+function onScrollBoxScroll() {
+  if (!scrollBoxRef.value) return
+  scrollLeftPx.value = Math.max(0, Math.round(scrollBoxRef.value.scrollLeft))
+}
+
+function applySwimlaneZoomAnchored(nextZoomRaw: number, clientX?: number) {
   const oldZoom = swimlaneZoom.value
   const nextZoom = clampSwimlaneZoom(nextZoomRaw)
   if (Math.abs(nextZoom - oldZoom) < 0.001) return
@@ -803,21 +839,24 @@ function applySwimlaneZoomAnchored(nextZoomRaw: number, clientX?: number, client
   }
 
   const rect = box.getBoundingClientRect()
-  const anchorX = clientX !== undefined ? clientX - rect.left : rect.width / 2
-  const anchorY = clientY !== undefined ? clientY - rect.top : rect.height / 2
-  const logicalX = (box.scrollLeft + anchorX) / oldZoom
-  const logicalY = (box.scrollTop + anchorY) / oldZoom
+  const cursorViewportX = clientX !== undefined ? clientX - rect.left : Math.max(NODE_LABEL_W + 40, rect.width / 2)
+  const plotOffsetOld = Math.max(0, box.scrollLeft + cursorViewportX - NODE_LABEL_W)
+  const ratio = nextZoom / Math.max(0.1, oldZoom)
+  const plotOffsetNew = plotOffsetOld * ratio
 
   swimlaneZoom.value = nextZoom
   nextTick(() => {
     if (!scrollBoxRef.value) return
-    scrollBoxRef.value.scrollLeft = Math.max(0, Math.round(logicalX * nextZoom - anchorX))
-    scrollBoxRef.value.scrollTop = Math.max(0, Math.round(logicalY * nextZoom - anchorY))
+    const nextScroll = nextZoom <= 1.01 ? 0 : Math.max(0, Math.round(NODE_LABEL_W + plotOffsetNew - cursorViewportX))
+    scrollBoxRef.value.scrollLeft = nextScroll
+    scrollLeftPx.value = Math.max(0, Math.round(scrollBoxRef.value.scrollLeft))
   })
 }
 
-function stepSwimlaneZoom(delta: number) {
-  applySwimlaneZoomAnchored(swimlaneZoom.value + delta)
+function stepSwimlaneZoom(direction: number) {
+  const factor = direction > 0 ? 1.35 : 1 / 1.35
+  const target = direction < 0 && swimlaneZoom.value <= 1.38 ? 1.0 : swimlaneZoom.value * factor
+  applySwimlaneZoomAnchored(target)
 }
 
 function setSwimlaneZoom(target: number) {
@@ -826,18 +865,45 @@ function setSwimlaneZoom(target: number) {
 
 function resetSwimlaneView() {
   swimlaneZoom.value = 1.0
+  scrollLeftPx.value = 0
   nextTick(() => {
     if (!scrollBoxRef.value) return
     scrollBoxRef.value.scrollLeft = 0
     scrollBoxRef.value.scrollTop = 0
+    scrollLeftPx.value = 0
   })
 }
 
+function onScrollBoxDblClick(ev: MouseEvent) {
+  const box = scrollBoxRef.value
+  if (!box) return
+  const rect = box.getBoundingClientRect()
+  if (ev.clientX - rect.left <= NODE_LABEL_W) return
+  const target = swimlaneZoom.value > 1.3 ? 1.0 : 2.6
+  applySwimlaneZoomAnchored(target, ev.clientX)
+}
+
 function onScrollBoxWheel(ev: WheelEvent) {
-  if (!ev.ctrlKey && !ev.metaKey) return
+  const box = scrollBoxRef.value
+  if (!box) return
+  const rect = box.getBoundingClientRect()
+  const localX = ev.clientX - rect.left
+  const localY = ev.clientY - rect.top
+  if (localX <= NODE_LABEL_W && !ev.ctrlKey && !ev.metaKey) return
+
+  const hasVerticalOverflow = box.scrollHeight > box.clientHeight + 4
+  const overHeaderRuler = localY <= HEADER_H + 6
+  const explicitZoomModifier = ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey
+
+  // Zoom horizontal time axis directly on wheel when over time ruler, when no vertical scroll exists, or with modifier/pinch
+  if (!explicitZoomModifier && !overHeaderRuler && hasVerticalOverflow) {
+    return
+  }
+  if (Math.abs(ev.deltaY) < 0.5) return
   ev.preventDefault()
-  const delta = ev.deltaY < 0 ? 0.1 : -0.1
-  applySwimlaneZoomAnchored(swimlaneZoom.value + delta, ev.clientX, ev.clientY)
+  const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18
+  const next = ev.deltaY > 0 && swimlaneZoom.value <= 1.19 ? 1.0 : swimlaneZoom.value * factor
+  applySwimlaneZoomAnchored(next, ev.clientX)
 }
 
 function detachPanListeners() {
@@ -888,6 +954,7 @@ function onPanMouseMove(ev: MouseEvent) {
     ev.preventDefault()
     box.scrollLeft = Math.max(0, panOriginScrollLeft - dx)
     box.scrollTop = Math.max(0, panOriginScrollTop - dy)
+    scrollLeftPx.value = Math.max(0, Math.round(box.scrollLeft))
   }
 }
 
@@ -980,6 +1047,8 @@ function serializeSwimlaneSvg(): { svgText: string; width: number; height: numbe
   const w = Math.max(100, Math.round(svgWidth.value))
   const h = Math.max(80, Math.round(svgHeight.value))
   const clone = svgEl.cloneNode(true) as SVGSVGElement
+  const stickyG = clone.querySelector('.swimlane-sticky-left')
+  if (stickyG) stickyG.setAttribute('transform', 'translate(0, 0)')
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   clone.setAttribute('width', String(w))
   clone.setAttribute('height', String(h))
@@ -1150,21 +1219,54 @@ function sortParticipatingNodes(nodeSet: Set<string>, includeGlobal: boolean): s
 }
 
 function nodeRoleAccent(nodeName: string): string {
-  if (nodeName === GLOBAL_ORCH_LANE) return '#7C3AED'
-  const nodeObj = store.nodes.find(n => n.name === nodeName) || null
-  return getNodeColor(nodeName, nodeObj)
+  if (nodeName === GLOBAL_ORCH_LANE) return '#64748B'
+  const nodeObj = store.nodes.find(n => n.name === nodeName)
+  if (nodeObj && !nodeObj.online) return '#EF4444'
+  return '#CBD5E1'
 }
 
 function nodeRoleTag(nodeName: string): string {
-  if (nodeName === GLOBAL_ORCH_LANE) return '中心条件与编排'
+  if (nodeName === GLOBAL_ORCH_LANE) return '全局编排调度'
   const nodeObj = store.nodes.find(n => n.name === nodeName) || null
   return getNodeCategoryLabel(nodeName, nodeObj)
 }
 
-function truncateText(text: string, maxChars: number): string {
+function estimateTextWidthPx(text: string, cjkPx = 10.8, asciiPx = 6.2): number {
+  let w = 0
+  for (const ch of text) {
+    w += ch.charCodeAt(0) > 255 ? cjkPx : asciiPx
+  }
+  return w
+}
+
+function truncateByPx(text: string, maxPx: number, cjkPx = 10.8, asciiPx = 6.2): string {
   const clean = sanitizeDisplayText(text).trim()
-  if (clean.length <= maxChars) return clean
-  return clean.slice(0, Math.max(4, maxChars - 1)) + '…'
+  if (!clean) return ''
+  if (estimateTextWidthPx(clean, cjkPx, asciiPx) <= maxPx) return clean
+  const budget = Math.max(18, maxPx - asciiPx * 1.4)
+  let acc = 0
+  let out = ''
+  for (const ch of clean) {
+    const cw = ch.charCodeAt(0) > 255 ? cjkPx : asciiPx
+    if (acc + cw > budget && out.length >= 3) break
+    out += ch
+    acc += cw
+  }
+  return out + '…'
+}
+
+function stripRedundantLanePrefix(text: string, lane: string): string {
+  let clean = sanitizeDisplayText(text).trim()
+  if (!lane) return clean
+  const escaped = lane.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  clean = clean.replace(new RegExp(`^${escaped}\\s*[:：]\\s*`), '')
+  // Also strip repeated ", <lane>: " in compound same-node assertions
+  clean = clean.replace(new RegExp(`,\\s*${escaped}\\s*[:：]\\s*`, 'g'), ', ')
+  return clean
+}
+
+function truncateText(text: string, maxChars: number): string {
+  return truncateByPx(text, maxChars * 8.6, 10.8, 6.2)
 }
 
 function isFaultFlowNode(n: FlowGraphNode): boolean {
@@ -1574,7 +1676,7 @@ const planComputed = computed(() => {
       } else if (tone === 'condition') {
         tags.push('运行期条件分支')
       } else {
-        tags.push('节点施测指令')
+        tags.push('控制指令')
       }
       if (spec.time_window) {
         tags.push(`窗口 [${spec.time_window.at_least_ms}~${spec.time_window.at_most_ms}ms]`)
@@ -1684,7 +1786,8 @@ const planComputed = computed(() => {
     stg => PLAN_STAGE_PAD_X * 2 + stageColCounts[stg] * PLAN_COL_W + (stageColCounts[stg] - 1) * PLAN_COL_GAP
   )
   const minTotalPlotW = rawStageWidths.reduce((acc, w) => acc + w, 0)
-  const availPlotW = Math.max(minTotalPlotW, containerWidth.value - NODE_LABEL_W)
+  const baseAvailW = Math.max(minTotalPlotW, containerWidth.value - NODE_LABEL_W)
+  const availPlotW = Math.round(baseAvailW * swimlaneZoom.value)
   const scaleX = availPlotW / Math.max(1, minTotalPlotW)
 
   const stagePalette: Record<
@@ -1717,7 +1820,7 @@ const planComputed = computed(() => {
       x: curStageX,
       width,
       cols: stageColCounts[stg],
-      colWidth: Math.min(220, Math.round(PLAN_COL_W * scaleX)),
+      colWidth: Math.min(540, Math.round(PLAN_COL_W * scaleX)),
       stepCount: stageActionCounts[stg],
       ...pal
     }
@@ -1822,8 +1925,7 @@ const planComputed = computed(() => {
     const y = Math.round(row.y + row.topOffset + trk * TRACK_STEP_Y)
     const width = band.colWidth
     const pal = getTonePalette(item.tone)
-    const maxTopChars = Math.max(12, Math.floor((width - 18) / 10.2))
-    const maxSubChars = Math.max(14, Math.floor((width - 18) / 8.5))
+    const availTextPx = Math.max(72, width - 18)
 
     const rendered: PlanBlockRender = {
       key: item.key,
@@ -1840,8 +1942,8 @@ const planComputed = computed(() => {
       tone: item.tone,
       dashed: item.dashed,
       ...pal,
-      topText: truncateText(item.topRaw, maxTopChars),
-      subText: truncateText(item.subRaw, maxSubChars),
+      topText: truncateByPx(item.topRaw, availTextPx, 11.2, 6.5),
+      subText: truncateByPx(item.subRaw, availTextPx, 9.8, 5.6),
       tooltipTitle: item.tooltipTitle,
       tooltipLines: item.tooltipLines,
       parentParallelId: item.parentParallelId,
@@ -1967,6 +2069,7 @@ interface RuntimeBlockRender {
   x: number
   y: number
   width: number
+  naturalW: number
   height: number
   tone: string
   isRunning: boolean
@@ -2107,7 +2210,7 @@ const runtimeComputed = computed(() => {
     const prefix = isEvent ? '⚡ ' : isBranch ? '⑂ ' : isAssert ? (s.ok ? '✓ ' : '✗ ') : isFault ? '⚠ ' : ''
     let cleanTitle = ''
     if (matchedAssert) {
-      cleanTitle = formatHumanAssertionExpression(matchedAssert.expression)
+      cleanTitle = stripRedundantLanePrefix(formatHumanAssertionExpression(matchedAssert.expression), lane)
     } else if (s.target_path) {
       cleanTitle = shortMetricDisplayName(s.target_path)
     } else {
@@ -2119,7 +2222,7 @@ const runtimeComputed = computed(() => {
       ? `异步触发 · +${(startRel / 1000).toFixed(1)}s`
       : isBranch
         ? sanitizeDisplayText(s.message.replace(/^\[|\]$/g, '')) || '分支判定'
-        : `+${(startRel / 1000).toFixed(1)}s · ${durLabel}`
+        : `${(startRel / 1000).toFixed(1)}s · ${durLabel}`
 
     const ttLines = [
       `阶段：${s.stage || '-'} · 节点：${lane}`,
@@ -2156,7 +2259,8 @@ const runtimeComputed = computed(() => {
     const elapsed = Math.max(0, a.elapsed_ms || 0)
     const endRel = baseMs > 0 && a.timestamp_ms > 0 ? Math.max(0, a.timestamp_ms - baseMs) : elapsed
     const startRel = Math.max(0, endRel - elapsed)
-    const exprHuman = formatHumanAssertionExpression(a.expression)
+    const exprHumanFull = formatHumanAssertionExpression(a.expression)
+    const exprHuman = stripRedundantLanePrefix(exprHumanFull, lane)
     const detailHuman = formatHumanAssertionDetail(a)
     const prefix = a.passed ? '✓ ' : '✗ '
     const durLabel = elapsed >= 1000 ? `${(elapsed / 1000).toFixed(2)}s` : `${Math.round(elapsed)}ms`
@@ -2172,11 +2276,11 @@ const runtimeComputed = computed(() => {
       isRunning: false,
       isSkipped: false,
       shortTitle: `${prefix}[${a.assertion_id}] ${exprHuman}`,
-      subLabel: `+${(startRel / 1000).toFixed(1)}s · 核查 ${durLabel}`,
+      subLabel: `${(startRel / 1000).toFixed(1)}s · ${durLabel}`,
       tooltipTitle: `${prefix}断言 [${a.assertion_id}]`,
       tooltipLines: [
         `阶段：${a.stage || '-'} · 节点：${lane}`,
-        `核查条件：${exprHuman}`,
+        `核查条件：${exprHumanFull}`,
         `${detailHuman}（耗时 ${durLabel}）`
       ]
     })
@@ -2400,16 +2504,22 @@ const runtimeComputed = computed(() => {
 
   const orderedNodes = sortParticipatingNodes(nodeSet, needGlobalLane)
   const totalSpanMs = Math.max(1000, maxElapsedMs * 1.04)
-  const totalSvgWidth = Math.max(760, containerWidth.value)
   const plotLeft = NODE_LABEL_W + 14
-  const plotRight = totalSvgWidth - 22
-  const plotW = Math.max(320, plotRight - plotLeft)
+  const basePlotW = Math.max(360, Math.max(760, containerWidth.value) - plotLeft - 22)
+  const plotW = Math.round(basePlotW * swimlaneZoom.value)
+  const plotRight = plotLeft + plotW
+  const totalSvgWidth = plotRight + 22
 
   const msToX = (ms: number) =>
     plotLeft + Math.max(0, Math.min(1, ms / totalSpanMs)) * plotW
 
-  // Pack visual intervals into sub-tracks per row so sub-100ms min-width boxes never overlap!
-  const MIN_BLOCK_W = 54
+  // Semantic Zoom + Two-Pass Placement:
+  // Pass 1 packs overlapping events onto clean sub-tracks using a compact readable base width;
+  // Pass 2 expands each card into unused rightward space on its own sub-track so short steps
+  // immediately display readable titles even at 100%, and unfold 100% full text as you zoom in!
+  const BASE_READABLE_MIN_W = Math.round(118 + Math.min(140, (swimlaneZoom.value - 1) * 65))
+  const MAX_AUTO_EXPAND_W = Math.round(255 + (swimlaneZoom.value - 1) * 320)
+
   const itemsByNode = new Map<string, RawRuntimeItem[]>()
   for (const nm of orderedNodes) itemsByNode.set(nm, [])
   for (const it of rawItems) {
@@ -2417,10 +2527,16 @@ const runtimeComputed = computed(() => {
     itemsByNode.get(it.nodeName)!.push(it)
   }
 
-  const placedPerNode = new Map<
-    string,
-    Array<{ item: RawRuntimeItem; x: number; width: number; track: number }>
-  >()
+  interface PlacedRuntimeBox {
+    item: RawRuntimeItem
+    x: number
+    width: number
+    naturalW: number
+    idealW: number
+    track: number
+  }
+
+  const placedPerNode = new Map<string, PlacedRuntimeBox[]>()
   const tracksCountByNode = new Map<string, number>()
 
   for (const nm of orderedNodes) {
@@ -2428,28 +2544,58 @@ const runtimeComputed = computed(() => {
       (a, b) => a.startMs - b.startMs || (a.isSkipped ? 1 : -1)
     )
     const trackEnds: number[] = []
-    const placed: Array<{ item: RawRuntimeItem; x: number; width: number; track: number }> = []
+    const placed: PlacedRuntimeBox[] = []
 
     for (const it of list) {
       const x1 = Math.round(msToX(it.startMs))
-      const naturalW = Math.round(msToX(it.endMs) - x1)
-      const maxAllowedW = Math.max(MIN_BLOCK_W, plotRight - x1)
-      const width = Math.min(maxAllowedW, Math.max(MIN_BLOCK_W, naturalW))
-      const finalX = Math.min(x1, plotRight - width)
+      const naturalW = Math.max(4, Math.round(msToX(it.endMs) - x1))
+      const idealW = Math.ceil(
+        Math.max(
+          estimateTextWidthPx(it.shortTitle, 10.8, 6.3),
+          estimateTextWidthPx(it.subLabel, 9.4, 5.4)
+        ) + 20
+      )
+      const basePackW = Math.max(naturalW, Math.min(idealW, BASE_READABLE_MIN_W))
+      const clampedPackW = Math.min(basePackW, Math.max(76, plotRight - x1))
+      const finalX = Math.max(plotLeft, Math.min(x1, plotRight - clampedPackW))
 
       let chosenTrack = -1
       for (let t = 0; t < trackEnds.length; t++) {
-        if (finalX >= trackEnds[t] + 4) {
+        if (finalX >= trackEnds[t] + 6) {
           chosenTrack = t
-          trackEnds[t] = finalX + width
+          trackEnds[t] = finalX + clampedPackW
           break
         }
       }
       if (chosenTrack < 0) {
         chosenTrack = trackEnds.length
-        trackEnds.push(finalX + width)
+        trackEnds.push(finalX + clampedPackW)
       }
-      placed.push({ item: it, x: finalX, width, track: chosenTrack })
+      placed.push({
+        item: it,
+        x: finalX,
+        width: clampedPackW,
+        naturalW,
+        idealW,
+        track: chosenTrack
+      })
+    }
+
+    // Pass 2: Expand cards rightward into empty lane space on their assigned sub-track
+    const byTrack = new Map<number, PlacedRuntimeBox[]>()
+    for (const pl of placed) {
+      if (!byTrack.has(pl.track)) byTrack.set(pl.track, [])
+      byTrack.get(pl.track)!.push(pl)
+    }
+    for (const trackItems of byTrack.values()) {
+      trackItems.sort((a, b) => a.x - b.x)
+      for (let i = 0; i < trackItems.length; i++) {
+        const cur = trackItems[i]
+        const nextX = i + 1 < trackItems.length ? trackItems[i + 1].x - 8 : plotRight
+        const freeW = Math.max(cur.width, nextX - cur.x)
+        const targetW = Math.min(cur.idealW, MAX_AUTO_EXPAND_W)
+        cur.width = Math.max(cur.width, Math.min(freeW, targetW))
+      }
     }
 
     placedPerNode.set(nm, placed)
@@ -2521,8 +2667,7 @@ const runtimeComputed = computed(() => {
     for (const pl of placedPerNode.get(nm) || []) {
       const pal = getTonePalette(pl.item.tone)
       const y = row.y + row.topOffset + pl.track * 40
-      const maxTopChars = Math.max(6, Math.floor((pl.width - 12) / 8.8))
-      const maxSubChars = Math.max(6, Math.floor((pl.width - 12) / 7.2))
+      const availPx = Math.max(44, pl.width - 16)
       blocks.push({
         key: pl.item.key,
         stepId: pl.item.stepId,
@@ -2533,27 +2678,30 @@ const runtimeComputed = computed(() => {
         x: pl.x,
         y,
         width: pl.width,
+        naturalW: pl.naturalW,
         height: 34,
         tone: pl.item.tone,
         isRunning: pl.item.isRunning,
         isSkipped: pl.item.isSkipped,
         ...pal,
-        label: truncateText(pl.item.shortTitle, maxTopChars),
-        subLabel: truncateText(pl.item.subLabel, maxSubChars),
+        label: truncateByPx(pl.item.shortTitle, availPx, 10.8, 6.25),
+        subLabel: truncateByPx(pl.item.subLabel, availPx, 9.4, 5.45),
         tooltipTitle: pl.item.tooltipTitle,
         tooltipLines: pl.item.tooltipLines
       })
     }
   }
 
-  // Runtime Time Ticks (0.0s ~ Ts)
-  const tickCount = 6
+  // Runtime Time Ticks (dynamically subdivide as horizontal zoom increases)
+  const tickCount = Math.min(30, Math.max(6, Math.round(6 * Math.pow(swimlaneZoom.value, 0.85))))
+  const stepMs = totalSpanMs / tickCount
+  const decimals = stepMs < 450 ? 2 : 1
   const timeTicks = Array.from({ length: tickCount + 1 }, (_, i) => {
     const ratio = i / tickCount
     const ms = ratio * totalSpanMs
     return {
       x: Math.round(plotLeft + ratio * plotW),
-      label: `${(ms / 1000).toFixed(1)}s`,
+      label: `${(ms / 1000).toFixed(decimals)}s`,
       anchor: i === 0 ? 'start' : i === tickCount ? 'end' : 'middle'
     }
   })
@@ -2645,8 +2793,8 @@ const svgHeight = computed(() =>
     : (runtimeComputed.value?.svgHeight || 180)
 )
 
-const renderedSvgWidth = computed(() => Math.max(100, Math.round(svgWidth.value * swimlaneZoom.value)))
-const renderedSvgHeight = computed(() => Math.max(80, Math.round(svgHeight.value * swimlaneZoom.value)))
+const renderedSvgWidth = computed(() => Math.max(100, Math.round(svgWidth.value)))
+const renderedSvgHeight = computed(() => Math.max(80, Math.round(svgHeight.value)))
 
 const planStageBands = computed(() => planComputed.value?.stageBands || [])
 const planStepBlocks = computed(() => planComputed.value?.blocks || [])
@@ -3039,5 +3187,20 @@ const swimlanePlanRevSummary = computed(() => {
   color: var(--text-secondary);
   font-size: 11px;
   word-break: break-word;
+}
+</style>
+
+<style scoped>
+.mode-pill {
+  background: transparent !important;
+  border: none !important;
+  color: #0F172A !important;
+  padding: 0 !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+.swimlane-legend-bar {
+  background: #FFFFFF !important;
+  border-bottom: 1px solid #E2E8F0 !important;
 }
 </style>

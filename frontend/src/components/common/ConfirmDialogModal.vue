@@ -35,7 +35,7 @@
               class="confirm-impact-callout"
               :class="'tone-' + confirmState.tone"
             >
-              <div class="impact-label">影响范围与安全提示</div>
+              <div class="impact-label">操作影响范围</div>
               <div class="impact-content">{{ confirmState.impactDetail }}</div>
             </div>
           </div>

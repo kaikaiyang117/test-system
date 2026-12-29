@@ -1,7 +1,7 @@
 # 面向无人群分布式软件簇测试系统开发技术说明书
 
 > [!IMPORTANT]
-> 本文档面向接手 `/home/mars/thesis-project/test-system` 仓库的编码 Agent 与开发人员，提供当前系统的已验证代码基线、跨进程通信契约、数据库表结构、外部被测系统对接红线以及分阶段增量开发任务书。远程开发主机为 `192.168.10.237`，操作系统为 Ubuntu 22.04 LTS x86_64。
+> 本文档面向接手 `/home/mika/thesis/test-system` 仓库的编码 Agent 与开发人员，提供当前系统的已验证代码基线、跨进程通信契约、数据库表结构、外部被测系统对接红线以及分阶段增量开发任务书。远程开发主机为 `192.168.10.237`，操作系统为 Ubuntu 22.04 LTS x86_64。
 
 ---
 
@@ -15,7 +15,7 @@
 3. 向业务网络注入延迟、丢包或断连故障时，若测试控制流量与业务流量混用同一通道，会导致节点失联且故障规则残留。
 4. 评估多节点航迹融合与故障替补接管效果时，需要同步采集各节点业务状态与外部客观真值，同时防止客观真值反向流入被测软件干扰业务判定。
 
-针对上述问题，`/home/mars/thesis-project/test-system` 构建了一套星型主从架构的非侵入式测试控制系统，由桌面测试控制客户端 `frontend/`、中心控制节点 `test_center` 与常驻各受控节点的节点测试执行服务 `test_node` 组成。
+针对上述问题，`/home/mika/thesis/test-system` 构建了一套星型主从架构的非侵入式测试控制系统，由桌面测试控制客户端 `frontend/`、中心控制节点 `test_center` 与常驻各受控节点的节点测试执行服务 `test_node` 组成。
 
 ![改造后分布式测试系统架构图](architecture/refactored_test_architecture_visio.png)
 
@@ -35,8 +35,8 @@
 
 宿主机上同时存在三个相关目录，接手开发时必须严守目录职责边界：
 
-1. `/home/mars/thesis-project/test-system`：当前正在开发维护的测试控制系统主仓库，所有新增代码、脚本、配置与文档均在此仓库内完成。
-2. `/home/mars/thesis-project/unmanned-cluster-simulator`：外部被测对象与仿真环境仓库，提供七节点 CRMS 容器编排文件、`connector/control-bridge/build/crms-control-bridge` 官方协议桥接可执行程序，以及 `python3 -m simulator` 战场物理仿真引擎。开发测试系统期间禁止修改该仓库源码。
+1. `/home/mika/thesis/test-system`：当前正在开发维护的测试控制系统主仓库，所有新增代码、脚本、配置与文档均在此仓库内完成。
+2. `/home/mika/thesis/unmanned-cluster-simulator`：外部被测对象与仿真环境仓库，提供七节点 CRMS 容器编排文件、`connector/control-bridge/build/crms-control-bridge` 官方协议桥接可执行程序，以及 `python3 -m simulator` 战场物理仿真引擎。开发测试系统期间禁止修改该仓库源码。
 3. `/home/mars/intelligent_naval_warefare`：早期运行编排历史工程，可复用的头文件与前端组件已提取至 `thesis-project`，开发期间禁止修改该历史目录。
 
 ---
@@ -242,7 +242,7 @@
      - **故障检出与替补接管恢复耗时统计**：若本次运行包含故障注入步骤（`category == "fault"`），以该步骤 `end_epoch_ms` 为故障生效基准时刻 $t_{\text{fault}}$，自动检索采样与断言记录中 `南侧故障已检出` 首次变为 `1` 的时刻 $t_{\text{detect}}$ 以及 `替补接替已就位` 首次变为 `1` 的时刻 $t_{\text{recover}}$，计算故障检出耗时 $\Delta t_{\text{detect}} = t_{\text{detect}} - t_{\text{fault}}$ 与替补接管总恢复耗时 $\Delta t_{\text{recover}} = t_{\text{recover}} - t_{\text{fault}}$。
    - 在 SQLite 新增 `run_metrics` 表（`run_id`、`metric_name`、`metric_value`、`unit`、`detail`），并通过 `GET /api/runs/detail` 的 `computed_metrics` 字段返回前端展示。
 3. **五套完整测试脚本库建设**：
-   - 结合 `/home/mars/thesis-project/unmanned-cluster-simulator/deploy/scripts/reset_experiment.sh`（可在 `ProcessHostDriver` 或 `仿真环境节点` 挂载一键重置七节点实验状态命令，确保每次长流程用例开测前各容器业务状态干净归零），编写并实跑通过以下 5 套标准用例：
+   - 结合 `/home/mika/thesis/unmanned-cluster-simulator/deploy/scripts/reset_experiment.sh`（可在 `ProcessHostDriver` 或 `仿真环境节点` 挂载一键重置七节点实验状态命令，确保每次长流程用例开测前各容器业务状态干净归零），编写并实跑通过以下 5 套标准用例：
      - `tc01_cluster_baseline_health.tdsl`：八节点基线在线核查与短期网卡故障超时自动恢复。
      - `tc02_full_coop_mission_normal.tdsl`：无故障正常协同全流程（启动仿真高倍速推进 -> 岸基下发协同任务 -> 验证搜探下发、多源融合建航、多旋翼光电查证确认、1号艇与2号艇双侧围控就绪 -> 检验融合定位 RMSE 在合理阈值内）。
      - `tc03_usv2_disconnect_backup_takeover.tdsl`：双侧围控就绪后对 `2号无人艇` 注入容器业务网卡 `100%` 断连故障（或触发仿真 `TC07` 故障），验证 `1号无人艇` 在规定时限内检出南侧伴随艇失联、激活 `3号无人艇` 替补接管并完成阵位就位，记录检出耗时与接管恢复耗时，并在故障到期后验证网络规则自动清除。
@@ -371,7 +371,7 @@
 
 5. **集群重启时的端口释放时序**
    `test_center` 监听 `10087`、`10088`、`10089` 三个端口。终止旧进程后内核与线程退出需要约 0.2~1.0 秒。
-   - **守则**：重启集群统一调用 `/home/mars/thesis-project/test-system/scripts/start_cluster.sh`（内部调用带进程退出轮询等待的 `stop_cluster.sh`），避免出现 `WsPushServer: Address already in use` 启动失败。
+   - **守则**：重启集群统一调用 `/home/mika/thesis/test-system/scripts/start_cluster.sh`（内部调用带进程退出轮询等待的 `stop_cluster.sh`），避免出现 `WsPushServer: Address already in use` 启动失败。
 
 6. **非交互 Shell 下的 Node.js 版本切换**
    `192.168.10.237` 系统默认 `/usr/bin/node` 为旧版 `v12.22.9`，直接运行 Vite 5 或 `vue-tsc` 会报语法错误。
@@ -388,7 +388,7 @@
 
 ```bash
 # 1. 编译 C++17 后端与动态扩展库
-cd /home/mars/thesis-project/test-system/backend/build
+cd /home/mika/thesis/test-system/backend/build
 cmake -DCMAKE_BUILD_TYPE=Release ..
 cmake --build . -j"$(nproc)"
 
@@ -396,14 +396,14 @@ cmake --build . -j"$(nproc)"
 docker ps --format "table {{.Names}}\t{{.Status}}"
 
 # 3. 重启 1 个中心节点 + 8 个受控节点服务
-/home/mars/thesis-project/test-system/scripts/start_cluster.sh
+/home/mika/thesis/test-system/scripts/start_cluster.sh
 
 # 4. 运行自动化回归冒烟测试
-python3 /home/mars/thesis-project/test-system/scripts/run_smoke_test.py
+python3 /home/mika/thesis/test-system/scripts/run_smoke_test.py
 
 # 5. 前端类型检查与生产构建
 export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh"
-cd /home/mars/thesis-project/test-system/frontend
+cd /home/mika/thesis/test-system/frontend
 npm run typecheck
 npm run build
 npx vite build --config vite.config.ts

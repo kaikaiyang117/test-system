@@ -1,0 +1,139 @@
+{
+  "subtree_id": "station_crms_runtime",
+  "default_mount": "测试站组件",
+  "description": "提供服务在线加载、停止、互操作脚本触发及状态查询指令",
+  "resources": [
+    {
+      "kind": "Attribute",
+      "name": "端口与接口状态/协议桥接状态",
+      "data_type": "String",
+      "default_value": "待连接",
+      "read_only": true,
+      "binding": {
+        "handler": "crms_bridge_status"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "软件运行控制/执行CRMS语句",
+      "description": "通过协议桥接器向当前节点发送原生资源操作语句",
+      "timeout_ms": 30000,
+      "side_effect": "idempotent",
+      "lock_prefixes": [
+        "被测软件/基础支撑软件",
+        "被测软件/业务功能服务"
+      ],
+      "params": [
+        {
+          "name": "sql_cmd",
+          "type": "String",
+          "default": "",
+          "description": "原生资源操作语句"
+        }
+      ],
+      "binding": {
+        "handler": "crms_raw_stmt_cmd"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "软件运行控制/读取CRMS资源路径",
+      "description": "通过无状态 HTTP 接口读取当前节点指定资源路径的实时值",
+      "timeout_ms": 10000,
+      "side_effect": "readonly",
+      "lock_prefixes": [
+        "测试站组件/软件运行控制/读取CRMS资源路径"
+      ],
+      "params": [
+        {
+          "name": "resource_path",
+          "type": "String",
+          "default": "",
+          "description": "目标资源路径"
+        }
+      ],
+      "binding": {
+        "handler": "crms_http_read_cmd"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "软件运行控制/启动基础服务",
+      "description": "动态加载或恢复指定的业务功能服务动态库",
+      "timeout_ms": 30000,
+      "side_effect": "idempotent",
+      "lock_prefixes": [
+        "测试站组件/软件运行控制/启动基础服务",
+        "被测软件/业务功能服务"
+      ],
+      "params": [
+        {
+          "name": "service_spec",
+          "type": "String",
+          "default": "",
+          "description": "业务服务名称或 Name=/path/to/libName.so"
+        }
+      ],
+      "binding": {
+        "handler": "crms_service_start_cmd",
+        "lib_spec_template": "${service_name}=/opt/crms-dut/lib/lib${service_name}.so"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "软件运行控制/停止基础服务",
+      "description": "在线卸载指定的业务功能服务动态库以开展服务级故障测试",
+      "timeout_ms": 30000,
+      "side_effect": "idempotent",
+      "lock_prefixes": [
+        "测试站组件/软件运行控制/停止基础服务",
+        "被测软件/业务功能服务"
+      ],
+      "params": [
+        {
+          "name": "service_name",
+          "type": "String",
+          "default": "",
+          "description": "业务服务名称"
+        }
+      ],
+      "binding": {
+        "handler": "crms_service_stop_cmd"
+      }
+    },
+    {
+      "kind": "Command",
+      "name": "软件运行控制/调用互操作脚本",
+      "description": "通过互操作端口触发节点预置互操作脚本",
+      "timeout_ms": 30000,
+      "side_effect": "non_idempotent",
+      "lock_prefixes": [
+        "被测软件/业务功能服务"
+      ],
+      "params": [
+        {
+          "name": "script_name",
+          "type": "String",
+          "default": "",
+          "description": "互操作模板名称"
+        },
+        {
+          "name": "param_key",
+          "type": "String",
+          "default": "",
+          "description": "可选参数键"
+        },
+        {
+          "name": "param_val",
+          "type": "String",
+          "default": "",
+          "description": "可选参数值"
+        }
+      ],
+      "binding": {
+        "handler": "crms_interop_cmd"
+      }
+    }
+  ],
+  "title": "基础服务启停控制"
+}

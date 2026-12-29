@@ -147,7 +147,7 @@
     >
       <div class="dpr-left">
         <span class="dpr-badge" :class="{ revised: planRevisionBanner.isRevised }">
-          {{ planRevisionBanner.isRevised ? '↻ 动态计划在线修订' : '计划修订与快照基线' }}
+          {{ planRevisionBanner.isRevised ? '↻ 动态计划在线修订' : '执行计划快照基线' }}
         </span>
         <span class="dpr-ver-pill text-mono">Rev #{{ planRevisionBanner.planRevision }}</span>
         <span class="dpr-snap-pill text-mono">Snapshot #{{ planRevisionBanner.snapshotSeq }}</span>
@@ -712,7 +712,7 @@
         <section class="event-stream-card">
           <div class="card-hdr">
             <div class="hdr-title-group">
-              <strong>实时执行与断言事件流</strong>
+              <strong>实时执行事件流</strong>
               <span class="hdr-sub">共 {{ mergedFeedEntries.length }} 条记录</span>
             </div>
             <button

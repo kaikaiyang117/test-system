@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 #include "common/logger.hpp"
+#include "common/path_resolver.hpp"
 
 namespace thesis {
 
@@ -1376,7 +1377,7 @@ nlohmann::json MetricAnalyzer::evaluateEscortFormationRuleData(
     const nlohmann::json& rule,
     const nlohmann::json& truth_table_rows,
     const nlohmann::json& metric_samples) {
-    const std::string name_prefix = jsonStringOr(rule, "name_prefix", "双侧伴随围控");
+    const std::string name_prefix = jsonStringOr(rule, "name_prefix", "协同阵位包络");
     const std::string derived_path = jsonStringOr(
         rule, "derived_sample_path", "/root/中心评估指标/" + name_prefix + "最大合位置误差m");
 

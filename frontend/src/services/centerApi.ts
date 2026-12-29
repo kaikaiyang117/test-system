@@ -1,6 +1,11 @@
 import type { TreeNode, CallHistoryRecord } from '@/types/tree'
 
-export const DEFAULT_CENTER_HOST = '127.0.0.1'
+export const DEFAULT_CENTER_HOST =
+  typeof window !== 'undefined' &&
+  window.location?.hostname &&
+  (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+    ? window.location.hostname
+    : '127.0.0.1'
 export const CENTER_HTTP_PORT = 10088
 export const CENTER_WS_PORT = 10089
 
@@ -204,4 +209,24 @@ export async function fetchRunSamples(host: string, runId: string, limit = 6000)
     `${buildCenterHttpBase(host)}/api/runs/samples?run_id=${encodeURIComponent(runId)}&limit=${limit}`
   )
   return res.samples || []
+}
+
+
+export async function fetchSubtreeCatalog(host: string, profileId?: string) {
+  const q = profileId ? `?profile_id=${encodeURIComponent(profileId)}` : ''
+  return requestGet(`${buildCenterHttpBase(host)}/api/subtrees${q}`)
+}
+
+export async function fetchNodeDescriptor(host: string, nodeName: string, profileId?: string) {
+  const q = new URLSearchParams({ node: nodeName })
+  if (profileId) q.set('profile_id', profileId)
+  return requestGet(`${buildCenterHttpBase(host)}/api/cluster/node-descriptor?${q.toString()}`)
+}
+
+export async function probeManagedNode(host: string, payload: Record<string, any>) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/cluster/probe-node`, payload, 25000)
+}
+
+export async function previewStnPlan(host: string, payload: { dsl_text?: string; flow_graph?: any; spec?: any }) {
+  return requestPost(`${buildCenterHttpBase(host)}/api/compiler/plan-preview`, payload, 25000)
 }

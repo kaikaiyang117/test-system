@@ -1,126 +1,129 @@
 <template>
   <div class="editor-view" tabindex="-1" @keydown="onEditorKeyDown">
-    <!-- Top Streamlined Action Toolbar -->
+    <!-- Minimalist Single-Row Editor Toolbar -->
     <div class="editor-toolbar">
-      <!-- Left: Current Testcase Badge, Unsaved Status Pill, Save / Save-As, Add Step / Trigger -->
       <div class="tb-group">
-        <div class="current-case-pill" :title="sanitizeDisplayText(store.flowGraph.case_name)">
-          <span class="ccp-code">{{ formatCaseBadge(store.currentTestcaseId) }}</span>
-          <span class="ccp-title">{{ truncateLabel(sanitizeDisplayText(store.flowGraph.case_name), 22) }}</span>
+        <div class="mode-seg-group">
+          <button
+            type="button"
+            class="mode-seg-btn"
+            :class="{ active: centerViewMode === 'flowchart' }"
+            @click="switchCenterMode('flowchart')"
+          >
+            流程图
+          </button>
+          <button
+            type="button"
+            class="mode-seg-btn"
+            :class="{ active: centerViewMode === 'precheck' }"
+            @click="switchCenterMode('precheck')"
+          >
+            时序预览
+          </button>
+          <button
+            type="button"
+            class="mode-seg-btn"
+            :class="{ active: centerViewMode === 'runtime', 'has-live': Boolean(store.activeRun.running) }"
+            @click="switchCenterMode('runtime')"
+          >
+            <span v-if="store.activeRun.running" class="live-micro-dot"></span>
+            实时运行
+          </button>
         </div>
 
-        <span
-          class="dirty-status-pill"
-          :class="store.editorDirty ? 'is-dirty' : 'is-clean'"
-          :title="store.editorDirty ? '当前测试脚本或编排存在未保存修改 (Ctrl+S 保存)' : '当前脚本已与磁盘用例文件同步'"
-        >
-          {{ store.editorDirty ? '● 未保存' : '✓ 已同步' }}
-        </span>
+        <span class="tb-divider"></span>
 
-        <button class="ed-btn" @click="handleSave" title="保存当前测试脚本与流程图 (快捷键 Ctrl+S)">
-          保存
+        <button type="button" class="ed-ghost-btn" @click="openAddEndModal">+ 步骤</button>
+        <button type="button" class="ed-ghost-btn" @click="openAddWatcherModal">+ 触发器</button>
+      </div>
+
+      <div class="tb-group">
+        <button
+          type="button"
+          class="ed-ghost-btn"
+          @click="handleSave"
+          title="保存修改 (Ctrl+S)"
+        >
+          <span v-if="store.editorDirty" class="save-dirty-dot"></span>
+          <span>保存</span>
         </button>
 
         <div ref="saveAsWrapRef" class="save-as-wrap">
           <button
-            class="ed-btn"
+            type="button"
+            class="ed-ghost-btn"
             :class="{ active: showSaveAsPopover }"
-            :aria-expanded="showSaveAsPopover"
             @click="showSaveAsPopover = !showSaveAsPopover"
-            title="另存为新测试用例文件"
+            title="更多脚本操作"
           >
-            另存为
+            更多 ▾
           </button>
-          <div v-if="showSaveAsPopover" class="save-as-popover">
-            <input
-              v-model="saveAsId"
-              class="tb-input"
-              aria-label="另存为新测试用例文件名"
-              placeholder="输入新文件名 (不含后缀)"
-              @keydown.enter.prevent="handleSaveAsConfirm"
-            />
-            <button class="ed-btn primary-mini" @click="handleSaveAsConfirm">确认保存</button>
+          <div v-if="showSaveAsPopover" class="more-menu-popover">
+            <button
+              type="button"
+              class="mm-item"
+              @click="store.syncFlowToDsl(); showSaveAsPopover = false"
+            >
+              按流程图格式化脚本
+            </button>
+            <div class="mm-saveas">
+              <input
+                v-model="saveAsId"
+                class="tb-input"
+                placeholder="另存为新文件名"
+                @keydown.enter.prevent="handleSaveAsConfirm"
+              />
+              <button type="button" class="ed-btn primary-mini" @click="handleSaveAsConfirm">另存</button>
+            </div>
           </div>
         </div>
 
         <span class="tb-divider"></span>
 
-        <button class="ed-btn" @click="openAddEndModal">+ 添加步骤</button>
-        <button class="ed-btn watcher-add-btn" @click="openAddWatcherModal">+ 事件触发器</button>
-      </div>
-
-      <!-- Center: View Mode Switcher + Bidirectional Sync + Quick Resource Drawer & Script Toggle -->
-      <div class="tb-group">
-        <div class="mode-seg-group">
+        <!-- VS Code Style Minimalist Layout Toggle Icons -->
+        <div class="layout-icon-group" role="group" aria-label="面板显示切换">
           <button
-            class="mode-seg-btn"
-            :class="{ active: centerViewMode === 'flowchart' }"
-            @click="centerViewMode = 'flowchart'"
+            type="button"
+            class="layout-icon-btn"
+            :class="{ active: showLeftLibrary }"
+            @click="showLeftLibrary = !showLeftLibrary"
+            title="切换左侧边栏"
           >
-            流程图编排
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
+              <rect x="1.5" y="2" width="13" height="12" rx="1.5" />
+              <line x1="5.5" y1="2" x2="5.5" y2="14" />
+            </svg>
           </button>
           <button
-            class="mode-seg-btn"
-            :class="{ active: centerViewMode === 'precheck' }"
-            @click="centerViewMode = 'precheck'"
+            type="button"
+            class="layout-icon-btn"
+            :class="{ active: !diagCollapsed }"
+            @click="diagCollapsed = !diagCollapsed"
+            title="切换底部面板"
           >
-            跨节点计划预检
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
+              <rect x="1.5" y="2" width="13" height="12" rx="1.5" />
+              <line x1="1.5" y1="10.2" x2="14.5" y2="10.2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="layout-icon-btn"
+            :class="{ active: showScriptPane }"
+            @click="showScriptPane = !showScriptPane"
+            title="切换右侧脚本编辑器"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
+              <rect x="1.5" y="2" width="13" height="12" rx="1.5" />
+              <line x1="10.5" y1="2" x2="10.5" y2="14" />
+            </svg>
           </button>
         </div>
-
-        <button class="ed-btn" @click="store.syncFlowToDsl()">流程图 → 脚本</button>
-        <button class="ed-btn" @click="store.syncDslToFlow()">脚本 → 流程图</button>
-
-        <button
-          class="ed-btn"
-          :class="{ active: showResourceDrawer }"
-          @click="showResourceDrawer = !showResourceDrawer"
-          title="展开全局节点资源树浮层，支持一键复制或填入资源路径"
-        >
-          速查资源树
-        </button>
-
-        <button
-          class="ed-btn"
-          :class="{ active: showLeftLibrary }"
-          @click="showLeftLibrary = !showLeftLibrary"
-          title="显示或收起左侧测试用例库与参数栏，为画布和脚本腾出横向空间"
-        >
-          {{ showLeftLibrary ? '收起左栏' : '展开左栏' }}
-        </button>
-
-        <button
-          class="ed-btn"
-          :class="{ active: showScriptPane }"
-          @click="showScriptPane = !showScriptPane"
-        >
-          {{ showScriptPane ? '收起脚本' : '显示脚本' }}
-        </button>
-      </div>
-
-      <!-- Right: Primary Execution & Single-Step Debug CTAs -->
-      <div class="tb-group">
-        <button
-          class="ed-btn run-btn"
-          :disabled="Boolean(store.activeRun.running)"
-          title="编译预检并启动连续执行测试 (快捷键 Ctrl+Enter)"
-          @click="handleRun(false)"
-        >
-          <UiIcon name="play" :size="12" /> 连续执行测试
-        </button>
-        <button
-          class="ed-btn step-btn"
-          :disabled="Boolean(store.activeRun.running)"
-          title="以单步断点调试模式启动测试运行"
-          @click="handleRun(true)"
-        >
-          <UiIcon name="step" :size="13" /> 单步调试运行
-        </button>
       </div>
     </div>
 
-    <!-- Active Background / Leftover Paused Session Recovery Strip -->
-    <div v-if="store.activeRun.running" class="session-recovery-strip">
+    <!-- Active Session Strip (hidden when already in runtime mode) -->
+    <div v-if="store.activeRun.running && centerViewMode !== 'runtime'" class="session-recovery-strip">
       <div class="srs-left">
         <span class="srs-dot"></span>
         <span class="srs-text">
@@ -169,43 +172,32 @@
         class="left-library-pane"
         :style="{ width: effectiveLeftPaneWidth + 'px' }"
       >
-        <!-- Upper Section: Testcase Library -->
+        <!-- Upper Section: Clean Testcase List -->
         <div class="lib-section">
           <div class="sec-hdr">
-            <strong>测试用例库</strong>
-            <span class="sec-count">{{ store.testcaseList.length }} 套</span>
+            <strong>测试用例</strong>
+            <span class="sec-count">{{ store.testcaseList.length }}</span>
           </div>
 
-          <!-- Preserved select.tb-select for quick dropdown & E2E compatibility -->
-          <div class="lib-select-row">
-            <select v-model="selectedId" class="tb-select" @change="onSelectCase($event)">
-              <option v-for="tc in store.testcaseList" :key="tc.id" :value="tc.id">
-                {{ tc.id }}
-              </option>
-            </select>
-          </div>
-
-          <!-- Clickable Visual Testcase Cards -->
           <div class="case-card-list">
             <div
               v-for="tc in store.testcaseList"
               :key="'card-' + tc.id"
-              class="case-lib-card"
+              class="case-flat-row"
               role="button"
               tabindex="0"
               :class="{ active: selectedId === tc.id }"
+              :title="resolveCaseFriendlyTitle(tc.id) + ' (' + tc.id + ')'"
               @click="selectCaseById(tc.id)"
               @keydown.enter.prevent="selectCaseById(tc.id)"
               @keydown.space.prevent="selectCaseById(tc.id)"
             >
-              <div class="clc-top">
-                <span class="clc-badge" :class="{ standard: isStandardCase(tc.id) }">
-                  {{ formatCaseBadge(tc.id) }}
-                </span>
-                <span v-if="selectedId === tc.id" class="clc-active-tag">当前编排</span>
-              </div>
-              <div class="clc-name">{{ resolveCaseFriendlyTitle(tc.id) }}</div>
-              <div class="clc-id">{{ tc.id }}</div>
+              <span
+                v-if="resolveCaseParts(tc.id).code"
+                class="cfr-code"
+                :class="resolveCaseParts(tc.id).isScenario ? 'is-sc' : 'is-tc'"
+              >{{ resolveCaseParts(tc.id).code }}</span>
+              <span class="cfr-title">{{ resolveCaseParts(tc.id).title }}</span>
             </div>
           </div>
         </div>
@@ -218,63 +210,111 @@
           @reset="resetParamPaneHeight"
         />
 
-        <!-- Lower Section: Scenario Parameters Configuration -->
+        <!-- Lower Section: Visual Role Node Binder (role) & Scenario Threshold Parameters (param) -->
         <div class="param-section" :style="{ height: effectiveParamPaneHeight + 'px' }">
           <div class="sec-hdr">
-            <strong>场景参数配置</strong>
+            <strong>运行参数</strong>
             <div class="param-hdr-actions">
               <button
                 v-if="isParametersModified"
                 class="mini-btn reset-param-btn"
-                title="将场景全局参数恢复为当前用例初始默认值"
+                title="将角色与参数恢复为用例默认值"
                 @click="resetScenarioParameters"
               >
-                恢复默认
+                复位
               </button>
-              <button class="mini-btn" @click="addScenarioParameter" title="新增场景全局参数">
+              <button class="mini-btn" @click="addRoleBinding" title="新增参测受控节点角色绑定 (role)">
+                + 角色
+              </button>
+              <button class="mini-btn" @click="addScenarioParameter" title="新增场景阈值或时长参数 (param)">
                 + 参数
               </button>
             </div>
           </div>
 
           <div v-if="paramDrafts.length > 0" class="param-list">
-            <div
-              v-for="(pm, pIdx) in paramDrafts"
-              :key="'pm-' + pIdx"
-              class="param-item-wrap"
-            >
-              <div class="param-row">
-                <input
-                  v-model.trim="pm.name"
-                  class="param-key-inp"
-                  :class="{ 'is-invalid': Boolean(validateParamName(pm.name, pIdx)) }"
-                  placeholder="参数名"
-                  :title="validateParamName(pm.name, pIdx) || '参数名称（合法标识符: 字母或下划线开头，仅含字母/数字/下划线）'"
-                  @change="commitScenarioParameters"
-                />
-                <input
-                  v-model="pm.rawValue"
-                  class="param-val-inp"
-                  :class="{ 'is-invalid': Boolean(validateParamValue(pm.name, pm.rawValue)) }"
-                  placeholder="参数值"
-                  :title="validateParamValue(pm.name, pm.rawValue) || `当前类型: ${inferDraftValueTypeLabel(pm.rawValue)}`"
-                  @change="commitScenarioParameters"
-                />
-                <button
-                  class="param-del-btn"
-                  title="删除该参数"
-                  @click="removeScenarioParameter(pIdx)"
+            <!-- Group 1: Visual Role -> Managed Node Bindings -->
+            <template v-for="(pm, pIdx) in paramDrafts" :key="'role-' + pIdx">
+              <div v-if="isRoleDraftItem(pm)" class="role-bind-card">
+                <div class="rbc-top">
+                  <span class="role-tag-pill">角色</span>
+                  <input
+                    v-model.trim="pm.name"
+                    class="role-name-inp mono"
+                    placeholder="ROLE_NAME"
+                    @change="commitScenarioParameters"
+                  />
+                  <button
+                    type="button"
+                    class="role-mode-btn"
+                    @click="toggleRoleMultiMode(pIdx)"
+                    :title="isArrayRoleDraft(pm) ? '切换为单节点角色绑定' : '切换为多节点集合角色绑定 (for NODE in ...)'"
+                  >
+                    {{ isArrayRoleDraft(pm) ? '多节点组' : '单节点' }}
+                  </button>
+                  <button class="param-del-btn" title="删除角色" @click="removeScenarioParameter(pIdx)">✕</button>
+                </div>
+
+                <!-- Multi-node chip selector -->
+                <div v-if="isArrayRoleDraft(pm)" class="role-node-chips">
+                  <button
+                    v-for="nd in store.nodes"
+                    :key="pm.name + '-' + nd.name"
+                    type="button"
+                    class="rnc-chip"
+                    :class="{ selected: roleArrayIncludes(pm, nd.name), offline: !nd.online }"
+                    @click="toggleNodeInRoleArray(pIdx, nd.name)"
+                  >
+                    <span>{{ nd.online ? '●' : '○' }}</span>
+                    <span>{{ nd.name }}</span>
+                  </button>
+                </div>
+
+                <!-- Single-node dropdown selector -->
+                <select
+                  v-else
+                  class="role-node-select"
+                  :value="pm.rawValue"
+                  @change="onSingleRoleNodeChange(pIdx, ($event.target as HTMLSelectElement).value)"
                 >
-                  ✕
-                </button>
+                  <option v-if="pm.rawValue && !store.knownNodeNames.includes(pm.rawValue)" :value="pm.rawValue">
+                    ⚠ {{ pm.rawValue }} (当前集群未注册)
+                  </option>
+                  <option v-for="nd in store.nodes" :key="nd.name" :value="nd.name">
+                    {{ nd.online ? '●' : '○' }} {{ nd.name }} ({{ nd.category_label || nd.type }})
+                  </option>
+                </select>
               </div>
-              <div v-if="rowValidationError(pm, pIdx)" class="param-err-tip">
-                {{ rowValidationError(pm, pIdx) }}
+            </template>
+
+            <!-- Group 2: Scalar / Duration Threshold Parameters -->
+            <template v-for="(pm, pIdx) in paramDrafts" :key="'pm-' + pIdx">
+              <div v-if="!isRoleDraftItem(pm)" class="param-item-wrap">
+                <div class="param-row">
+                  <input
+                    v-model.trim="pm.name"
+                    class="param-key-inp"
+                    :class="{ 'is-invalid': Boolean(validateParamName(pm.name, pIdx)) }"
+                    placeholder="参数名"
+                    @change="commitScenarioParameters"
+                  />
+                  <input
+                    v-model="pm.rawValue"
+                    class="param-val-inp"
+                    :class="{ 'is-invalid': Boolean(validateParamValue(pm.name, pm.rawValue)) }"
+                    placeholder="参数值"
+                    @change="commitScenarioParameters"
+                  />
+                  <button class="param-del-btn" title="删除该参数" @click="removeScenarioParameter(pIdx)">✕</button>
+                </div>
+                <div v-if="rowValidationError(pm, pIdx)" class="param-err-tip">
+                  {{ rowValidationError(pm, pIdx) }}
+                </div>
               </div>
-            </div>
+            </template>
           </div>
           <div v-else class="param-empty">
-            当前用例未配置全局参数，点击右上角「+ 参数」可声明参数并在脚本中通过 <code>${参数名}</code> 引用。
+            点击「+ 角色」可视化绑定参测节点，或点击「+ 参数」声明阈值常量并通过 <code>${名称}</code> 引用。
           </div>
         </div>
       </aside>
@@ -293,126 +333,48 @@
       <section class="flow-pane">
         <!-- Mode A: Visual Flowchart Orchestration -->
         <template v-if="centerViewMode === 'flowchart'">
-          <div class="pane-hdr">
-            <div class="pane-title-col">
-              <strong>{{ sanitizeDisplayText(store.flowGraph.case_name) }}</strong>
-              <span class="pane-tip">按住空白处拖拽平移画布 · Ctrl+滚轮缩放 · 单击节点定位代码 · 双击节点编辑</span>
-            </div>
-            <div class="node-action-bar">
-              <span v-if="selectedNode" class="sel-pill">
-                已选: [{{ selectedNode.id }}]
-              </span>
-              <button
-                class="mini-btn"
-                :disabled="!canEditSelected"
-                @click="openEditSelectedModal"
-                title="编辑当前选中节点属性 (或直接双击画布节点)"
-              >
-                编辑节点
-              </button>
-              <button
-                class="mini-btn"
-                @click="openInsertAfterModal"
-                title="在当前选中节点下方插入下一步骤"
-              >
-                在下方插入下一步
-              </button>
-              <button
-                class="mini-btn danger"
-                :disabled="!canDeleteSelected"
-                @click="deleteSelectedNode"
-                title="删除当前选中流程节点 (快捷键 Delete)"
-              >
-                删除选中节点
-              </button>
+          <!-- Contextual Node Action Strip (shown only when a node is selected) -->
+          <div v-if="selectedNode" class="context-node-bar">
+            <span class="cnb-id mono">[{{ selectedNode.id }}]</span>
+            <span class="cnb-lbl">{{ sanitizeDisplayText(selectedNode.label) }}</span>
+            <div class="cnb-actions">
+              <button type="button" class="mini-btn" :disabled="!canEditSelected" @click="openEditSelectedModal">编辑</button>
+              <button type="button" class="mini-btn" @click="openInsertAfterModal">插入下一步</button>
+              <button type="button" class="mini-btn danger" :disabled="!canDeleteSelected" @click="deleteSelectedNode">删除</button>
+              <button type="button" class="mini-btn ghost" @click="clearCanvasSelection">取消选择</button>
             </div>
           </div>
 
-          <!-- Stage-level Background Event Triggers Strip -->
-          <div class="watcher-strip">
+          <!-- Conditional Triggers Strip (hidden when 0 triggers exist so it never wastes canvas space!) -->
+          <div v-if="eventWatchers.length > 0" class="watcher-strip">
             <div
               class="watcher-strip-hdr"
               role="button"
               tabindex="0"
               :aria-expanded="watchersExpanded"
               @click="watchersExpanded = !watchersExpanded"
-              @keydown.enter.prevent="watchersExpanded = !watchersExpanded"
-              @keydown.space.prevent="watchersExpanded = !watchersExpanded"
             >
               <div class="ws-left">
                 <span class="ws-caret">{{ watchersExpanded ? '▾' : '▸' }}</span>
-                <span class="ws-title"><UiIcon name="bolt" :size="13" /> 阶段后台事件触发器</span>
-                <span class="ws-count tabular-nums" :class="{ 'has-items': eventWatchers.length > 0 }">
-                  {{ eventWatchers.length }}
-                </span>
-                <span v-if="triggeredWatcherCount > 0" class="ws-trig-pill tabular-nums">
-                  运行期已命中 {{ triggeredWatcherCount }}
-                </span>
+                <span class="ws-title">条件触发器 ({{ eventWatchers.length }})</span>
               </div>
-              <div class="ws-right" @click.stop>
-                <span v-if="parameterCount > 0" class="meta-chip" title="用例全局参数声明已关联保留">
-                  参数 ×{{ parameterCount }}
-                </span>
-                <span v-if="samplingRuleCount > 0" class="meta-chip" title="阶段周期采样声明已关联保留">
-                  采样块 ×{{ samplingRuleCount }}
-                </span>
-                <button class="mini-btn watcher-mini-add" @click="openAddWatcherModal">
-                  + 新增触发器
-                </button>
-              </div>
+              <button type="button" class="mini-btn" @click.stop="openAddWatcherModal">+ 新增</button>
             </div>
-
-            <div v-if="watchersExpanded && eventWatchers.length > 0" class="watcher-cards-wrap">
+            <div v-if="watchersExpanded" class="watcher-cards-row">
               <div
-                v-for="(ew, idx) in eventWatchers"
-                :key="ew.watcher_id || 'ew-' + idx"
+                v-for="(ew, wIdx) in eventWatchers"
+                :key="ew.watcher_id || wIdx"
                 class="watcher-card"
-                role="button"
-                tabindex="0"
-                :class="[watcherCardClass(ew), { 'is-selected': selectedWatcherId === ew.watcher_id }]"
+                :class="{ selected: selectedWatcherId === ew.watcher_id }"
                 @click="onWatcherCardClick(ew)"
-                @dblclick="openEditWatcherModal(idx)"
-                @keydown.enter.prevent="openEditWatcherModal(idx)"
-                @keydown.space.prevent="onWatcherCardClick(ew)"
-                title="单击定位脚本对应行 · 双击或按回车修改该后台事件触发器"
+                @dblclick="openEditWatcherModal(wIdx)"
               >
-                <div class="wc-top">
-                  <div class="wc-badges">
-                    <span class="wc-id">[{{ ew.watcher_id }}]</span>
-                    <span class="wc-stage" :class="stageClass(ew.stage)">{{ ew.stage || '测试执行' }}</span>
-                    <span class="wc-mon">监测: {{ watcherMonitorNode(ew) }}</span>
-                    <span class="wc-delay tabular-nums"><UiIcon name="clock" :size="11" /> 延迟 {{ Number(ew.delay_ms || 0) }}ms</span>
-                    <span class="wc-status" :class="watcherExecStatus(ew).state">
-                      {{ watcherExecStatus(ew).label }}
-                    </span>
-                  </div>
-                  <div class="wc-actions" @click.stop>
-                    <button class="wc-btn" @click="openEditWatcherModal(idx)">编辑</button>
-                    <button class="wc-btn danger" @click="deleteWatcher(idx)">删除</button>
-                  </div>
-                </div>
-
-                <div class="wc-cond">
-                  <span class="wc-kw">当</span>
-                  <code>({{ sanitizeDisplayText(watcherConditionDisplay(ew)) }})</code>
-                </div>
-
-                <div class="wc-act">
-                  <span class="wc-arrow">↳ 响应动作:</span>
-                  <span class="wc-act-text">{{ sanitizeDisplayText(watcherActionSummary(ew)) }}</span>
-                </div>
-
-                <div v-if="watcherExecStatus(ew).detail" class="wc-runtime-detail">
-                  {{ sanitizeDisplayText(watcherExecStatus(ew).detail) }}
-                </div>
+                <span class="wc-id mono">[{{ ew.watcher_id }}]</span>
+                <span class="wc-cond">{{ sanitizeDisplayText(ew.condition_text) }}</span>
               </div>
-            </div>
-            <div v-else-if="watchersExpanded && eventWatchers.length === 0" class="watcher-empty">
-              当前用例未配置后台事件触发器，可点击右侧「+ 新增触发器」在指定阶段异步监听资源状态并触发响应动作。
             </div>
           </div>
 
-          <!-- High-Contrast Light Theme Interactive 2D Pan/Zoom Flowchart Canvas -->
           <div
             ref="flowScrollEl"
             class="flow-canvas-viewport flow-scroll"
@@ -752,77 +714,65 @@
           </div>
         </template>
 
-        <!-- Mode B: Cross-Node Plan Precheck & Swimlane Timeline -->
+        <!-- Mode C: Live Runtime Timeline -->
+        <template v-else-if="centerViewMode === 'runtime'">
+          <div class="slim-precheck-bar">
+            <div class="spb-items">
+              <span class="spb-item">步骤进度 <strong>{{ runtimeStepProgressText }}</strong></span>
+              <span class="spb-sep">·</span>
+              <span class="spb-item">断言 <strong>{{ runtimeAssertionProgressText }}</strong></span>
+              <template v-if="store.livePlanRevisions.length > 0">
+                <span class="spb-sep">·</span>
+                <span class="spb-item">动态调整 <strong>{{ store.livePlanRevisions.length }} 次</strong></span>
+              </template>
+            </div>
+            <button type="button" class="mini-btn ghost" @click="switchCenterMode('flowchart')">切回流程图</button>
+          </div>
+          <div class="precheck-swimlane-wrap">
+            <MultiNodeSwimlaneTimeline
+              mode="runtime"
+              :flow-graph="store.flowGraph"
+              :step-logs="runtimeStepLogs"
+              :assertions="runtimeAssertions"
+              :active-run="store.activeRun"
+              :run-summary="store.reportRunSummary"
+              :duration-ms="runtimeDurationMs"
+              :plan-revisions="store.livePlanRevisions"
+              :selected-step-id="selectedNodeId"
+              @select-step="onSwimlaneSelectStep"
+              @select-step-detail="(d: any) => onSwimlaneSelectStep(d?.stepId || d)"
+            />
+          </div>
+        </template>
+
+        <!-- Mode B: Sleek Single-Line Readiness Strip + Plan Timeline -->
         <template v-else>
-          <!-- Static Precheck Readiness Banner -->
-          <div class="precheck-banner">
-            <div class="pb-cards">
-              <div
-                class="pb-card"
-                :class="offlinePlannedNodes.length === 0 && plannedNodeNames.length > 0 ? 'ok' : 'warn'"
-              >
-                <div class="pbc-lbl">参测节点在线就绪度</div>
-                <div class="pbc-val">
-                  {{ onlinePlannedNodeCount }} / {{ plannedNodeNames.length }} 在线
-                </div>
-                <div class="pbc-sub">
-                  <template v-if="offlinePlannedNodes.length > 0">
-                    离线待排查: {{ offlinePlannedNodes.join('、') }}
-                  </template>
-                  <template v-else-if="plannedNodeNames.length > 0">
-                    {{ plannedNodeNames.join('、') }}
-                  </template>
-                  <template v-else>尚未编排受控节点步骤</template>
-                </div>
-              </div>
-
-              <div class="pb-card" :class="store.diagnostics.length === 0 ? 'ok' : 'err'">
-                <div class="pbc-lbl">脚本与路径静态预检</div>
-                <div class="pbc-val">
-                  {{ store.diagnostics.length === 0 ? '✓ 静态预检通过' : `发现 ${store.diagnostics.length} 项待修正` }}
-                </div>
-                <div class="pbc-sub">
-                  {{
-                    store.diagnostics.length === 0
-                      ? '全部流程步骤语法与目标节点校验无误'
-                      : '可在右侧脚本底部预检栏点击定位行号'
-                  }}
-                </div>
-              </div>
-
-              <div class="pb-card neutral">
-                <div class="pbc-lbl">跨节点时间与事件约束</div>
-                <div class="pbc-val">
-                  时间窗口 {{ timeWindowConstraintCount }} 处 · 触发器 {{ eventWatchers.length }} 项
-                </div>
-                <div class="pbc-sub">
-                  扩展观察断言 {{ extendedObserveCount }} 处 · 可执行步骤 {{ executableStepCount }} 步
-                </div>
-              </div>
-
-              <div class="pb-card neutral">
-                <div class="pbc-lbl">后台周期采样覆盖</div>
-                <div class="pbc-val">
-                  采样规则 {{ samplingRuleCount }} 组 ({{ totalSampledPathsCount }} 项指标)
-                </div>
-                <div class="pbc-sub">
-                  全局场景参数 {{ parameterCount }} 项
-                </div>
-              </div>
+          <div class="slim-precheck-bar">
+            <div class="spb-items">
+              <span class="spb-item">
+                <i class="spb-dot" :class="offlinePlannedNodes.length === 0 ? 'ok' : 'warn'"></i>
+                节点在线 <strong>{{ onlinePlannedNodeCount }}/{{ plannedNodeNames.length }}</strong>
+              </span>
+              <span class="spb-sep">·</span>
+              <span class="spb-item">
+                <i class="spb-dot" :class="store.diagnostics.length === 0 ? 'ok' : 'err'"></i>
+                {{ store.diagnostics.length === 0 ? '语法检查通过' : `${store.diagnostics.length} 项待修正` }}
+              </span>
+              <span class="spb-sep">·</span>
+              <span class="spb-item">步骤 <strong>{{ executableStepCount }}</strong></span>
+              <span class="spb-sep">·</span>
+              <span class="spb-item">时间约束 <strong>{{ timeWindowConstraintCount }}</strong></span>
+              <span class="spb-sep">·</span>
+              <span class="spb-item">采样指标 <strong>{{ totalSampledPathsCount }}</strong></span>
             </div>
-
-            <!-- Selected Step Quick Action Bar inside Precheck Mode -->
-            <div v-if="selectedNode && canEditSelected" class="pb-selected-bar">
-              <div class="pbs-info">
-                <span class="sel-pill">[{{ selectedNode.id }}]</span>
-                <strong>{{ selectedNode.node_name || '全局条件' }}</strong>
-                <span class="pbs-lbl">{{ sanitizeDisplayText(selectedNode.label) }}</span>
-              </div>
-              <div class="pbs-btns">
-                <button class="mini-btn" @click="openEditSelectedModal">编辑步骤参数</button>
-                <button class="mini-btn" @click="centerViewMode = 'flowchart'">切回流程图定位</button>
-              </div>
-            </div>
+            <button
+              v-if="selectedNode && canEditSelected"
+              type="button"
+              class="mini-btn"
+              @click="openEditSelectedModal"
+            >
+              编辑 [{{ selectedNode.id }}]
+            </button>
           </div>
 
           <!-- Embedded Multi-Node Swimlane Timeline (Plan Mode) -->
@@ -846,33 +796,18 @@
         @reset="resetScriptPaneWidth"
       />
 
-      <!-- Right Column (v-show="showScriptPane", default true): Test Business Script (.tdsl) -->
+      <!-- Right Column: Clean .tdsl Script Editor -->
       <section
         class="script-pane"
         v-show="showScriptPane"
         :style="{ width: effectiveScriptPaneWidth + 'px' }"
       >
-        <div class="pane-hdr">
-          <div class="script-hdr-left">
-            <strong>测试业务脚本 (.tdsl)</strong>
-            <div class="script-size-presets" title="快捷调节脚本编辑区占屏比例（也可直接拖拽左侧分隔线）">
-              <button class="sz-pill" @click="applyScriptWidthPreset('standard')">标准</button>
-              <button class="sz-pill" @click="applyScriptWidthPreset('wide')">宽屏</button>
-              <button class="sz-pill" @click="applyScriptWidthPreset('max')">大屏</button>
-            </div>
-          </div>
+        <div class="pane-hdr calm-script-hdr">
+          <strong class="calm-pane-title">脚本 (.tdsl)</strong>
           <div class="snippet-bar">
-            <button
-              class="mini-btn"
-              @click="insertSelectedTreePath"
-              :disabled="!store.selectedTreePath"
-              title="将速查资源树中选中的路径插入脚本"
-            >
-              填入选中路径
-            </button>
-            <button class="mini-btn" @click="insertConditionTemplate">+ 条件分支</button>
-            <button class="mini-btn" @click="insertAssertionTemplate">+ 断言</button>
-            <button class="mini-btn" @click="insertFaultTemplate">+ 故障</button>
+            <button type="button" class="ghost-mini-btn" @click="insertConditionTemplate">+ 分支</button>
+            <button type="button" class="ghost-mini-btn" @click="insertAssertionTemplate">+ 断言</button>
+            <button type="button" class="ghost-mini-btn" @click="insertFaultTemplate">+ 故障</button>
           </div>
         </div>
 
@@ -882,84 +817,35 @@
           :diagnostics="store.diagnostics"
           :suggestions="store.globalResourcePaths"
           :highlighted-line="highlightedScriptLine"
+          :breakpoint-line-map="breakpointLineMap"
+          :executing-line="activeExecutingLine"
+          :paused-line="activePausedLine"
           @cursor-line="onScriptCursorLine"
-          @blur="store.syncDslToFlow()"
+          @toggle-breakpoint="onEditorToggleBreakpoint"
+          @blur="flushAutoSyncNow"
         />
-
-        <PaneSplitter
-          v-show="!diagCollapsed"
-          direction="horizontal"
-          title="上下拖拽调节脚本编辑区与静态预检区的高度比例（双击恢复默认）"
-          @drag-start="onDiagSplitStart"
-          @drag-move="onDiagSplitMove"
-          @reset="resetDiagPaneHeight"
-        />
-
-        <div
-          class="diag-panel"
-          :class="{ 'is-collapsed': diagCollapsed }"
-          :style="{ height: diagCollapsed ? '30px' : effectiveDiagPaneHeight + 'px' }"
-        >
-          <div class="diag-hdr" @click="diagCollapsed = !diagCollapsed" title="点击可折叠或展开静态预检面板">
-            <span>{{ diagCollapsed ? '▸' : '▾' }} 静态语法与路径预检 (点击行可跳转定位)</span>
-            <span v-if="store.diagnostics.length === 0" class="diag-ok">✓ 静态预检通过</span>
-            <span v-else class="diag-cnt">共 {{ store.diagnostics.length }} 条提示</span>
-          </div>
-          <template v-if="!diagCollapsed">
-            <div class="diag-list" v-if="store.diagnostics.length > 0">
-              <div
-                v-for="(d, i) in store.diagnostics"
-                :key="i"
-                class="diag-row"
-                :class="d.severity"
-                @click="jumpToDiagnostic(d)"
-              >
-                <span class="diag-line">
-                  第 {{ d.line }} 行<template v-if="d.column">:{{ d.column }}</template>
-                </span>
-                <span class="diag-sev">{{ d.severity === 'error' ? '错误' : '提示' }}</span>
-                <span class="diag-msg">{{ sanitizeDisplayText(d.message) }}</span>
-              </div>
-            </div>
-            <div v-else class="diag-pass-note">
-              当前业务脚本结构、目标受控节点及资源操作参数均已通过开测前静态核查。
-            </div>
-          </template>
-        </div>
       </section>
     </div>
 
-    <!-- Light Floating Right-Side Quick Resource Tree Drawer (Closed by Default) -->
-    <transition name="slide">
-      <div
-        v-if="showResourceDrawer"
-        class="floating-tree-drawer"
-        :style="{ width: effectiveDrawerPaneWidth + 'px' }"
-      >
-        <PaneSplitter
-          class="drawer-splitter"
-          direction="vertical"
-          title="左右拖拽调节资源树速查浮层宽度（双击恢复默认）"
-          @drag-start="onDrawerSplitStart"
-          @drag-move="onDrawerSplitMove"
-          @reset="resetDrawerPaneWidth"
-        />
-        <div class="ftd-inner">
-          <div class="ftd-hdr">
-            <div class="ftd-title">
-              <strong>全局节点资源树速查</strong>
-              <span>点选属性或命令后可一键复制或入脚本</span>
-            </div>
-            <button class="close-drawer-btn" @click="showResourceDrawer = false" title="关闭资源树速查抽屉">
-              收起 ✕
-            </button>
-          </div>
-          <div class="ftd-body">
-            <NodeResourceManualPanel />
-          </div>
-        </div>
-      </div>
-    </transition>
+    <!-- Unified Full-Width Collapsible Bottom Multi-Tab Drawer (Diagnostics / STN / Live Curves / Step Stream) -->
+    <PaneSplitter
+      v-show="!diagCollapsed"
+      direction="horizontal"
+      title="上下拖拽调节上方编排画布与底部诊断/实时遥测面板的高度比例（双击恢复默认）"
+      @drag-start="onDiagSplitStart"
+      @drag-move="onDiagSplitMove"
+      @reset="resetDiagPaneHeight"
+    />
+
+    <WorkbenchTelemetryDrawer
+      v-model:collapsed="diagCollapsed"
+      :height-px="effectiveDiagPaneHeight"
+      :diagnostics="store.diagnostics"
+      :stn-feasible="stnFeasible"
+      :stn-solve-time-ms="stnSolveTimeMs"
+      @jump-line="onDrawerJumpLine"
+      @select-step="onSwimlaneSelectStep"
+    />
 
     <!-- Interactive Node Edit / Insert Modal -->
     <StepEditModal
@@ -1002,6 +888,8 @@ import type {
 } from '@/types/platform'
 import {
   sanitizeDisplayText,
+  formatConciseCaseTitle,
+  extractCaseCodeAndTitle,
   pickDefaultNodeName,
   pickDefaultSuggestionPath,
   toShortDslGlobalPath,
@@ -1012,7 +900,8 @@ import { cancelTestRun, sendDebugAction } from '@/services/centerApi'
 import DslCodeEditor from '@/components/editor/DslCodeEditor.vue'
 import StepEditModal from '@/components/editor/StepEditModal.vue'
 import EventWatcherModal from '@/components/editor/EventWatcherModal.vue'
-import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.vue'
+import WorkbenchTelemetryDrawer from '@/components/editor/WorkbenchTelemetryDrawer.vue'
+import { previewStnPlan } from '@/services/centerApi'
 import MultiNodeSwimlaneTimeline from '@/components/common/MultiNodeSwimlaneTimeline.vue'
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
 import UiIcon from '@/components/common/UiIcon.vue'
@@ -1024,7 +913,7 @@ const selectedId = ref(store.currentTestcaseId)
 const saveAsId = ref(store.currentTestcaseId)
 const showSaveAsPopover = ref(false)
 const saveAsWrapRef = ref<HTMLElement | null>(null)
-const centerViewMode = ref<'flowchart' | 'precheck'>('flowchart')
+const centerViewMode = ref<'flowchart' | 'precheck' | 'runtime'>(store.activeTab === 'monitor' || store.activeRun.running ? 'runtime' : 'flowchart')
 const showLeftLibrary = ref(true)
 const showScriptPane = ref(true)
 const showResourceDrawer = ref(false)
@@ -1071,7 +960,7 @@ const {
   size: diagPaneHeight,
   setSize: setDiagPaneHeight,
   resetSize: resetDiagPaneHeight
-} = usePersistedPaneSize('layout.step2.diagHeight', 112, 58, 360)
+} = usePersistedPaneSize('layout.step2.diagHeight', 185, 90, 420)
 
 const {
   size: drawerPaneWidth,
@@ -1460,6 +1349,22 @@ function formatCaseBadge(id: string): string {
   return '自定义'
 }
 
+function resolveCaseParts(id: string) {
+  const found = store.testcaseList.find(t => t.id === id)
+  const raw = id === store.currentTestcaseId && store.flowGraph.case_name
+    ? store.flowGraph.case_name
+    : found?.case_name
+  return extractCaseCodeAndTitle(raw, id)
+}
+
+function resolveConciseCaseLabel(id: string): string {
+  const found = store.testcaseList.find(t => t.id === id)
+  const raw = id === store.currentTestcaseId && store.flowGraph.case_name
+    ? store.flowGraph.case_name
+    : found?.case_name
+  return formatConciseCaseTitle(raw, id)
+}
+
 function resolveCaseFriendlyTitle(id: string): string {
   if (id === store.currentTestcaseId && store.flowGraph.case_name) {
     return sanitizeDisplayText(store.flowGraph.case_name)
@@ -1642,8 +1547,234 @@ const activeSessionStageLabel = computed(() => {
   return `${stg}${curStep}`
 })
 
+// Auto-debounced AST & STN synchronization + Visual Role Binding + Breakpoint/Execution Line Mapping
+const autoSyncPending = ref(false)
+const stnFeasible = ref<boolean | null>(true)
+const stnSolveTimeMs = ref<number | null>(null)
+let dslSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null
+let suppressNextDslWatch = false
+
+async function refreshStnPreview() {
+  if (!store.dslText.trim()) return
+  try {
+    const res = await previewStnPlan(store.centerHost, { dsl_text: store.dslText })
+    stnFeasible.value = res?.feasible !== false
+    if (typeof res?.solve_time_ms === 'number') {
+      stnSolveTimeMs.value = res.solve_time_ms
+    }
+  } catch {
+    // non-blocking preview
+  }
+}
+
+async function flushAutoSyncNow() {
+  if (dslSyncDebounceTimer) {
+    clearTimeout(dslSyncDebounceTimer)
+    dslSyncDebounceTimer = null
+  }
+  autoSyncPending.value = false
+  await store.syncDslToFlow()
+  refreshStnPreview()
+}
+
+watch(
+  () => store.dslText,
+  () => {
+    if (suppressNextDslWatch) {
+      suppressNextDslWatch = false
+      return
+    }
+    autoSyncPending.value = true
+    if (dslSyncDebounceTimer) clearTimeout(dslSyncDebounceTimer)
+    dslSyncDebounceTimer = setTimeout(async () => {
+      dslSyncDebounceTimer = null
+      try {
+        await store.syncDslToFlow()
+        refreshStnPreview()
+      } finally {
+        autoSyncPending.value = false
+      }
+    }, 380)
+  }
+)
+
+function switchCenterMode(mode: 'flowchart' | 'precheck' | 'runtime') {
+  centerViewMode.value = mode
+  if (mode === 'runtime') {
+    store.activeTab = 'monitor'
+  } else {
+    store.activeTab = 'editor'
+    if (mode === 'precheck') {
+      refreshStnPreview()
+    }
+  }
+}
+
+watch(
+  () => store.activeTab,
+  (tab) => {
+    if (tab === 'monitor') {
+      centerViewMode.value = 'runtime'
+    } else if (tab === 'editor' && centerViewMode.value === 'runtime' && !store.activeRun.running) {
+      centerViewMode.value = 'flowchart'
+    }
+  }
+)
+
+watch(
+  () => Boolean(store.activeRun.running),
+  (running, wasRunning) => {
+    if (running && !wasRunning) {
+      centerViewMode.value = 'runtime'
+      diagCollapsed.value = false
+    }
+  }
+)
+
+// Visual Role Binder Helpers
+function isRoleDraftItem(pm: ParamDraftItem): boolean {
+  if (pm.kind === 'role') return true
+  const val = parseDraftParamValue(pm.rawValue)
+  if (Array.isArray(val) && val.every((x) => typeof x === 'string')) return true
+  if (typeof val === 'string' && store.knownNodeNames.includes(val)) return true
+  return false
+}
+
+function isArrayRoleDraft(pm: ParamDraftItem): boolean {
+  return Array.isArray(parseDraftParamValue(pm.rawValue))
+}
+
+function roleArrayIncludes(pm: ParamDraftItem, nodeName: string): boolean {
+  const arr = parseDraftParamValue(pm.rawValue)
+  return Array.isArray(arr) && arr.includes(nodeName)
+}
+
+async function toggleRoleMultiMode(index: number) {
+  const pm = paramDrafts.value[index]
+  if (!pm) return
+  pm.kind = 'role'
+  if (isArrayRoleDraft(pm)) {
+    const arr = parseDraftParamValue(pm.rawValue)
+    pm.rawValue = (Array.isArray(arr) && arr[0]) ? String(arr[0]) : (store.knownNodeNames[0] || '')
+  } else {
+    const cur = pm.rawValue.trim() || store.knownNodeNames[0] || ''
+    pm.rawValue = JSON.stringify(cur ? [cur] : [])
+  }
+  await commitScenarioParameters()
+}
+
+async function toggleNodeInRoleArray(index: number, nodeName: string) {
+  const pm = paramDrafts.value[index]
+  if (!pm) return
+  pm.kind = 'role'
+  const parsed = parseDraftParamValue(pm.rawValue)
+  const list: string[] = Array.isArray(parsed) ? parsed.map(String) : []
+  const pos = list.indexOf(nodeName)
+  if (pos >= 0) {
+    if (list.length > 1) list.splice(pos, 1)
+  } else {
+    list.push(nodeName)
+  }
+  pm.rawValue = JSON.stringify(list)
+  await commitScenarioParameters()
+}
+
+async function onSingleRoleNodeChange(index: number, nextNode: string) {
+  const pm = paramDrafts.value[index]
+  if (!pm) return
+  pm.kind = 'role'
+  pm.rawValue = nextNode
+  await commitScenarioParameters()
+}
+
+async function addRoleBinding() {
+  const used = new Set(paramDrafts.value.map((p) => p.name.trim()))
+  let idx = 1
+  let candidate = `TARGET_NODE_${idx}`
+  while (used.has(candidate)) {
+    idx++
+    candidate = `TARGET_NODE_${idx}`
+  }
+  paramDrafts.value.unshift({
+    name: candidate,
+    rawValue: store.knownNodeNames[0] || '受控节点1',
+    kind: 'role'
+  })
+  await commitScenarioParameters()
+}
+
+// Gutter Breakpoint & Live Executing / Paused Line Mapping
+const breakpointLineMap = computed<Record<number, { stepId: string; active: boolean }>>(() => {
+  const map: Record<number, { stepId: string; active: boolean }> = {}
+  for (const fn of store.flowGraph.nodes || []) {
+    if (fn.kind === 'stage_header' || fn.kind === 'join' || !fn.id) continue
+    const ln = resolveNodeScriptLine(fn)
+    if (ln > 0) {
+      map[ln] = {
+        stepId: fn.id,
+        active: store.breakpoints.has(fn.id)
+      }
+    }
+  }
+  return map
+})
+
+function onEditorToggleBreakpoint(stepId: string) {
+  store.toggleBreakpoint(stepId)
+}
+
+const activePausedLine = computed<number>(() => {
+  if (!store.activeRun.running || !store.activeRun.debug?.is_paused) return 0
+  const sid = store.activeRun.debug.step_id || ''
+  return sid ? resolveStepIdScriptLine(sid) : 0
+})
+
+const activeExecutingLine = computed<number>(() => {
+  if (!store.activeRun.running) return 0
+  const sid = store.activeRun.current_step_id || store.activeRun.debug?.step_id || ''
+  return sid ? resolveStepIdScriptLine(sid) : 0
+})
+
+watch(activePausedLine, (ln) => {
+  if (ln > 0 && showScriptPane.value) {
+    dslEditorRef.value?.scrollToLine(ln, false)
+  }
+})
+
+// Runtime Swimlane Computed Props
+const runtimeStepLogs = computed(() =>
+  store.activeRun.running || store.liveStepLogs.length > 0 ? store.liveStepLogs : store.reportStepLogs
+)
+
+const runtimeAssertions = computed(() =>
+  store.activeRun.running || store.liveAssertions.length > 0 ? store.liveAssertions : store.reportAssertions
+)
+
+const runtimeDurationMs = computed(() =>
+  Number(store.activeRun.duration_ms || store.reportRunSummary?.duration_ms || 0)
+)
+
+const runtimeStepProgressText = computed(() => {
+  const done = store.activeRun.passed_steps ?? runtimeStepLogs.value.length
+  const tot = store.activeRun.total_steps ?? executableStepCount.value
+  return `${done}/${tot}`
+})
+
+const runtimeAssertionProgressText = computed(() => {
+  const done = store.activeRun.passed_assertions ?? runtimeAssertions.value.filter((a) => a.passed).length
+  const tot = store.activeRun.total_assertions ?? runtimeAssertions.value.length
+  return `${done}/${tot}`
+})
+
+function onDrawerJumpLine(line: number, col = 1) {
+  showScriptPane.value = true
+  highlightedScriptLine.value = line
+  dslEditorRef.value?.jumpToLine(line, col)
+}
+
 function takeoverActiveSession() {
   store.switchToLiveMonitor()
+  centerViewMode.value = 'runtime'
   store.activeTab = 'monitor'
 }
 
@@ -2385,7 +2516,7 @@ async function handleWatcherModalSubmit(watcher: EventWatcherSpec) {
 // ============================================================================
 
 const MIN_ROW_CENTER_GAP = 296
-const MIN_CANVAS_SCALE = 0.35
+const MIN_CANVAS_SCALE = 0.22
 const MAX_CANVAS_SCALE = 2.2
 
 const canvasPanX = ref<number>(0)
@@ -4207,10 +4338,12 @@ function insertFaultTemplate() {
 }
 
 .param-key-inp {
-  width: 112px;
+  width: 132px;
   flex-shrink: 0;
+  font-size: 10.5px;
+  padding: 0 5px;
   font-weight: 600;
-  color: #6D28D9;
+  color: #334155;
   background: #F8FAFC;
 }
 
@@ -4243,7 +4376,7 @@ function insertFaultTemplate() {
 }
 .param-empty code {
   font-family: var(--font-mono);
-  color: #6D28D9;
+  color: #334155;
   background: #F1F5F9;
   padding: 1px 4px;
   border-radius: 3px;
@@ -5099,5 +5232,504 @@ function insertFaultTemplate() {
   width: 100%;
   flex: 1;
   border-left: none;
+}
+
+.auto-sync-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: #F0FDF4;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+  white-space: nowrap;
+}
+
+.auto-sync-pill.syncing {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border-color: #BFDBFE;
+}
+
+.mode-seg-btn.has-live {
+  color: #1D4ED8;
+}
+
+.live-micro-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1D6FE2;
+  margin-right: 4px;
+}
+
+.role-bind-card {
+  border: 1px solid #BFDBFE;
+  background: #F8FAFC;
+  border-radius: 6px;
+  padding: 6px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rbc-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.role-tag-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #DBEAFE;
+  color: #1E40AF;
+  flex-shrink: 0;
+}
+
+.role-name-inp {
+  flex: 1;
+  min-width: 0;
+  height: 23px;
+  padding: 0 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  background: #FFFFFF;
+}
+
+.role-mode-btn {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-light);
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.role-node-select {
+  width: 100%;
+  height: 26px;
+  font-size: 11.5px;
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  background: #FFFFFF;
+  padding: 0 6px;
+}
+
+.role-node-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rnc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid var(--border-light);
+  background: #FFFFFF;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.rnc-chip.selected {
+  background: #EFF6FF;
+  border-color: #60A5FA;
+  color: #1D4ED8;
+  font-weight: 600;
+}
+
+.rnc-chip.offline {
+  opacity: 0.72;
+}
+
+.runtime-swimlane-hdr {
+  padding: 7px 12px;
+  background: #F8FAFC;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rsh-left,
+.rsh-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rsh-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.rsh-rev-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #EDE9FE;
+  color: #334155;
+  border: 1px solid #C4B5FD;
+}
+</style>
+
+<style scoped>
+.editor-toolbar {
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 12px !important;
+  background: #FFFFFF !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+}
+.mode-seg-group {
+  background: #F1F5F9 !important;
+  padding: 2px !important;
+  border-radius: 6px !important;
+  border: none !important;
+}
+.mode-seg-btn {
+  border: none !important;
+  border-radius: 4px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #64748B !important;
+  background: transparent !important;
+}
+.mode-seg-btn.active {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+}
+.ed-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ed-ghost-btn:hover {
+  background: #F1F5F9;
+  color: #0F172A;
+}
+.save-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #D97706;
+}
+.more-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 240px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.1);
+  padding: 6px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mm-item {
+  text-align: left;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #1E293B;
+  font-size: 12px;
+  cursor: pointer;
+}
+.mm-item:hover {
+  background: #F1F5F9;
+}
+.mm-saveas {
+  display: flex;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid #F1F5F9;
+}
+.layout-icon-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.layout-icon-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #94A3B8;
+  cursor: pointer;
+}
+.layout-icon-btn:hover {
+  background: #F1F5F9;
+  color: #334155;
+}
+.layout-icon-btn.active {
+  color: #0F172A;
+  background: #F1F5F9;
+}
+
+/* Clean Left Case List */
+.left-library-pane {
+  background: #F8FAFC !important;
+}
+.sec-hdr {
+  background: transparent !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+  padding: 8px 12px !important;
+}
+.sec-hdr strong {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #475569 !important;
+}
+.case-card-list {
+  padding: 4px 6px !important;
+  gap: 2px !important;
+}
+.case-card-list {
+  overflow-y: auto !important;
+}
+.case-flat-row {
+  flex-shrink: 0;
+  min-height: 31px;
+  line-height: 1.35;
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 6px 10px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.1s ease;
+}
+.case-flat-row:hover {
+  background: #EEF2F6;
+  color: #0F172A;
+}
+.case-flat-row.active {
+  background: #FFFFFF;
+  color: #0F172A;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 0 0 1px #E2E8F0;
+}
+.role-bind-card {
+  border-color: #E2E8F0 !important;
+  background: #FFFFFF !important;
+}
+.role-tag-pill {
+  background: #F1F5F9 !important;
+  color: #475569 !important;
+  font-weight: 500 !important;
+}
+
+/* Contextual Node Bar & Watcher Strip */
+.context-node-bar {
+  height: 36px;
+  padding: 0 12px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.cnb-id {
+  font-weight: 600;
+  color: #1D6FE2;
+}
+.cnb-lbl {
+  flex: 1;
+  min-width: 0;
+  color: #334155;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cnb-actions {
+  display: flex;
+  gap: 5px;
+}
+.watcher-strip {
+  background: #FFFFFF !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+  padding: 4px 12px !important;
+}
+.watcher-cards-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0 2px;
+}
+.watcher-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.watcher-card.selected {
+  border-color: #1D6FE2;
+  background: #EFF6FF;
+}
+.wc-id {
+  font-weight: 600;
+  color: #0F172A;
+}
+.wc-cond {
+  color: #475569;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Slim Single-Row Readiness Bar */
+.slim-precheck-bar {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  background: #FFFFFF;
+  border-bottom: 1px solid #E2E8F0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #475569;
+}
+.spb-items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.spb-item strong {
+  color: #0F172A;
+  font-weight: 600;
+}
+.spb-sep {
+  color: #CBD5E1;
+}
+.spb-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94A3B8;
+}
+.spb-dot.ok { background: #16A34A; }
+.spb-dot.warn { background: #D97706; }
+.spb-dot.err { background: #DC2626; }
+
+.calm-script-hdr {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 12px !important;
+  background: #FFFFFF !important;
+  border-bottom: 1px solid #E2E8F0 !important;
+}
+.calm-pane-title {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #475569 !important;
+}
+.ghost-mini-btn {
+  border: none;
+  background: transparent;
+  color: #64748B;
+  font-size: 11.5px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ghost-mini-btn:hover {
+  background: #F1F5F9;
+  color: #0F172A;
+}
+.mini-btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: #64748B;
+}
+</style>
+
+<style scoped>
+.cfr-code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-right: 7px;
+  flex-shrink: 0;
+}
+.cfr-code.is-sc,
+.cfr-code.is-tc {
+  background: #F1F5F9;
+  color: #475569;
+  font-weight: 600;
+}
+.case-flat-row.active {
+  background: #EFF6FF !important;
+  color: #1D4ED8 !important;
+  box-shadow: inset 2.5px 0 0 #2563EB !important;
+}
+.case-flat-row.active .cfr-code {
+  background: #DBEAFE;
+  color: #1D4ED8;
+}
+.mode-seg-btn.active {
+  color: #0F172A !important;
+  background: #FFFFFF !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
+}
+.role-bind-card {
+  border-left: 1px solid #E2E8F0 !important;
+}
+.role-tag-pill {
+  background: #F1F5F9 !important;
+  color: #475569 !important;
+  font-weight: 600 !important;
 }
 </style>

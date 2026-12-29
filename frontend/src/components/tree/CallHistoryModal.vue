@@ -11,7 +11,7 @@
       <div class="modal-panel" ref="modalPanelRef" tabindex="-1">
         <div class="modal-header">
           <div class="modal-header-left">
-            <h3 id="call-history-modal-title" class="modal-title">施测指令执行与耗时记录</h3>
+            <h3 id="call-history-modal-title" class="modal-title">指令调用记录</h3>
             <span class="modal-platform-badge">
               {{ nodeFilter === 'ALL' || !nodeFilter ? '全部节点' : nodeFilter }}
             </span>
@@ -25,15 +25,15 @@
 
         <div class="modal-body">
           <div v-if="loading" class="modal-empty">正在从中心编排控制端加载记录...</div>
-          <div v-else-if="records.length === 0" class="modal-empty">暂无施测指令调用记录</div>
+          <div v-else-if="records.length === 0" class="modal-empty">暂无指令调用记录</div>
           <table v-else class="hist-table">
             <thead>
               <tr>
                 <th>时间</th>
                 <th>受控节点</th>
-                <th>施测资源路径</th>
+                <th>指令路径</th>
                 <th>耗时 (ms)</th>
-                <th>状态与输出摘要</th>
+                <th>执行输出摘要</th>
               </tr>
             </thead>
             <tbody>

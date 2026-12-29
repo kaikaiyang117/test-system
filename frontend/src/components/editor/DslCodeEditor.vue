@@ -7,17 +7,34 @@
           v-for="ln in lineCount"
           :key="ln"
           class="gutter-row"
-          :class="[gutterRowClass(ln), { 'is-highlighted': activeHighlightLine === ln }]"
+          :class="[
+            gutterRowClass(ln),
+            {
+              'is-highlighted': activeHighlightLine === ln,
+              'is-paused-line': pausedLine === ln,
+              'is-exec-line': executingLine === ln && pausedLine !== ln,
+              'can-bp': Boolean(breakpointLineMap && breakpointLineMap[ln])
+            }
+          ]"
           :data-line="ln"
           @mouseenter="onGutterEnter($event, ln)"
           @mouseleave="hoveredDiag = null"
           @click="onGutterClick(ln)"
         >
           <span
-            v-if="diagMap.has(ln)"
+            v-if="breakpointLineMap && breakpointLineMap[ln]"
+            class="bp-gutter-dot"
+            :class="{ active: breakpointLineMap[ln].active }"
+            :title="`点击切换步骤 [${breakpointLineMap[ln].stepId}] 单步断点`"
+            @click.stop="onToggleLineBp(ln)"
+          ></span>
+          <span
+            v-else-if="diagMap.has(ln)"
             class="diag-dot"
             :class="lineSeverity(ln)"
           ></span>
+          <span v-if="pausedLine === ln" class="exec-ptr paused" title="当前断点暂停行">⏸</span>
+          <span v-else-if="executingLine === ln" class="exec-ptr running" title="当前执行步骤行">▶</span>
           <span class="ln-num">{{ ln }}</span>
         </div>
       </div>
@@ -31,6 +48,16 @@
           class="error-lines-layer"
           :style="{ transform: `translateY(${-scrollTop}px)` }"
         >
+          <div
+            v-if="pausedLine && pausedLine > 0"
+            class="paused-line-band"
+            :style="{ top: `${PAD_TOP + (pausedLine - 1) * LINE_HEIGHT}px` }"
+          ></div>
+          <div
+            v-else-if="executingLine && executingLine > 0"
+            class="executing-line-band"
+            :style="{ top: `${PAD_TOP + (executingLine - 1) * LINE_HEIGHT}px` }"
+          ></div>
           <div
             v-if="activeHighlightLine > 0"
             class="active-line-band"
@@ -145,12 +172,18 @@ const props = withDefaults(
     suggestions?: ResourcePathSuggestion[]
     placeholder?: string
     highlightedLine?: number
+    breakpointLineMap?: Record<number, { stepId: string; active: boolean }>
+    executingLine?: number
+    pausedLine?: number
   }>(),
   {
     diagnostics: () => [],
     suggestions: () => [],
     placeholder: '// 在此输入 TestFlowDSL v2 测试编排脚本，输入 / 自动补全资源树路径...',
-    highlightedLine: 0
+    highlightedLine: 0,
+    breakpointLineMap: () => ({}),
+    executingLine: 0,
+    pausedLine: 0
   }
 )
 
@@ -158,7 +191,15 @@ const emit = defineEmits<{
   'update:modelValue': [val: string]
   blur: []
   'cursor-line': [line: number]
+  'toggle-breakpoint': [stepId: string, line: number]
 }>()
+
+function onToggleLineBp(ln: number) {
+  const entry = props.breakpointLineMap?.[ln]
+  if (entry?.stepId) {
+    emit('toggle-breakpoint', entry.stepId, ln)
+  }
+}
 
 const rootEl = ref<HTMLElement | null>(null)
 const gutterEl = ref<HTMLElement | null>(null)
@@ -1168,5 +1209,75 @@ defineExpose({
 .gt-item span {
   color: #1E293B;
   font-family: var(--font-mono);
+}
+
+.gutter-row.can-bp {
+  cursor: pointer;
+}
+
+.bp-gutter-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 3px;
+  background: transparent;
+  border: 1px solid transparent;
+  transition: all 0.12s ease;
+  flex-shrink: 0;
+}
+
+.gutter-row.can-bp:hover .bp-gutter-dot:not(.active) {
+  background: rgba(220, 38, 38, 0.25);
+  border-color: rgba(220, 38, 38, 0.45);
+}
+
+.bp-gutter-dot.active {
+  background: #DC2626;
+  border-color: #991B1B;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18);
+}
+
+.exec-ptr {
+  font-size: 9.5px;
+  margin-right: 2px;
+  line-height: 1;
+}
+
+.exec-ptr.paused {
+  color: #D97706;
+}
+
+.exec-ptr.running {
+  color: #1D6FE2;
+}
+
+.gutter-row.is-paused-line {
+  background: #FEF3C7;
+  color: #92400E;
+  font-weight: 700;
+}
+
+.gutter-row.is-exec-line {
+  background: #DBEAFE;
+  color: #1E40AF;
+  font-weight: 700;
+}
+
+.paused-line-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 20px;
+  background: rgba(245, 158, 11, 0.18);
+  border-left: 3px solid #D97706;
+}
+
+.executing-line-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 20px;
+  background: rgba(29, 111, 226, 0.13);
+  border-left: 3px solid #1D6FE2;
 }
 </style>

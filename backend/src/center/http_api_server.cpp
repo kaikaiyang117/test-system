@@ -5,6 +5,8 @@
 #include <set>
 #include "center/layered_verdict_engine.hpp"
 #include "common/logger.hpp"
+#include "common/path_resolver.hpp"
+#include "node/drivers/http_port_driver.hpp"
 #include "common/time_utils.hpp"
 #include "compiler/script_compiler.hpp"
 #include "compiler/stn_planner.hpp"
@@ -806,6 +808,235 @@ void HttpApiServer::registerRoutes() {
         }
         auto out = scheduler_.dynamicCoordinator().applyDynamicTakeover(body);
         sendJson(res, out);
+    });
+
+
+    // ---- Subtree Module Catalog & Remote Node Provisioning & Live Node Probe ----
+    server_.Get("/api/subtrees", [this](const httplib::Request& req, httplib::Response& res) {
+        const std::string repo_root = PathResolver::detectRepoRoot();
+        const std::string pid = req.has_param("profile_id")
+            ? req.get_param_value("profile_id")
+            : profile_mgr_.activeProfileId();
+
+        std::vector<std::pair<fs::path, std::string>> scan_dirs;
+        scan_dirs.emplace_back(fs::path(repo_root) / "configs" / "subtrees", "subtrees/");
+        if (!pid.empty()) {
+            fs::path prof_sub = fs::path(repo_root) / "configs" / "profiles" / pid / "subtrees";
+            std::error_code ec;
+            if (fs::is_directory(prof_sub, ec)) {
+                scan_dirs.emplace_back(prof_sub, "subtrees/");
+            }
+        }
+
+        nlohmann::json items = nlohmann::json::array();
+        std::set<std::string> seen_ids;
+        for (const auto& [dir_p, prefix] : scan_dirs) {
+            std::error_code ec;
+            if (!fs::is_directory(dir_p, ec)) continue;
+            std::vector<fs::path> files;
+            for (const auto& ent : fs::directory_iterator(dir_p, ec)) {
+                if (ent.is_regular_file() && ent.path().filename().string().find(".subtree.json") != std::string::npos) {
+                    files.push_back(ent.path());
+                }
+            }
+            std::sort(files.begin(), files.end());
+            for (const auto& fp : files) {
+                try {
+                    std::ifstream ifs(fp);
+                    auto doc = nlohmann::json::parse(ifs);
+                    if (!doc.is_object()) continue;
+                    std::string sid = doc.value("subtree_id", fp.stem().string());
+                    std::string ref_path = prefix + fp.filename().string();
+                    if (!seen_ids.insert(sid + "@" + fp.string()).second) continue;
+                    std::string def_mount = doc.value("default_mount", "");
+                    std::string domain = (def_mount.rfind("测试站组件", 0) == 0) ? "station" : "sut";
+                    int attr_cnt = 0, tbl_cnt = 0, cmd_cnt = 0;
+                    std::set<std::string> handlers;
+                    if (doc.contains("resources") && doc["resources"].is_array()) {
+                        for (const auto& r : doc["resources"]) {
+                            if (!r.is_object()) continue;
+                            std::string k = r.value("kind", "Attribute");
+                            if (k == "Command") ++cmd_cnt;
+                            else if (k == "DataTable" || k == "Table") ++tbl_cnt;
+                            else ++attr_cnt;
+                            if (r.contains("binding") && r["binding"].is_object()) {
+                                std::string h = r["binding"].value("handler", "");
+                                if (!h.empty()) handlers.insert(h);
+                            }
+                        }
+                    }
+                    items.push_back({
+                        {"subtree_id", sid},
+                        {"ref", ref_path},
+                        {"filename", fp.filename().string()},
+                        {"default_mount", def_mount},
+                        {"domain", domain},
+                        {"service_name", doc.value("service_name", "")},
+                        {"description", doc.value("description", "")},
+                        {"attr_count", attr_cnt},
+                        {"table_count", tbl_cnt},
+                        {"cmd_count", cmd_cnt},
+                        {"handlers", handlers},
+                        {"resources", doc.value("resources", nlohmann::json::array())}
+                    });
+                } catch (...) {}
+            }
+        }
+        sendJson(res, {{"ok", true}, {"profile_id", pid}, {"subtrees", items}});
+    });
+
+    server_.Get("/api/cluster/node-descriptor", [this](const httplib::Request& req, httplib::Response& res) {
+        const std::string target = req.has_param("name") ? req.get_param_value("name") : "";
+        if (target.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少参数 name"}}, 400);
+            return;
+        }
+        std::string err;
+        int st_code = 200;
+        const std::string pid = profile_mgr_.activeProfileId();
+        auto detail = profile_mgr_.getProfileDetailJson(pid, &err, &st_code);
+        if (detail.empty()) {
+            sendJson(res, {{"ok", false}, {"error", err}}, st_code);
+            return;
+        }
+        const std::string repo_root = PathResolver::detectRepoRoot();
+        nlohmann::json matched;
+        if (detail.contains("nodes") && detail["nodes"].is_array()) {
+            for (const auto& nd : detail["nodes"]) {
+                if (!nd.is_object()) continue;
+                if (nd.value("name", "") == target || nd.value("slug", "") == target) {
+                    matched = nd;
+                    break;
+                }
+            }
+        }
+        if (matched.is_null()) {
+            sendJson(res, {{"ok", false}, {"error", "未在当前配置档找到节点: " + target}}, 404);
+            return;
+        }
+
+        auto embedSubtrees = [&](const std::string& key) {
+            if (!matched.contains(key) || !matched[key].is_array()) return;
+            nlohmann::json out_arr = nlohmann::json::array();
+            for (const auto& ent : matched[key]) {
+                std::string ref_s = ent.is_string() ? ent.get<std::string>() : (ent.is_object() ? ent.value("ref", "") : "");
+                if (ref_s.empty()) {
+                    out_arr.push_back(ent);
+                    continue;
+                }
+                std::vector<fs::path> cands = {
+                    fs::path(repo_root) / "configs" / "profiles" / pid / ref_s,
+                    fs::path(repo_root) / "configs" / ref_s
+                };
+                bool loaded = false;
+                for (const auto& cp : cands) {
+                    std::error_code ec;
+                    if (fs::is_regular_file(cp, ec)) {
+                        try {
+                            std::ifstream ifs(cp);
+                            auto sdoc = nlohmann::json::parse(ifs);
+                            if (ent.is_object()) {
+                                if (ent.contains("mount_under")) sdoc["mount_under"] = ent["mount_under"];
+                                if (ent.contains("service_name")) sdoc["service_name"] = ent["service_name"];
+                                if (ent.contains("extra_resources") && sdoc.contains("resources") && sdoc["resources"].is_array()) {
+                                    for (const auto& er : ent["extra_resources"]) sdoc["resources"].push_back(er);
+                                }
+                            }
+                            out_arr.push_back(std::move(sdoc));
+                            loaded = true;
+                            break;
+                        } catch (...) {}
+                    }
+                }
+                if (!loaded) out_arr.push_back(ent);
+            }
+            matched[key] = std::move(out_arr);
+        };
+        embedSubtrees("sut_subtrees");
+        embedSubtrees("station_subtrees");
+
+        sendJson(res, {{"ok", true}, {"profile_id", pid}, {"node_descriptor", matched}});
+    });
+
+    server_.Post("/api/cluster/probe-node", [this](const httplib::Request& req, httplib::Response& res) {
+        nlohmann::json body;
+        try {
+            body = req.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(req.body);
+        } catch (...) {
+            sendJson(res, {{"ok", false}, {"error", "JSON 解析失败"}}, 400);
+            return;
+        }
+        const std::string node_name = body.value("node_name", "");
+        if (node_name.empty()) {
+            sendJson(res, {{"ok", false}, {"error", "缺少 node_name"}}, 400);
+            return;
+        }
+
+        nlohmann::json node_info = nlohmann::json::object();
+        bool is_online = false;
+        for (const auto& n : global_tree_.getNodesStatusJson()) {
+            if (n.is_object() && n.value("name", "") == node_name) {
+                node_info = n;
+                is_online = n.value("online", false);
+                break;
+            }
+        }
+        const int64_t t0 = nowSteadyMs();
+        if (is_online) {
+            dispatcher_.refreshNodeSnapshot(node_name);
+        }
+        const int64_t probe_ms = nowSteadyMs() - t0;
+
+        int sut_attrs = 0, sut_tables = 0, station_cmds = 0;
+        auto countTree = [&](auto& self, const nlohmann::json& tnode, const std::string& cur_p) -> void {
+            if (!tnode.is_object()) return;
+            std::string p = tnode.value("path", cur_p);
+            std::string rt = tnode.value("resourceType", "");
+            const bool in_sut = (p.find("/被测软件/") != std::string::npos);
+            const bool in_st = (p.find("/测试站组件/") != std::string::npos);
+            if (rt == "Attribute" && in_sut) ++sut_attrs;
+            else if ((rt == "DataTable" || rt == "StatusDataTable" || rt == "AppendOnlyDataTable") && in_sut) ++sut_tables;
+            else if (rt == "Command" && in_st) ++station_cmds;
+            if (tnode.contains("children") && tnode["children"].is_array()) {
+                for (const auto& ch : tnode["children"]) self(self, ch, p);
+            }
+        };
+        if (is_online) {
+            auto subtree = global_tree_.getNodeTreeJson(node_name);
+            countTree(countTree, subtree, "");
+        }
+
+        nlohmann::json port_checks = nlohmann::json::array();
+        if (body.contains("ports") && body["ports"].is_array()) {
+            const std::string def_h = body.value("host_ip", "127.0.0.1");
+            for (const auto& pitem : body["ports"]) {
+                if (!pitem.is_object()) continue;
+                int prt = pitem.value("port", 0);
+                if (prt <= 0) continue;
+                std::string ph = pitem.value("host", def_h);
+                bool reach = HttpPortDriver::probeTcpPort(ph, prt, 350);
+                port_checks.push_back({
+                    {"label", pitem.value("label", "端口 " + std::to_string(prt))},
+                    {"host", ph},
+                    {"port", prt},
+                    {"reachable", reach}
+                });
+            }
+        }
+
+        sendJson(res, {
+            {"ok", true},
+            {"node_name", node_name},
+            {"online", is_online},
+            {"probe_latency_ms", probe_ms},
+            {"rtt_ms", node_info.value("rtt_ms", 0.0)},
+            {"clock_offset_ms", node_info.value("clock_offset_ms", 0.0)},
+            {"sut_attr_count", sut_attrs},
+            {"sut_table_count", sut_tables},
+            {"station_cmd_count", station_cmds},
+            {"port_checks", port_checks},
+            {"node_status", node_info}
+        });
     });
 
     server_.Post("/api/admin/clock-bounds", [this](const httplib::Request& req, httplib::Response& res) {
