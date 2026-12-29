@@ -145,7 +145,7 @@
       "fusion_sim_time_col": "sim_time_ms",
       "fusion_east_col": "east_m",
       "fusion_north_col": "north_m",
-      "reference_truth_json_path": "/home/mars/thesis-project/testcases/datasets/sc02_reference_truth.json",
+      "reference_truth_json_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_reference_truth.json",
       "truth_frames_key": "frames",
       "truth_sim_time_col": "sim_time_ms",
       "truth_east_col": "truth_east_m",
@@ -410,8 +410,8 @@
       "runtime": {
         "mode": "process"
       },
-      "simulator_root": "/home/mars/CLionProjects/unmanned-cluster-simulator",
-      "default_scenario": "/home/mars/CLionProjects/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
+      "simulator_root": "/home/mars/thesis-project/unmanned-cluster-simulator",
+      "default_scenario": "/home/mars/thesis-project/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
       "plugin_so": "libsim_replay_ext.so"
     }
   ]

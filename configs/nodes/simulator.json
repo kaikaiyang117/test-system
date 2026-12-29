@@ -11,8 +11,8 @@
   "runtime": {
     "mode": "process"
   },
-  "simulator_root": "/home/mars/CLionProjects/unmanned-cluster-simulator",
-  "default_scenario": "/home/mars/CLionProjects/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
+  "simulator_root": "/home/mars/thesis-project/unmanned-cluster-simulator",
+  "default_scenario": "/home/mars/thesis-project/unmanned-cluster-simulator/scenarios/scenario-a/v1-baseline.json",
   "plugin_so": "libsim_replay_ext.so",
   "simulator_args": [
     "-m",
@@ -40,7 +40,7 @@
     "reset_command_name": "重置七节点实验环境",
     "reset_command_description": "停止运行中的仿真进程，调用 reset_experiment.sh 将七节点容器与 Redis 状态干净归零并等待服务恢复就绪",
     "reset_timeout_ms": 90000,
-    "reset_script": "/home/mars/CLionProjects/unmanned-cluster-simulator/deploy/scripts/reset_experiment.sh",
+    "reset_script": "/home/mars/thesis-project/unmanned-cluster-simulator/deploy/scripts/reset_experiment.sh",
     "reset_script_args": ["--all", "--7nodes", "--variant", "${variant}"],
     "variant_default": "V1",
     "variant_description": "部署方案变体 (V1: 1号无人艇融合 / V2: 岸基指挥节点融合)",
@@ -70,7 +70,7 @@
   "sim_mirror_port": 10090,
   "auto_open_sim_gui": true,
   "heartbeat_interval_ms": 5000,
-  "plugin_dir": "/home/mars/thesis-project/backend/build",
-  "crms_bridge_bin": "/home/mars/CLionProjects/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
-  "simulator_repo": "/home/mars/CLionProjects/unmanned-cluster-simulator"
+  "plugin_dir": "/home/mars/thesis-project/test-system/backend/build",
+  "crms_bridge_bin": "/home/mars/thesis-project/unmanned-cluster-simulator/connector/control-bridge/build/crms-control-bridge",
+  "simulator_repo": "/home/mars/thesis-project/unmanned-cluster-simulator"
 }

@@ -9,10 +9,10 @@
   "role": "伴随协同侦察与长机故障自主接管节点",
   "runtime": {
     "mode": "process",
-    "pid_file": "/home/mars/thesis-project/runtime/mock_swarm/uav-wing.pid",
+    "pid_file": "/home/mars/thesis-project/test-system/runtime/mock_swarm/uav-wing.pid",
     "process_match": "mock_air_ground_worker.py --role uav-wing",
-    "start_cmd": "python3 /home/mars/thesis-project/scripts/mock_air_ground_worker.py --role uav-wing --port 19103 --state-file /home/mars/thesis-project/runtime/mock_swarm/uav-wing.json",
-    "workdir": "/home/mars/thesis-project"
+    "start_cmd": "python3 /home/mars/thesis-project/test-system/scripts/mock_air_ground_worker.py --role uav-wing --port 19103 --state-file /home/mars/thesis-project/test-system/runtime/mock_swarm/uav-wing.json",
+    "workdir": "/home/mars/thesis-project/test-system"
   },
   "monitored_ports": [
     {
@@ -22,9 +22,9 @@
       "port": 19103
     }
   ],
-  "plugin_dir": "/home/mars/thesis-project/backend/build",
+  "plugin_dir": "/home/mars/thesis-project/test-system/backend/build",
   "plugin_so": "libjson_telemetry_ext.so",
-  "state_file": "/home/mars/thesis-project/runtime/mock_swarm/uav-wing.json",
+  "state_file": "/home/mars/thesis-project/test-system/runtime/mock_swarm/uav-wing.json",
   "control_http_host": "127.0.0.1",
   "control_http_port": 19103,
   "sut_subtrees": [

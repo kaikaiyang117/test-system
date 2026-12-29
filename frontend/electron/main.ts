@@ -35,7 +35,7 @@ function resolveProjectRoot(): string {
     }
   }
 
-  return '/home/mars/thesis-project'
+  return '/home/mars/thesis-project/test-system'
 }
 
 let mainWindow: BrowserWindow | null = null

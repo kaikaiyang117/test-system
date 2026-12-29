@@ -9,10 +9,10 @@
   "role": "空地协同任务下发与态势移交指控节点",
   "runtime": {
     "mode": "process",
-    "pid_file": "/home/mars/thesis-project/runtime/mock_swarm/gcs-coord.pid",
+    "pid_file": "/home/mars/thesis-project/test-system/runtime/mock_swarm/gcs-coord.pid",
     "process_match": "mock_air_ground_worker.py --role gcs-coord",
-    "start_cmd": "python3 /home/mars/thesis-project/scripts/mock_air_ground_worker.py --role gcs-coord --port 19101 --state-file /home/mars/thesis-project/runtime/mock_swarm/gcs-coord.json",
-    "workdir": "/home/mars/thesis-project"
+    "start_cmd": "python3 /home/mars/thesis-project/test-system/scripts/mock_air_ground_worker.py --role gcs-coord --port 19101 --state-file /home/mars/thesis-project/test-system/runtime/mock_swarm/gcs-coord.json",
+    "workdir": "/home/mars/thesis-project/test-system"
   },
   "monitored_ports": [
     {
@@ -22,9 +22,9 @@
       "port": 19101
     }
   ],
-  "plugin_dir": "/home/mars/thesis-project/backend/build",
+  "plugin_dir": "/home/mars/thesis-project/test-system/backend/build",
   "plugin_so": "libjson_telemetry_ext.so",
-  "state_file": "/home/mars/thesis-project/runtime/mock_swarm/gcs-coord.json",
+  "state_file": "/home/mars/thesis-project/test-system/runtime/mock_swarm/gcs-coord.json",
   "control_http_host": "127.0.0.1",
   "control_http_port": 19101,
   "sut_subtrees": [

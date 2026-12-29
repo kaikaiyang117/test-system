@@ -1,10 +1,10 @@
 # AGENTS.md — 项目接手与开发指导规范
 
-本规范适用于在本仓库（`/home/mars/thesis-project`）工作的 Codex、Claude Code、Google Antigravity 及其他协作者。
+本规范适用于在本仓库（`/home/mars/thesis-project/test-system`）工作的 Codex、Claude Code、Google Antigravity 及其他协作者。
 
 为了对分布式部署的多节点无人群软件簇开展可重复的自动化业务测试、异构测试资源统一访问、跨节点时间约束断言检查及故障恢复验证，本仓库构建了一套星型主从架构的非侵入式测试控制系统。系统由桌面测试控制客户端（`frontend/`）、中心控制节点（`test_center`）和常驻各受控节点的节点测试执行服务（`test_node`）组成。
 
-外部仓库 `/home/mars/CLionProjects/unmanned-cluster-simulator` 维护被测七节点 CRMS 容器集群（岸基指挥节点、固定翼无人机、多旋翼无人机、1号无人艇、2号无人艇、3号无人艇、中继浮标节点）以及战场物理环境仿真程序。本仓库作为外部测试系统运行，通过控制桥接程序、标准输入输出管道、容器生命周期命令与容器网卡流量控制命令对被测对象施加输入并采集状态，禁止为迁就测试而侵入修改被测仓库源码。
+外部仓库 `/home/mars/thesis-project/unmanned-cluster-simulator` 维护被测七节点 CRMS 容器集群（岸基指挥节点、固定翼无人机、多旋翼无人机、1号无人艇、2号无人艇、3号无人艇、中继浮标节点）以及战场物理环境仿真程序。本仓库作为外部测试系统运行，通过控制桥接程序、标准输入输出管道、容器生命周期命令与容器网卡流量控制命令对被测对象施加输入并采集状态，禁止为迁就测试而侵入修改被测仓库源码。
 
 ## 接到任务时
 
@@ -55,7 +55,7 @@
 ### 1. 编译后端与扩展动态库
 
 ```bash
-cd /home/mars/thesis-project/backend
+cd /home/mars/thesis-project/test-system/backend
 mkdir -p build && cd build
 cmake -DCMAKE_BUILD_TYPE=Release ..
 cmake --build . -j"$(nproc)"
@@ -69,13 +69,13 @@ cmake --build . -j"$(nproc)"
 
 ```bash
 # 启动 1 个 test_center 与 8 个 test_node 实例
-/home/mars/thesis-project/scripts/start_cluster.sh
+/home/mars/thesis-project/test-system/scripts/start_cluster.sh
 
 # 运行端到端回归脚本（校验 8 节点注册、并发断言、故障超时自动恢复与 SQLite 入库）
-python3 /home/mars/thesis-project/scripts/run_smoke_test.py
+python3 /home/mars/thesis-project/test-system/scripts/run_smoke_test.py
 
 # 停止全部后台测试进程
-/home/mars/thesis-project/scripts/stop_cluster.sh
+/home/mars/thesis-project/test-system/scripts/stop_cluster.sh
 ```
 
 ### 3. 前端类型检查、打包与启动
@@ -86,7 +86,7 @@ python3 /home/mars/thesis-project/scripts/run_smoke_test.py
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
 
-cd /home/mars/thesis-project/frontend
+cd /home/mars/thesis-project/test-system/frontend
 npm run typecheck
 npm run build
 npx vite build --config vite.config.ts

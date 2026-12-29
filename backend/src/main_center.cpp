@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
 
-    std::string cfg_path = "/home/mars/thesis-project/configs/center.json";
+    std::string cfg_path = "/home/mars/thesis-project/test-system/configs/center.json";
     std::string requested_profile_id;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
     nlohmann::json center_cfg = nlohmann::json::parse(ifs);
 
     const std::string cluster_cfg_path = center_cfg.value("cluster_config_path", "");
-    const std::string testcase_dir = center_cfg.value("testcase_dir", "/home/mars/thesis-project/testcases");
+    const std::string testcase_dir = center_cfg.value("testcase_dir", "/home/mars/thesis-project/test-system/testcases");
     std::string profiles_cfg_path = center_cfg.value("profiles_config_path", "");
     if (profiles_cfg_path.empty() && !requested_profile_id.empty()) {
         auto candidate = std::filesystem::path(cfg_path).parent_path() / "profiles.json";
@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    const std::string db_path = center_cfg.value("sqlite_db_path", "/home/mars/thesis-project/runtime/test_records.db");
+    const std::string db_path = center_cfg.value("sqlite_db_path", "/home/mars/thesis-project/test-system/runtime/test_records.db");
     std::filesystem::create_directories(std::filesystem::path(db_path).parent_path());
 
     const std::string lock_path = db_path + ".lock";

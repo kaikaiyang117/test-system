@@ -378,7 +378,7 @@
                     </div>
                     <div class="field-row">
                       <label>工作目录 (workdir)</label>
-                      <input v-model.trim="currentNode.runtime.workdir" placeholder="/home/mars/thesis-project" />
+                      <input v-model.trim="currentNode.runtime.workdir" placeholder="/home/mars/thesis-project/test-system" />
                     </div>
                   </div>
                 </template>
@@ -393,7 +393,7 @@
                 <div v-if="currentNode.plugin_so === 'libjson_telemetry_ext.so'" class="grid-2">
                   <div class="field-row">
                     <label>JSON 遥测状态文件路径 (state_file)</label>
-                    <input v-model.trim="currentNode.state_file" placeholder="/home/mars/thesis-project/runtime/mock_swarm/node.json" />
+                    <input v-model.trim="currentNode.state_file" placeholder="/home/mars/thesis-project/test-system/runtime/mock_swarm/node.json" />
                   </div>
                   <div class="field-row">
                     <label>本地控制 HTTP 端口 (control_http_port，0 为不使用)</label>
@@ -829,7 +829,7 @@ function normalizeNodeToDraft(raw: Record<string, any>): Record<string, any> {
     process_match: rt.process_match || '',
     pid_file: rt.pid_file || '',
     start_cmd: rt.start_cmd || '',
-    workdir: rt.workdir || '/home/mars/thesis-project'
+    workdir: rt.workdir || '/home/mars/thesis-project/test-system'
   }
   const fi = copy.fault_injection && typeof copy.fault_injection === 'object' ? copy.fault_injection : {}
   const defaultFaultMode = mode === 'docker' ? 'container' : (copy.fault_target_nic ? 'host_nic' : 'none')
@@ -896,7 +896,7 @@ function serializeDraftNode(draft: Record<string, any>): Record<string, any> {
       process_match: (out.runtime?.process_match || '').trim(),
       pid_file: (out.runtime?.pid_file || '').trim(),
       start_cmd: (out.runtime?.start_cmd || '').trim(),
-      workdir: (out.runtime?.workdir || '/home/mars/thesis-project').trim()
+      workdir: (out.runtime?.workdir || '/home/mars/thesis-project/test-system').trim()
     }
   }
 
@@ -1099,7 +1099,7 @@ async function startCreateWizard(tpl: 'blank' | 'clone') {
         category_label: '指控协调节点',
         lane_color: '#15803D',
         role: '任务下发与态势汇聚节点',
-        runtime: { mode: 'process', workdir: '/home/mars/thesis-project' }
+        runtime: { mode: 'process', workdir: '/home/mars/thesis-project/test-system' }
       }),
       normalizeNodeToDraft({
         name: '1号无人执行节点',
@@ -1110,7 +1110,7 @@ async function startCreateWizard(tpl: 'blank' | 'clone') {
         category_label: '边缘执行节点',
         lane_color: '#2563EB',
         role: '协同任务执行与遥测上报节点',
-        runtime: { mode: 'process', workdir: '/home/mars/thesis-project' }
+        runtime: { mode: 'process', workdir: '/home/mars/thesis-project/test-system' }
       })
     ]
     selectedNodeIdx.value = 0
@@ -1163,7 +1163,7 @@ function addNewNode() {
       category_label: '边缘执行节点',
       lane_color: '#2563EB',
       role: '受控业务节点',
-      runtime: { mode: 'process', workdir: '/home/mars/thesis-project' }
+      runtime: { mode: 'process', workdir: '/home/mars/thesis-project/test-system' }
     })
   )
   selectedNodeIdx.value = nodesDraft.value.length - 1
@@ -1245,7 +1245,7 @@ function addExternalTool() {
   externalToolsDraft.value.push({
     id: `tool-${externalToolsDraft.value.length + 1}`,
     label: '外部监控视窗',
-    cwd: '/home/mars/thesis-project',
+    cwd: '/home/mars/thesis-project/test-system',
     command: 'python3',
     argsText: '',
     auto_open_keyword: ''

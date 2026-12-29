@@ -58,7 +58,7 @@ if [ "${#MISSING_CONTAINERS[@]}" -gt 0 ]; then
     for mc in "${MISSING_CONTAINERS[@]}"; do
         echo "  - ${mc}" >&2
     done
-    echo "请先在外部被测集群目录 (/home/mars/CLionProjects/unmanned-cluster-simulator) 启动全部容器后再运行本脚本。" >&2
+    echo "请先在外部被测集群目录 (/home/mars/thesis-project/unmanned-cluster-simulator) 启动全部容器后再运行本脚本。" >&2
     exit 1
 fi
 echo "  [OK] 14 个被测容器 (7 个 crms-* + 7 个 redis-*) 全部处于运行状态。"

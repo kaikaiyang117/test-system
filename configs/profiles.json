@@ -12,7 +12,7 @@
         {
           "id": "sim-3d-viewer",
           "label": "三维仿真视窗",
-          "cwd": "/home/mars/CLionProjects/unmanned-cluster-simulator/desktop",
+          "cwd": "/home/mars/thesis-project/unmanned-cluster-simulator/desktop",
           "command": "node",
           "args": [
             "scripts/launch-electron.cjs"

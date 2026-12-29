@@ -150,7 +150,7 @@ resolve_sim_desktop_dir() {
     python3 - "${SIM_NODE_JSON}" <<'PY'
 import json, pathlib, sys
 p = pathlib.Path(sys.argv[1])
-sim_root = "/home/mars/CLionProjects/unmanned-cluster-simulator"
+sim_root = "/home/mars/thesis-project/unmanned-cluster-simulator"
 if p.is_file():
     try:
         doc = json.loads(p.read_text(encoding="utf-8"))

@@ -38,7 +38,7 @@ FORBIDDEN_HARDCODED_TOKENS = [
     "融合置信度",
     "启动仿真进程",
     "启动战场物理环境仿真",
-    "/home/mars/CLionProjects/unmanned-cluster-simulator",
+    "/home/mars/thesis-project/unmanned-cluster-simulator",
 ]
 
 EXCLUDED_PLUGIN_FILES = {

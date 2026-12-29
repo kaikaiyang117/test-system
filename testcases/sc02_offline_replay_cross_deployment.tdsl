@@ -4,7 +4,7 @@ case "四探测节点同帧离线回放与跨部署航迹融合一致性验证"
 role  FUSION_NODE  = "1号无人艇"
 role  PROBE_NODES  = ["固定翼无人机", "1号无人艇", "2号无人艇", "3号无人艇"]
 param VARIANT      = "V1"
-param DATASET_PATH = "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
+param DATASET_PATH = "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
 
 setup budget 90s {
   task S1 on 仿真环境节点 item "目标部署方案离线基线重置" {

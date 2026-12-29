@@ -398,7 +398,7 @@
         "_line": 54,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -412,7 +412,7 @@
             "_line": 55,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -448,7 +448,7 @@
         "_line": 57,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -462,7 +462,7 @@
             "_line": 58,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -498,7 +498,7 @@
         "_line": 60,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -512,7 +512,7 @@
             "_line": 61,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -548,7 +548,7 @@
         "_line": 63,
         "action": "command",
         "args": {
-          "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+          "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
           "interval_ms": 1000,
           "max_frames": 12,
           "target_input_table": "sim_port"
@@ -562,7 +562,7 @@
             "_line": 64,
             "action": "exec",
             "args": {
-              "dataset_path": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+              "dataset_path": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl",
               "interval_ms": 1000,
               "max_frames": 12,
               "target_input_table": "sim_port"
@@ -838,7 +838,7 @@
     {
       "kind": "param",
       "name": "DATASET_PATH",
-      "value": "/home/mars/thesis-project/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
+      "value": "/home/mars/thesis-project/test-system/testcases/datasets/sc02_standard_4probe_tracks.jsonl"
     }
   ],
   "phase_order": [
