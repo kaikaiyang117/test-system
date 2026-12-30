@@ -15,11 +15,40 @@
         </div>
 
         <div class="modal-body">
+          <!-- Multi-Host Batch Task Scope Selector -->
+          <div class="tw-section" v-if="isExpandedMultiHostBranch">
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="step-modal-batch-mode">多目标主机任务编辑方式 (组 {{ targetNode?.parent_parallel_id }})</label>
+                <select id="step-modal-batch-mode" v-model="form.batchEditMode">
+                  <option value="batch_sync">同步更新同组全部主机实例</option>
+                  <option value="split_parallel">拆分为独立并行任务并仅修改当前主机</option>
+                </select>
+              </div>
+              <div class="form-row" v-if="form.batchEditMode === 'batch_sync'">
+                <label for="step-modal-batch-sync">同步启动偏差上限 sync &lt;= (ms，0 为不限制)</label>
+                <input
+                  id="step-modal-batch-sync"
+                  type="number"
+                  min="0"
+                  step="50"
+                  v-model.number="form.batchSyncToleranceMs"
+                />
+              </div>
+            </div>
+          </div>
+
           <!-- Row 1: Step ID & Stage -->
           <div class="form-grid-2">
             <div class="form-row">
               <label for="step-modal-id">步骤 / 节点唯一标识 (ID)</label>
-              <input id="step-modal-id" ref="stepIdInputRef" v-model.trim="form.stepId" placeholder="例如 S1, E2, IF_1" />
+              <input
+                id="step-modal-id"
+                ref="stepIdInputRef"
+                v-model.trim="form.stepId"
+                :disabled="isExpandedMultiHostBranch && form.batchEditMode === 'batch_sync'"
+                placeholder="例如 S1, E2, IF_1"
+              />
             </div>
             <div class="form-row">
               <label for="step-modal-stage">所属测试阶段</label>
@@ -57,7 +86,11 @@
 
             <div class="form-row" v-if="form.actionKind !== 'condition'">
               <label for="step-modal-node">目标受控节点</label>
-              <select id="step-modal-node" v-model="form.nodeName">
+              <select
+                id="step-modal-node"
+                v-model="form.nodeName"
+                :disabled="isExpandedMultiHostBranch && form.batchEditMode === 'batch_sync'"
+              >
                 <option v-for="n in mergedNodeOptions" :key="n" :value="n">{{ n }}</option>
               </select>
             </div>
@@ -225,7 +258,7 @@
                     <option value="==">== (等于)</option>
                     <option value="<=">&lt;= (小于等于)</option>
                   </select>
-                  <input type="number" step="0.5" v-model.number="form.tolerance" placeholder="允许误差阈值" />
+                  <input v-model.trim="form.tolerance" placeholder="如 25 或 ${FUSION_TOL_M}" />
                 </div>
               </div>
               <div class="form-row">
@@ -278,6 +311,15 @@
                 placeholder="0"
               />
             </div>
+          </div>
+          <div class="form-row">
+            <label title="指定触发该业务响应考核的前序激励步骤 ID (对应 DSL after 子句)">
+              业务响应时间参考步骤 ID (after，留空为进入断言时起算)
+            </label>
+            <input
+              v-model.trim="form.assertAfterStepId"
+              placeholder="例如 E_INJECT_FAULT"
+            />
           </div>
         </template>
 
@@ -407,7 +449,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
-  submit: [payload: { node: FlowGraphNode; branchPlacement: 'main' | 'then' | 'else' }]
+  submit: [
+    payload: {
+      node: FlowGraphNode
+      branchPlacement: 'main' | 'then' | 'else'
+      batchEditMode?: 'single' | 'batch_sync' | 'split_parallel'
+      batchSyncToleranceMs?: number
+    }
+  ]
 }>()
 
 const modalCardRef = ref<HTMLElement | null>(null)
@@ -440,21 +489,28 @@ const form = ref({
   op: '==',
   expected: '1',
   refPath: '',
-  tolerance: 25,
+  tolerance: '25',
   useCompoundExpr: false,
   conditionExpr: '',
   timingMode: 'within' as 'immediate' | 'within' | 'hold' | 'within_hold',
   timingMs: 5000,
   holdExtraMs: 2000,
   extendedObserveMs: 0,
+  assertAfterStepId: '',
   retrieveVar: 'ACTIVE_ROLE',
   waitMs: 2000,
   timeoutMs: 10000,
   enableTimeWindow: false,
   twMinMs: 0,
   twMaxMs: 5000,
-  twAfterStepId: ''
+  twAfterStepId: '',
+  batchEditMode: 'batch_sync' as 'batch_sync' | 'split_parallel',
+  batchSyncToleranceMs: 0
 })
+
+const isExpandedMultiHostBranch = computed(
+  () => props.mode === 'edit' && Boolean(props.targetNode?.parent_parallel_meta?.expanded_from_list)
+)
 
 const modalTitle = computed(() => {
   if (props.mode === 'edit' && props.targetNode) {
@@ -550,9 +606,6 @@ function resolveDefaultNativeStatement(nodeName: string, cmd: ResourcePathSugges
     if (p && typeof p.default === 'string' && p.default.trim()) {
       return p.default.trim()
     }
-  }
-  if (cmd?.path && cmd.path.toUpperCase().includes('CRMS')) {
-    return `RETRIEVE FROM /root/${nodeName || '<节点名>'}/业务服务/已加载服务列表;`
   }
   return 'QUERY STATUS;'
 }
@@ -662,6 +715,22 @@ function formatLiteralForInput(val: any): string {
   return String(val)
 }
 
+function jsonContainsParamRef(val: any): boolean {
+  if (typeof val === 'string') return /\$\{[A-Za-z_][A-Za-z0-9_]*\}/.test(val)
+  if (Array.isArray(val)) return val.some(item => jsonContainsParamRef(item))
+  if (val && typeof val === 'object') {
+    return Object.entries(val).some(([k, v]) => jsonContainsParamRef(k) || jsonContainsParamRef(v))
+  }
+  return false
+}
+
+function parseToleranceLiteral(raw: string | number): number | string {
+  const s = String(raw ?? '').trim()
+  if (/^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(s)) return s
+  const n = Number(s)
+  return Number.isFinite(n) ? n : NaN
+}
+
 function parseInputLiteral(raw: string): any {
   const t = raw.trim()
   if (t === 'true') return true
@@ -681,11 +750,18 @@ function parseInputLiteral(raw: string): any {
 
 function populateFromExistingNode(fn: FlowGraphNode) {
   const sp = fn.spec || {}
+  const parMeta = fn.parent_parallel_meta || {}
+  const isBatchBranch = Boolean(parMeta.expanded_from_list)
   const fallbackNode = pickDefaultNodeName(props.nodeOptions)
   form.value.stepId = fn.id
   form.value.stage = fn.stage
-  form.value.nodeName = fn.node_name || sp.node_name || fallbackNode
+  form.value.batchEditMode = 'batch_sync'
+  form.value.batchSyncToleranceMs = Number(parMeta.sync_tolerance_ms || sp.sync_tolerance_ms || 0)
+  form.value.nodeName = isBatchBranch
+    ? (fn.node_name || sp.node_name || fallbackNode)
+    : (sp._tpl_node_ref || sp._raw_node_ref || fn.node_name || sp.node_name || fallbackNode)
   form.value.extendedObserveMs = Number(sp.extended_observe_ms || 0)
+  form.value.assertAfterStepId = String(sp.after_step_id || '')
   const defaultReadable = pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'readable')
   form.value.refPath = pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'reference')
   form.value.drmsStatement = resolveDefaultNativeStatement(
@@ -693,11 +769,14 @@ function populateFromExistingNode(fn: FlowGraphNode) {
     findNativeStatementCommand(form.value.nodeName)
   )
 
-  if (sp.time_window && typeof sp.time_window === 'object') {
+  const effTw =
+    (sp.time_window && typeof sp.time_window === 'object' ? sp.time_window : null) ||
+    (isBatchBranch && parMeta.time_window && typeof parMeta.time_window === 'object' ? parMeta.time_window : null)
+  if (effTw) {
     form.value.enableTimeWindow = true
-    form.value.twMinMs = Number(sp.time_window.at_least_ms || 0)
-    form.value.twMaxMs = Number(sp.time_window.at_most_ms || 0)
-    form.value.twAfterStepId = sp.time_window.after_step_id || ''
+    form.value.twMinMs = Number(effTw.at_least_ms || 0)
+    form.value.twMaxMs = Number(effTw.at_most_ms || 0)
+    form.value.twAfterStepId = effTw.after_step_id || ''
   } else {
     form.value.enableTimeWindow = false
     form.value.twMinMs = 0
@@ -708,7 +787,7 @@ function populateFromExistingNode(fn: FlowGraphNode) {
   if (fn.kind === 'retrieve' || sp.type === 'retrieve_assign') {
     form.value.actionKind = 'retrieve'
     form.value.retrieveVar = sp.target_var || 'ACTIVE_ROLE'
-    form.value.path = sp.path || defaultReadable
+    form.value.path = sp._tpl_path || sp._raw_path || sp.path || defaultReadable
     return
   }
 
@@ -726,17 +805,19 @@ function populateFromExistingNode(fn: FlowGraphNode) {
 
   if (fn.kind === 'assertion' || sp.type === 'assertion') {
     form.value.actionKind = 'assert'
-    const ctree = sp.condition_tree
+    const ctree = sp._tpl_condition_tree || sp.condition_tree
     const isLogicCompound = ctree && typeof ctree === 'object' && ctree.kind === 'logic'
     form.value.useCompoundExpr = Boolean(isLogicCompound)
     form.value.conditionExpr = sp.condition_text || ''
-    form.value.path = sp.path || defaultReadable
-    form.value.op = sp.op || '=='
-    if (form.value.op === 'abs_diff_le' && sp.expected && typeof sp.expected === 'object') {
-      form.value.refPath = sp.expected.ref_path || form.value.refPath
-      form.value.tolerance = Number(sp.expected.tolerance ?? 25)
+    const leaf = !isLogicCompound && ctree && typeof ctree === 'object' ? ctree : sp
+    form.value.path = sp._tpl_path || leaf.path || sp.path || defaultReadable
+    form.value.op = leaf.op || sp.op || '=='
+    const expObj = leaf.expected !== undefined ? leaf.expected : sp.expected
+    if (form.value.op === 'abs_diff_le' && expObj && typeof expObj === 'object') {
+      form.value.refPath = expObj.ref_path || form.value.refPath
+      form.value.tolerance = String(expObj.tolerance ?? 25)
     } else {
-      form.value.expected = formatLiteralForInput(sp.expected ?? 1)
+      form.value.expected = formatLiteralForInput(expObj ?? 1)
     }
     form.value.timingMode =
       (sp.mode as 'immediate' | 'within' | 'hold' | 'within_hold') || 'immediate'
@@ -757,9 +838,10 @@ function populateFromExistingNode(fn: FlowGraphNode) {
   if (fn.kind === 'wait' || sp.action === 'wait' || sp.action === 'wait_until') {
     if (sp.action === 'wait_until') {
       form.value.actionKind = 'wait_until'
-      form.value.path = sp.path || ''
-      form.value.op = sp.op || '=='
-      form.value.expected = formatLiteralForInput(sp.expected ?? 1)
+      const wLeaf = sp._tpl_condition_tree && sp._tpl_condition_tree.kind !== 'logic' ? sp._tpl_condition_tree : sp
+      form.value.path = sp._tpl_path || wLeaf.path || sp.path || ''
+      form.value.op = wLeaf.op || sp.op || '=='
+      form.value.expected = formatLiteralForInput((wLeaf.expected !== undefined ? wLeaf.expected : sp.expected) ?? 1)
       form.value.timeoutMs = Number(sp.timeout_ms ?? 10000)
     } else {
       form.value.actionKind = 'wait'
@@ -776,9 +858,11 @@ function populateFromExistingNode(fn: FlowGraphNode) {
   if (fn.kind === 'fault' || sp.category === 'fault') {
     form.value.actionKind = 'fault'
     form.value.path =
-      sp.path || firstOp?.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'fault')
+      sp._tpl_path || firstOp?._tpl_path || sp.path || firstOp?.path ||
+      pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'fault')
     form.value.argsJson = JSON.stringify(
-      sp.args || firstOp?.args || { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
+      sp._tpl_args || firstOp?._tpl_args || sp.args || firstOp?.args ||
+        { delay_ms: 100, jitter_ms: 15, loss_pct: 5.0, duration_ms: 4000 },
       null,
       2
     )
@@ -787,8 +871,13 @@ function populateFromExistingNode(fn: FlowGraphNode) {
 
   form.value.actionKind = 'call'
   form.value.path =
-    sp.path || firstOp?.path || pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'command')
-  form.value.argsJson = JSON.stringify(sp.args ?? firstOp?.args ?? {}, null, 2)
+    sp._tpl_path || firstOp?._tpl_path || sp.path || firstOp?.path ||
+    pickDefaultSuggestionPath(props.pathSuggestions, form.value.nodeName, 'command')
+  form.value.argsJson = JSON.stringify(
+    sp._tpl_args ?? firstOp?._tpl_args ?? sp.args ?? firstOp?.args ?? {},
+    null,
+    2
+  )
 }
 
 function populateForNewStep() {
@@ -823,6 +912,7 @@ function populateForNewStep() {
   form.value.timingMode = 'within'
   form.value.timingMs = 5000
   form.value.extendedObserveMs = 0
+  form.value.assertAfterStepId = ''
   form.value.waitMs = 2000
   form.value.timeoutMs = 10000
   form.value.enableTimeWindow = false
@@ -995,7 +1085,8 @@ function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
   if (v2DiffMatch) {
     const lhs = canonicalizeResourcePath(v2DiffMatch[1].trim())
     const rhsRaw = v2DiffMatch[2].trim()
-    const tol = Number.isNaN(Number(v2DiffMatch[3])) ? 25 : Number(v2DiffMatch[3])
+    const rawTol = v2DiffMatch[3].trim()
+    const tol: number | string = rawTol.startsWith('${') ? rawTol : (Number.isNaN(Number(rawTol)) ? 25 : Number(rawTol))
     if (rhsRaw.startsWith('/')) {
       return {
         kind: 'compare',
@@ -1021,13 +1112,15 @@ function parseConditionTextToTree(exprRaw: string): Record<string, any> | null {
   // Atomic 1: <path> 误差<= <refPath>:<tol>
   const diffMatch = s.match(/^(\S+)\s+误差<=\s+(\S+):(-?\d+(?:\.\d+)?|\$\{[a-zA-Z_][a-zA-Z0-9_]*\})$/)
   if (diffMatch) {
+    const rawTol = diffMatch[3].trim()
+    const tol: number | string = rawTol.startsWith('${') ? rawTol : (Number.isNaN(Number(rawTol)) ? 25 : Number(rawTol))
     return {
       kind: 'compare',
       path: canonicalizeResourcePath(diffMatch[1]),
       op: 'abs_diff_le',
       expected: {
         ref_path: canonicalizeResourcePath(diffMatch[2]),
-        tolerance: Number.isNaN(Number(diffMatch[3])) ? 25 : Number(diffMatch[3])
+        tolerance: tol
       }
     }
   }
@@ -1091,7 +1184,11 @@ function handleConfirm() {
       validationError.value = `调用参数 JSON 格式错误: ${e.message}`
       return
     }
-    if (f.actionKind === 'fault' && parsedArgs.duration_ms !== undefined) {
+    if (
+      f.actionKind === 'fault' &&
+      parsedArgs.duration_ms !== undefined &&
+      !jsonContainsParamRef(parsedArgs.duration_ms)
+    ) {
       const dms = Number(parsedArgs.duration_ms)
       if (!Number.isFinite(dms) || dms < 500 || dms > 300000) {
         validationError.value = '故障注入 duration_ms 必须处于 [500, 300000] 安全范围内'
@@ -1118,6 +1215,16 @@ function handleConfirm() {
     }
     delete updatedOp0._raw_path
     delete updatedOp0._raw_args
+    if (jsonContainsParamRef(canonPath)) {
+      updatedOp0._tpl_path = canonPath
+    } else {
+      delete updatedOp0._tpl_path
+    }
+    if (jsonContainsParamRef(parsedArgs)) {
+      updatedOp0._tpl_args = parsedArgs
+    } else {
+      delete updatedOp0._tpl_args
+    }
     spec = {
       step_id: id,
       name: label,
@@ -1127,6 +1234,9 @@ function handleConfirm() {
       category: f.actionKind === 'fault' ? 'fault' : 'command',
       path: canonPath,
       args: parsedArgs,
+      ...(jsonContainsParamRef(nodeName) ? { _tpl_node_ref: nodeName } : {}),
+      ...(jsonContainsParamRef(canonPath) ? { _tpl_path: canonPath } : {}),
+      ...(jsonContainsParamRef(parsedArgs) ? { _tpl_args: parsedArgs } : {}),
       operations: [updatedOp0, ...tailOps]
     }
   } else if (f.actionKind === 'retrieve') {
@@ -1148,7 +1258,8 @@ function handleConfirm() {
       node_name: nodeName,
       type: 'retrieve_assign',
       target_var: rvar,
-      path: canonPath
+      path: canonPath,
+      ...(jsonContainsParamRef(canonPath) ? { _tpl_path: canonPath } : {})
     }
   } else if (f.actionKind === 'drms') {
     const stmt = f.drmsStatement.trim()
@@ -1203,6 +1314,7 @@ function handleConfirm() {
     const tmo = Math.max(100, Math.round(Number(f.timeoutMs) || 10000))
     kind = 'wait'
     label = `等待直到 ${canonPath.split('/').pop()} ${f.op} ${f.expected}`
+    const wTree = { kind: 'compare', path: canonPath, op: f.op, expected: expVal }
     spec = {
       step_id: id,
       name: label,
@@ -1212,7 +1324,10 @@ function handleConfirm() {
       path: canonPath,
       op: f.op,
       expected: expVal,
-      timeout_ms: tmo
+      condition_tree: wTree,
+      timeout_ms: tmo,
+      ...(jsonContainsParamRef(canonPath) ? { _tpl_path: canonPath } : {}),
+      ...(jsonContainsParamRef(wTree) ? { _tpl_condition_tree: wTree } : {})
     }
   } else if (f.actionKind === 'assert') {
     kind = 'assertion'
@@ -1241,9 +1356,9 @@ function handleConfirm() {
           validationError.value = '跨节点误差比对的参考路径必须以 /<节点名>/ 或 /root/<节点名>/ 开头'
           return
         }
-        const tol = Number(f.tolerance)
-        if (!Number.isFinite(tol) || tol < 0) {
-          validationError.value = '允许误差阈值必须为非负数值'
+        const tol = parseToleranceLiteral(f.tolerance)
+        if (typeof tol === 'number' && (!Number.isFinite(tol) || tol < 0)) {
+          validationError.value = '允许误差阈值必须为非负数值或 ${参数名}'
           return
         }
         leafExpected = { ref_path: canonRef, tolerance: tol }
@@ -1281,6 +1396,13 @@ function handleConfirm() {
     if (Number(f.extendedObserveMs) > 0) {
       spec.extended_observe_ms = Math.round(Number(f.extendedObserveMs))
     }
+    if (f.assertAfterStepId.trim()) {
+      spec.after_step_id = f.assertAfterStepId.trim()
+    }
+    if (jsonContainsParamRef(ctree)) {
+      spec._tpl_condition_tree = ctree
+      if (jsonContainsParamRef(leafPath)) spec._tpl_path = leafPath
+    }
   } else if (f.actionKind === 'condition') {
     const expr = f.conditionExpr.trim()
     if (!expr) {
@@ -1304,11 +1426,29 @@ function handleConfirm() {
       condition_text: expr,
       path: ctree.path || canonicalizeResourcePath(f.path.trim()),
       op: ctree.op || f.op,
-      expected: ctree.expected ?? 1
+      expected: ctree.expected ?? 1,
+      ...(jsonContainsParamRef(ctree) ? { _tpl_condition_tree: ctree } : {})
     }
   }
 
-  for (const keepKey of ['optional', 'pair_id', 'test_item', '_explicit_item', 'sync_tolerance_ms']) {
+  for (const keepKey of [
+    'optional',
+    'pair_id',
+    'parent_step_id',
+    'group_kind',
+    '_list_param_name',
+    '_raw_node_ref',
+    'test_item',
+    '_explicit_item',
+    '_tpl_item',
+    'sync_tolerance_ms',
+    '_tpl_sync',
+    '_tpl_within',
+    '_tpl_hold',
+    '_tpl_observe',
+    '_tpl_duration',
+    '_tpl_timeout'
+  ]) {
     if (prevSpec[keepKey] !== undefined && spec[keepKey] === undefined) {
       spec[keepKey] = prevSpec[keepKey]
     }
@@ -1318,6 +1458,8 @@ function handleConfirm() {
     const lo = Math.max(0, Math.round(Number(f.twMinMs) || 0))
     const hi = Math.max(lo, Math.round(Number(f.twMaxMs) || lo))
     spec.time_window = {
+      ...(prevSpec.time_window?._tpl_at_least ? { _tpl_at_least: prevSpec.time_window._tpl_at_least } : {}),
+      ...(prevSpec.time_window?._tpl_at_most ? { _tpl_at_most: prevSpec.time_window._tpl_at_most } : {}),
       at_least_ms: lo,
       at_most_ms: hi,
       after_step_id: f.twAfterStepId.trim()
@@ -1346,7 +1488,9 @@ function handleConfirm() {
 
   emit('submit', {
     node: outNode,
-    branchPlacement: f.branchPlacement
+    branchPlacement: f.branchPlacement,
+    batchEditMode: isExpandedMultiHostBranch.value ? f.batchEditMode : 'single',
+    batchSyncToleranceMs: Math.max(0, Math.round(Number(f.batchSyncToleranceMs) || 0))
   })
 }
 </script>

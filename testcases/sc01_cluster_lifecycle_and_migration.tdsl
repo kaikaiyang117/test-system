@@ -4,8 +4,8 @@ case "融合服务跨节点迁移验证"
 param BASE_VARIANT       = "V1"
 param MIGRATE_VARIANT    = "V2"
 param WEBVIEW_PORT       = 28080
-param SYNC_DEADLINE_MS   = 5000
-param MIGRATE_TIMEOUT_MS = 30000
+param SYNC_DEADLINE   = 5s
+param MIGRATE_TIMEOUT = 30s
 
 setup budget 90s {
   task S1 on 仿真环境节点 item "集群服务容器基线重置" {
@@ -53,7 +53,7 @@ phase "融合服务跨节点热迁移" budget 180s {
     abs_diff(/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID, /岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID) <= 0 &&
     /岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID > 0 &&
     /岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达 == true
-  ) within ${SYNC_DEADLINE_MS}ms, item "外围显控服务独立重启隔离性验证"
+  ) within ${SYNC_DEADLINE}, item "外围显控服务独立重启隔离性验证"
 
   task E_PROBE_WEB_AFTER on 岸基指挥节点 item "外围显控服务独立重启隔离性验证" {
     exec /测试站组件/测试输入控制/检测TCP端口 with { host: "127.0.0.1", port: ${WEBVIEW_PORT}, timeout_ms: 1000 }
@@ -62,7 +62,7 @@ phase "融合服务跨节点热迁移" budget 180s {
   assert E_PRE_MIRROR (
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 > 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4
-  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线重载验证"
+  ) within ${SYNC_DEADLINE}, item "单机基础服务在线重载验证"
 
   wait E_LEAD_OBS 600ms
 
@@ -74,7 +74,7 @@ phase "融合服务跨节点热迁移" budget 180s {
     /1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 == 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 == 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 3
-  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线重载验证"
+  ) within ${SYNC_DEADLINE}, item "单机基础服务在线重载验证"
 
   task E_RELOAD_FUSION on 1号无人艇 item "单机基础服务在线重载验证" {
     exec /测试站组件/软件运行控制/启动基础服务 with { service_spec: "TrackFusionService" }
@@ -84,10 +84,10 @@ phase "融合服务跨节点热迁移" budget 180s {
     /1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 > 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4
-  ) within ${SYNC_DEADLINE_MS}ms, item "单机基础服务在线重载验证"
+  ) within ${SYNC_DEADLINE}, item "单机基础服务在线重载验证"
 
   task E_MIGRATE_V2 on 仿真环境节点 item "跨部署方案艇端至岸基融合切换验证" {
-    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${MIGRATE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT_MS} }
+    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${MIGRATE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT} }
   }
 
   assert E_ASSERT_V2_READY (
@@ -95,11 +95,11 @@ phase "融合服务跨节点热迁移" budget 180s {
     /岸基指挥节点/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0 &&
     /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 == 0 &&
     /1号无人艇/被测软件/基础支撑软件/远端岸基融合服务进程号 > 0
-  ) within ${SYNC_DEADLINE_MS}ms, item "跨部署方案艇端至岸基融合切换验证"
+  ) within ${SYNC_DEADLINE}, item "跨部署方案艇端至岸基融合切换验证"
 }
 
 cleanup budget 60s {
   task C1 on 仿真环境节点 {
-    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${BASE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT_MS} }
+    exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "${BASE_VARIANT}", wait_timeout_ms: ${MIGRATE_TIMEOUT} }
   }
 }

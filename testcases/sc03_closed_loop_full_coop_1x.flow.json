@@ -1,4 +1,11 @@
 {
+  "_compiled_params": {
+    "ESCORT_HOLD": 2000,
+    "ESCORT_TOL_M": 35.0,
+    "FUSION_TOL_M": 35.0,
+    "SIM_RATE": 1.0,
+    "TASK_ID": "TASK-SC03-1X"
+  },
   "case_name": "等速闭环协同围控验证",
   "edges": [
     {
@@ -181,6 +188,7 @@
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
         "operations": [
@@ -193,6 +201,7 @@
             "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__1",
         "target_mode": "role",
@@ -244,6 +253,7 @@
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "2号无人艇",
         "operations": [
@@ -256,6 +266,7 @@
             "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__2",
         "target_mode": "role",
@@ -307,6 +318,7 @@
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "3号无人艇",
         "operations": [
@@ -319,6 +331,7 @@
             "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__3",
         "target_mode": "role",
@@ -370,6 +383,7 @@
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "中继浮标节点",
         "operations": [
@@ -382,6 +396,7 @@
             "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__4",
         "target_mode": "role",
@@ -434,14 +449,14 @@
     },
     {
       "id": "S4",
-      "kind": "assertion",
-      "label": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+      "kind": "wait",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
       "node_name": "仿真环境节点",
       "spec": {
         "_auto_id": false,
         "_col": 3,
         "_line": 23,
-        "assertion_id": "S4",
+        "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
         "condition_tree": {
           "kind": "logic",
@@ -460,15 +475,13 @@
           }
         },
         "expected": "running",
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
         "node_name": "仿真环境节点",
         "op": "==",
         "path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态",
         "step_id": "S4",
-        "type": "assertion",
-        "within_ms": 8000
+        "timeout_ms": 8000,
+        "type": "wait"
       },
       "stage": "环境准备",
       "x": 420.0,
@@ -483,6 +496,9 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 28,
+        "_tpl_args": {
+          "rate": "${SIM_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 1.0
@@ -494,6 +510,9 @@
           {
             "_col": 5,
             "_line": 29,
+            "_tpl_args": {
+              "rate": "${SIM_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 1.0
@@ -558,6 +577,11 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 62,
+        "_tpl_args": {
+          "coordinator_node": "1号无人艇",
+          "sim_time_ms": 20000,
+          "task_id": "${TASK_ID}"
+        },
         "action": "command",
         "args": {
           "coordinator_node": "1号无人艇",
@@ -571,6 +595,11 @@
           {
             "_col": 5,
             "_line": 63,
+            "_tpl_args": {
+              "coordinator_node": "1号无人艇",
+              "sim_time_ms": 20000,
+              "task_id": "${TASK_ID}"
+            },
             "action": "exec",
             "args": {
               "coordinator_node": "1号无人艇",
@@ -699,6 +728,28 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 77,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": {
+              "ref_path": "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m",
+              "tolerance": "${FUSION_TOL_M}"
+            },
+            "kind": "compare",
+            "op": "abs_diff_le",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": {
+              "ref_path": "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m",
+              "tolerance": "${FUSION_TOL_M}"
+            },
+            "kind": "compare",
+            "op": "abs_diff_le",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m"
+          }
+        },
         "assertion_id": "E_FUSION_ERR",
         "condition_text": "abs_diff(/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m, /仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m) <= 35.0 && abs_diff(/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m, /仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m) <= 35.0",
         "condition_tree": {
@@ -806,6 +857,33 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 88,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "${ESCORT_TOL_M}",
+              "kind": "compare",
+              "op": "<=",
+              "path": "/root/1号无人艇/被测软件/业务功能服务/编队协同控制/北侧阵位误差m"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "${ESCORT_TOL_M}",
+            "kind": "compare",
+            "op": "<=",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/编队协同控制/南侧阵位误差m"
+          }
+        },
+        "_tpl_hold": "${ESCORT_HOLD}",
         "assertion_id": "E_ESCORT_READY",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/北侧阵位误差m <= \"35\" && /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧阵位误差m <= \"35\"",
         "condition_tree": {
@@ -979,7 +1057,8 @@
     },
     {
       "kind": "param",
-      "name": "ESCORT_HOLD_MS",
+      "name": "ESCORT_HOLD",
+      "raw_duration": "2s",
       "value": 2000
     }
   ],

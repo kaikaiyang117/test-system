@@ -505,8 +505,29 @@ void evaluateFaultRecoveryLatencyRule(
 
     if (anchor_fault == nullptr) return;
 
-    const int64_t t_fault = anchor_fault->value("end_epoch_ms", int64_t{0});
-    const int64_t t_fault_start = anchor_fault->value("start_epoch_ms", t_fault);
+    int64_t raw_fault_eff = anchor_fault->value("stimulus_effective_epoch_ms", int64_t{0});
+    if (raw_fault_eff <= 0) {
+        raw_fault_eff = anchor_fault->value("source_end_epoch_ms", int64_t{0});
+    }
+    if (raw_fault_eff <= 0) {
+        raw_fault_eff = anchor_fault->value("end_epoch_ms", int64_t{0});
+    }
+    // Prefer calibrated t_in_src_ms recorded on assertions explicitly anchored `after <fault_step_id>`
+    const std::string af_sid = anchor_fault->value("step_id", "");
+    const std::string af_pid = anchor_fault->value("parent_step_id", "");
+    for (const auto& ar : assertion_results) {
+        if (!ar.is_object()) continue;
+        const std::string a_after = ar.value("after_step_id", "");
+        const int64_t a_tin = ar.value("t_in_src_ms", int64_t{0});
+        if (a_tin > 0 && (!a_after.empty()) && (a_after == af_sid || (!af_pid.empty() && a_after == af_pid))) {
+            raw_fault_eff = a_tin;
+            break;
+        }
+    }
+    const int64_t t_fault = raw_fault_eff;
+    const int64_t t_fault_start = anchor_fault->value("source_start_epoch_ms", int64_t{0}) > 0
+        ? anchor_fault->value("source_start_epoch_ms", int64_t{0})
+        : anchor_fault->value("start_epoch_ms", t_fault);
     const std::string fault_step_id = anchor_fault->value("step_id", "FAULT");
 
     auto findEarliestFlagOne = [&](const std::string& attr_leaf) -> std::optional<int64_t> {
@@ -529,7 +550,8 @@ void evaluateFaultRecoveryLatencyRule(
 
         for (const auto& ares : assertion_results) {
             if (!ares.is_object() || !assertionIndicatesFlagOne(ares, attr_leaf)) continue;
-            const int64_t ts = ares.value("timestamp_ms", int64_t{0});
+            const int64_t onset_ts = ares.value("first_onset_src_ms", int64_t{0});
+            const int64_t ts = onset_ts > 0 ? onset_ts : ares.value("timestamp_ms", int64_t{0});
             if (ts <= 0) continue;
             if (ts >= t_fault) {
                 if (!best_ge || ts < *best_ge) best_ge = ts;

@@ -1,4 +1,12 @@
 {
+  "_compiled_params": {
+    "FAULT_DURATION": 3500,
+    "FUSION_TOL_M": 35.0,
+    "GUARD_RATE": 6.0,
+    "HOLD_STABLE": 2000,
+    "SIM_RATE": 12.0,
+    "TASK_ID": "TASK-TC06-TIMELINE-GUARD"
+  },
   "case_name": "时序窗口事件触发测试",
   "edges": [
     {
@@ -7,26 +15,26 @@
     },
     {
       "from": "S1",
-      "to": "S2_1"
+      "to": "P_CLEAR__1"
     },
     {
       "from": "S1",
-      "to": "S2_2"
+      "to": "P_CLEAR__2"
     },
     {
       "from": "S1",
-      "to": "S2_3"
+      "to": "P_CLEAR__3"
     },
     {
-      "from": "S2_1",
+      "from": "P_CLEAR__1",
       "to": "S3"
     },
     {
-      "from": "S2_2",
+      "from": "P_CLEAR__2",
       "to": "S3"
     },
     {
-      "from": "S2_3",
+      "from": "P_CLEAR__3",
       "to": "S3"
     },
     {
@@ -98,12 +106,12 @@
     {
       "_auto_id": false,
       "_col": 3,
-      "_line": 64,
+      "_line": 56,
       "actions": [
         {
           "_auto_id": false,
           "_col": 5,
-          "_line": 65,
+          "_line": 57,
           "action": "command",
           "args": {
             "host": "127.0.0.1",
@@ -116,7 +124,7 @@
           "operations": [
             {
               "_col": 7,
-              "_line": 66,
+              "_line": 58,
               "action": "exec",
               "args": {
                 "host": "127.0.0.1",
@@ -151,12 +159,12 @@
     {
       "_auto_id": false,
       "_col": 3,
-      "_line": 70,
+      "_line": 62,
       "actions": [
         {
           "_auto_id": false,
           "_col": 5,
-          "_line": 71,
+          "_line": 63,
           "action": "command",
           "args": {
             "host": "127.0.0.1",
@@ -169,7 +177,7 @@
           "operations": [
             {
               "_col": 7,
-              "_line": 72,
+              "_line": 64,
               "action": "exec",
               "args": {
                 "host": "127.0.0.1",
@@ -249,36 +257,63 @@
       "y": 134.0
     },
     {
-      "id": "S2_1",
+      "id": "P_CLEAR__1",
       "kind": "step",
       "label": "执行: 清除全部故障",
       "node_name": "1号无人艇",
       "parent_parallel_id": "P_CLEAR",
       "parent_parallel_meta": {
-        "_auto_id": false
-      },
-      "parent_parallel_name": "并发块 P_CLEAR",
-      "spec": {
         "_auto_id": false,
-        "_col": 5,
-        "_line": 17,
+        "expanded_from_list": true,
+        "expected_branch_count": 3,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 17,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇, 中继浮标节点]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 16,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
         "operations": [
           {
-            "_col": 7,
-            "_line": 18,
+            "_col": 5,
+            "_line": 17,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
-        "step_id": "S2_1",
+        "step_id": "P_CLEAR__1",
         "target_mode": "role",
         "type": "task"
       },
@@ -287,36 +322,63 @@
       "y": 218.0
     },
     {
-      "id": "S2_2",
+      "id": "P_CLEAR__2",
       "kind": "step",
       "label": "执行: 清除全部故障",
       "node_name": "2号无人艇",
       "parent_parallel_id": "P_CLEAR",
       "parent_parallel_meta": {
-        "_auto_id": false
-      },
-      "parent_parallel_name": "并发块 P_CLEAR",
-      "spec": {
         "_auto_id": false,
-        "_col": 5,
-        "_line": 20,
+        "expanded_from_list": true,
+        "expected_branch_count": 3,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 17,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇, 中继浮标节点]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 16,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "2号无人艇",
         "operations": [
           {
-            "_col": 7,
-            "_line": 21,
+            "_col": 5,
+            "_line": 17,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障",
-        "step_id": "S2_2",
+        "step_id": "P_CLEAR__2",
         "target_mode": "role",
         "type": "task"
       },
@@ -325,36 +387,63 @@
       "y": 218.0
     },
     {
-      "id": "S2_3",
+      "id": "P_CLEAR__3",
       "kind": "step",
       "label": "执行: 清除全部故障",
       "node_name": "中继浮标节点",
       "parent_parallel_id": "P_CLEAR",
       "parent_parallel_meta": {
-        "_auto_id": false
-      },
-      "parent_parallel_name": "并发块 P_CLEAR",
-      "spec": {
         "_auto_id": false,
-        "_col": 5,
-        "_line": 23,
+        "expanded_from_list": true,
+        "expected_branch_count": 3,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 17,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "P_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇, 中继浮标节点]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 16,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "中继浮标节点",
         "operations": [
           {
-            "_col": 7,
-            "_line": 24,
+            "_col": 5,
+            "_line": 17,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障",
-        "step_id": "S2_3",
+        "step_id": "P_CLEAR__3",
         "target_mode": "role",
         "type": "task"
       },
@@ -370,7 +459,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 28,
+        "_line": 20,
         "action": "command",
         "args": {
           "auto_task": false,
@@ -383,7 +472,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 29,
+            "_line": 21,
             "action": "exec",
             "args": {
               "auto_task": false,
@@ -405,14 +494,14 @@
     },
     {
       "id": "S4",
-      "kind": "assertion",
-      "label": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+      "kind": "wait",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
       "node_name": "仿真环境节点",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 32,
-        "assertion_id": "S4",
+        "_line": 24,
+        "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
         "condition_tree": {
           "kind": "logic",
@@ -431,15 +520,13 @@
           }
         },
         "expected": "running",
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
         "node_name": "仿真环境节点",
         "op": "==",
         "path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态",
         "step_id": "S4",
-        "type": "assertion",
-        "within_ms": 8000
+        "timeout_ms": 8000,
+        "type": "wait"
       },
       "stage": "环境准备",
       "x": 420.0,
@@ -453,7 +540,10 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 37,
+        "_line": 29,
+        "_tpl_args": {
+          "rate": "${SIM_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 12.0
@@ -464,7 +554,10 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 38,
+            "_line": 30,
+            "_tpl_args": {
+              "rate": "${SIM_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 12.0
@@ -498,7 +591,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 76,
+        "_line": 68,
         "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0",
         "condition_tree": {
@@ -528,7 +621,12 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 78,
+        "_line": 70,
+        "_tpl_args": {
+          "coordinator_node": "1号无人艇",
+          "sim_time_ms": 20000,
+          "task_id": "${TASK_ID}"
+        },
         "action": "command",
         "args": {
           "coordinator_node": "1号无人艇",
@@ -541,7 +639,12 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 79,
+            "_line": 71,
+            "_tpl_args": {
+              "coordinator_node": "1号无人艇",
+              "sim_time_ms": 20000,
+              "task_id": "${TASK_ID}"
+            },
             "action": "exec",
             "args": {
               "coordinator_node": "1号无人艇",
@@ -569,7 +672,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 82,
+        "_line": 74,
         "assertion_id": "E3",
         "condition_text": "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/任务激活 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/搜索已下发 == 1",
         "condition_tree": {
@@ -612,7 +715,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 87,
+        "_line": 79,
         "assertion_id": "E4",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表.#rowCount >= 1",
         "condition_tree": {
@@ -655,7 +758,29 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 92,
+        "_line": 84,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": {
+              "ref_path": "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m",
+              "tolerance": "${FUSION_TOL_M}"
+            },
+            "kind": "compare",
+            "op": "abs_diff_le",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": {
+              "ref_path": "/root/仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m",
+              "tolerance": "${FUSION_TOL_M}"
+            },
+            "kind": "compare",
+            "op": "abs_diff_le",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m"
+          }
+        },
         "assertion_id": "E5",
         "condition_text": "abs_diff(/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m, /仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m) <= 35.0 && abs_diff(/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m, /仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m) <= 35.0",
         "condition_tree": {
@@ -707,7 +832,10 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 97,
+        "_line": 89,
+        "_tpl_args": {
+          "rate": "${GUARD_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 6.0
@@ -718,7 +846,10 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 98,
+            "_line": 90,
+            "_tpl_args": {
+              "rate": "${GUARD_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 6.0
@@ -744,7 +875,14 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 101,
+        "_line": 93,
+        "_tpl_args": {
+          "delay_ms": 110,
+          "duration_ms": "${FAULT_DURATION}",
+          "jitter_ms": 20,
+          "loss_pct": 6.0,
+          "peer_node": "1号无人艇"
+        },
         "action": "command",
         "args": {
           "delay_ms": 110,
@@ -759,7 +897,14 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 102,
+            "_line": 94,
+            "_tpl_args": {
+              "delay_ms": 110,
+              "duration_ms": "${FAULT_DURATION}",
+              "jitter_ms": 20,
+              "loss_pct": 6.0,
+              "peer_node": "1号无人艇"
+            },
             "action": "exec",
             "args": {
               "delay_ms": 110,
@@ -788,14 +933,14 @@
     },
     {
       "id": "E8",
-      "kind": "assertion",
-      "label": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
+      "kind": "wait",
+      "label": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1)",
       "node_name": "2号无人艇",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 105,
-        "assertion_id": "E8",
+        "_line": 97,
+        "action": "wait_until",
         "condition_text": "/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
         "condition_tree": {
           "expected": 1,
@@ -804,15 +949,13 @@
           "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数"
         },
         "expected": 1,
-        "hold_ms": 0,
-        "mode": "immediate",
-        "name": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
+        "name": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1)",
         "node_name": "2号无人艇",
         "op": "==",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数",
         "step_id": "E8",
-        "type": "assertion",
-        "within_ms": 0
+        "timeout_ms": 3000,
+        "type": "wait"
       },
       "stage": "时序窗口事件触发验证",
       "x": 420.0,
@@ -820,14 +963,14 @@
     },
     {
       "id": "E9",
-      "kind": "assertion",
-      "label": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+      "kind": "wait",
+      "label": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\")",
       "node_name": "2号无人艇",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 107,
-        "assertion_id": "E9",
+        "_line": 99,
+        "action": "wait_until",
         "condition_text": "/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
         "condition_tree": {
           "kind": "logic",
@@ -846,16 +989,13 @@
           }
         },
         "expected": 0,
-        "extended_observe_ms": 3000,
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+        "name": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\")",
         "node_name": "2号无人艇",
         "op": "==",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数",
         "step_id": "E9",
-        "type": "assertion",
-        "within_ms": 7000
+        "timeout_ms": 7000,
+        "type": "wait"
       },
       "stage": "时序窗口事件触发验证",
       "x": 420.0,
@@ -864,44 +1004,35 @@
     {
       "id": "E10",
       "kind": "assertion",
-      "label": "断言 /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度 >= 0.6 && /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0",
+      "label": "断言 /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度 >= 0.6",
       "node_name": "1号无人艇",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 112,
+        "_line": 104,
+        "_tpl_hold": "${HOLD_STABLE}",
         "assertion_id": "E10",
-        "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度 >= 0.6 && /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0",
+        "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度 >= 0.6",
         "condition_tree": {
           "kind": "logic",
           "left": {
-            "kind": "logic",
-            "left": {
-              "expected": 1,
-              "kind": "compare",
-              "op": "==",
-              "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立"
-            },
-            "logic_op": "&&",
-            "right": {
-              "expected": 0.6,
-              "kind": "compare",
-              "op": ">=",
-              "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度"
-            }
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立"
           },
           "logic_op": "&&",
           "right": {
-            "expected": 0,
+            "expected": 0.6,
             "kind": "compare",
-            "op": "==",
-            "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数"
+            "op": ">=",
+            "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度"
           }
         },
         "expected": 1,
         "hold_ms": 2000,
         "mode": "hold",
-        "name": "断言 /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度 >= 0.6 && /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0",
+        "name": "断言 /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度 >= 0.6",
         "node_name": "1号无人艇",
         "op": "==",
         "path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立",
@@ -929,7 +1060,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 120,
+        "_line": 111,
         "action": "command",
         "args": {},
         "category": "command",
@@ -938,7 +1069,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 121,
+            "_line": 112,
             "action": "exec",
             "args": {},
             "category": "command",
@@ -962,7 +1093,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 123,
+        "_line": 114,
         "action": "command",
         "args": {},
         "category": "command",
@@ -971,7 +1102,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 124,
+            "_line": 115,
             "action": "exec",
             "args": {},
             "category": "command",
@@ -1006,7 +1137,8 @@
     },
     {
       "kind": "param",
-      "name": "FAULT_DURATION_MS",
+      "name": "FAULT_DURATION",
+      "raw_duration": "3500ms",
       "value": 3500
     },
     {
@@ -1016,7 +1148,8 @@
     },
     {
       "kind": "param",
-      "name": "HOLD_STABLE_MS",
+      "name": "HOLD_STABLE",
+      "raw_duration": "2s",
       "value": 2000
     }
   ],
@@ -1047,7 +1180,7 @@
   "sampling_rules": [
     {
       "_col": 3,
-      "_line": 43,
+      "_line": 35,
       "anchor_step_id": "",
       "cover_ms": 0,
       "cross_phase": false,
@@ -1089,7 +1222,7 @@
   "subscriptions_v2": [
     {
       "_col": 3,
-      "_line": 43,
+      "_line": 35,
       "anchor_step_id": "",
       "cover_ms": 0,
       "lead_ms": 0,

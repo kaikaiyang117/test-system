@@ -13,3 +13,7 @@ runtime/*.lock
 runtime/.*.lock
 runtime/benchmarks/
 runtime/mock_swarm/
+
+runtime/
+__pycache__/
+*.pyc

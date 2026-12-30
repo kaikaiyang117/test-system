@@ -195,7 +195,7 @@ def check_2_compile_stn_roundtrip(base_url: str) -> None:
                 f"{fname} 缺少顺序检索动态角色赋值语句 ACTIVE_SOUTH_NODE = retrieve ..."
             )
             for step_id in ("E_NETEM_PERTURB", "E_NETEM_RECOVERED"):
-                m_src = re.search(rf"^\s*(?:task|assert)\s+{step_id}\b(?:\n|.)*?(?:\}}|\)\s*within\b[^\n]*)", dsl_text, flags=re.MULTILINE)
+                m_src = re.search(rf"^\s*(?:task|wait|assert)\s+{step_id}\b(?:\n|.)*?(?:\}}|\)\s*(?:within|timeout)\b[^\n]*)", dsl_text, flags=re.MULTILINE)
                 assert m_src is not None and "${ACTIVE_SOUTH_NODE}" in m_src.group(0), (
                     f"{fname} 源码语句 {step_id} 未使用动态角色 ${{ACTIVE_SOUTH_NODE}}: "
                     f"{m_src.group(0) if m_src else 'MISSING'}"
@@ -212,11 +212,19 @@ def analyze_sc02_variant(
 ) -> Tuple[List[Dict[str, Any]], float, float, float]:
     run_id = str(detail["run"]["run_id"])
     enc_id = urllib.parse.quote(run_id)
-    probe_ids = ("R_FW", "R_USV1", "R_USV2", "R_USV3")
+    expanded_ids = ("P_REPLAY__1", "P_REPLAY__2", "P_REPLAY__3", "P_REPLAY__4")
+    legacy_ids = ("R_FW", "R_USV1", "R_USV2", "R_USV3")
     step_by_id = {
         s["step_id"]: s for s in detail.get("step_logs", [])
-        if s.get("stage") not in ("环境准备", "环境清理") and s.get("step_id") in probe_ids
+        if s.get("stage") not in ("环境准备", "环境清理") and s.get("step_id") in expanded_ids
     }
+    probe_ids = expanded_ids
+    if not step_by_id:
+        probe_ids = legacy_ids
+        step_by_id = {
+            s["step_id"]: s for s in detail.get("step_logs", [])
+            if s.get("stage") not in ("环境准备", "环境清理") and s.get("step_id") in legacy_ids
+        }
     assert len(step_by_id) == 4, f"[{tag}] 缺少四探测节点回放 step_logs: {list(step_by_id)}"
     expected_frames = int(truth_doc.get("frame_count", 12))
     frames_by_idx: Dict[int, List[int]] = {i: [] for i in range(expected_frames)}
@@ -407,8 +415,10 @@ def check_4_sc03_and_sc04(base_url: str, sim_rate: float) -> None:
     ]
     assert v2_handovers and v2_handovers[-1].get("south_escort_node") == "3号无人艇", f"sc04 移交版本未更新: {handover_rows}"
 
+    # 注意：以下为针对 /api/verdict/evaluate 分层判定接口的人工构造时间戳样本验证，
+    # 仅用于核验判定算法在 20s 截止 + 25s 扩展观察条件下的晚恢复分类逻辑，不属于闭环容器仿真实验结果。
     late_sample = {
-        "item_id": "E_TAKEOVER_RECOVER_200M_GAP", "item_name": "200m待命间距替补接管超时晚恢复对照",
+        "item_id": "E_TAKEOVER_RECOVER_200M_GAP", "item_name": "200m待命间距晚恢复判定算法构造样本",
         "exec_status": "EXECUTED_AS_PLANNED", "stimulus_valid": True, "functional_pass": True,
         "t_in_src_ms": 300000, "t_out_src_ms": 328500, "eps_in_ms": 5.0, "eps_out_ms": 5.0,
         "delta_in_ms": 20.0, "delta_out_ms": 20.0, "biz_deadline_ms": 20000.0, "extended_observe_ms": 25000.0,
@@ -417,9 +427,13 @@ def check_4_sc03_and_sc04(base_url: str, sim_rate: float) -> None:
     late_3d = late_eval.get("layered_3d") or late_eval.get("verdict_3d") or {}
     assert late_3d.get("timing_outcome") == "FAIL_TIMEOUT_LATE" and late_3d.get("late_recovered") is True, f"{late_eval}"
     print(
-        f"  [OK] sc04 PASS (run_id={sc04_det['run']['run_id']}): "
+        f"  [OK] sc04 实机闭环 PASS (run_id={sc04_det['run']['run_id']}): "
         f"final_snapshot_seq={final_snap_seq}, E_NETEM_PERTURB->3号无人艇({netem_items[-1].get('exec_status')}), "
-        f"binding_version=2 -> 3号无人艇, 200m待命间距对照判定={late_3d.get('timing_outcome')}",
+        f"binding_version=2 -> 3号无人艇",
+        flush=True,
+    )
+    print(
+        f"  [OK] [判定算法构造样本核验，非闭环仿真] 200m待命间距晚恢复样本 -> {late_3d.get('timing_outcome')}",
         flush=True,
     )
 

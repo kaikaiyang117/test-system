@@ -703,7 +703,7 @@ setup {{
 phase "测试执行" {{
   wait E_REF 50ms
   task E_DELAY on 1号无人艇 {{
-    exec /测试站组件/测试输入控制/请求HTTP状态接口 with {{ host: "127.0.0.1", port: {slow_port}, path: "/slow", timeout_ms: 3000 }}
+    exec /测试站组件/测试输入控制/请求HTTP状态接口 with {{ host: "127.0.0.1", port: {slow_port}, path: "/slow" }}
   }}
   task E_VIOLATE on 1号无人艇 window [100ms, 350ms] after E_REF {{
     exec /测试站组件/网络链路控制/清除全部故障
@@ -804,7 +804,7 @@ cleanup {
     print(f"  -> 运行结论: verdict={run_3a['verdict']}, category={run_3a['verdict_category']}, code={run_3a['verdict_code']}")
     assert ares_3a["passed"] is False
     assert ares_3a["late_recovered"] is True
-    assert ares_3a["outcome"] == "TIMEOUT_LATE_RECOVERY"
+    assert ares_3a["outcome"] == "FAIL_TIMEOUT_LATE"
     assert "业务超时后晚恢复" in ares_3a["detail"]
     assert run_3a["verdict"] == "FAIL"
     assert run_3a["verdict_category"] == "SUT_VERDICT"
@@ -859,7 +859,7 @@ cleanup {
     print(f"  -> 运行结论: verdict={run_3b['verdict']}, category={run_3b['verdict_category']}, code={run_3b['verdict_code']}")
     assert ares_3b["passed"] is False
     assert ares_3b["late_recovered"] is False
-    assert ares_3b["outcome"] == "FAIL_UNRECOVERED"
+    assert ares_3b["outcome"] == "FAIL_FUNCTIONAL"
     assert "彻底未恢复" in ares_3b["detail"]
     assert run_3b["verdict"] == "FAIL"
     assert run_3b["verdict_category"] == "SUT_VERDICT"
@@ -1015,7 +1015,7 @@ cleanup {
     assert run_5b["verdict_category"] == "TEST_SYSTEM_EXCEPTION"
     assert run_5b["verdict_code"] == "USER_CANCELLED"
 
-    # 5C: NODE_OFFLINE (if any configured node is offline, e.g. 中继浮标节点 in --spawn-local mode)
+    # 5C: Pretest offline gate + Mid-run NODE_OFFLINE exception classification
     offline_nodes = [n["name"] for n in st.get("nodes", []) if not n.get("online")]
     if offline_nodes:
         off_target = offline_nodes[0]
@@ -1037,10 +1037,38 @@ cleanup {{
   }}
 }}
 """.strip()
-        _, start_5c = cli.post("/api/runs/start", {"dsl_text": offline_dsl})
+        code_pre, start_pre = cli.post("/api/runs/start", {"dsl_text": offline_dsl})
+        print(f"  -> 5C-1 开测前必选节点离线准入拦截 ({off_target}): http={code_pre}, ok={start_pre.get('ok')}")
+        assert code_pre == 400 and not start_pre.get("ok"), f"开测前离线节点未被拦截: {start_pre}"
+
+    if local_cluster is not None and len(local_cluster.procs) >= 4:
+        # Start run while 2号无人艇 is online, then terminate 2号无人艇 during setup wait to trigger mid-run NODE_OFFLINE
+        mid_off_dsl = """
+case "运行期受控节点掉线分层判定验证"
+setup {
+  wait S_HOLD 500ms
+}
+phase "测试执行" {
+  task E_OFF on 2号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
+}
+cleanup {
+  task C_CLEAN on 1号无人艇 {
+    exec /测试站组件/网络链路控制/清除全部故障
+  }
+}
+""".strip()
+        code_5c, start_5c = cli.post("/api/runs/start", {"dsl_text": mid_off_dsl, "dispatch_mode": "central_rpc"})
+        assert code_5c == 200 and start_5c.get("ok"), f"5C-2 启动失败: {start_5c}"
+        time.sleep(0.12)
+        usv2_proc = local_cluster.procs[-1]
+        if usv2_proc.poll() is None:
+            usv2_proc.terminate()
+            usv2_proc.wait(timeout=3.0)
         wait_run_finish(cli, start_5c["run_id"], timeout_sec=10.0)
         run_5c = cli.get(f"/api/runs/detail?run_id={start_5c['run_id']}")["run"]
-        print(f"  -> 5C 受控节点离线 ({off_target}): verdict={run_5c['verdict']}, category={run_5c['verdict_category']}, code={run_5c['verdict_code']}")
+        print(f"  -> 5C-2 运行期节点掉线 (2号无人艇): verdict={run_5c['verdict']}, category={run_5c['verdict_category']}, code={run_5c['verdict_code']}")
         assert run_5c["verdict"] == "FAIL"
         assert run_5c["verdict_category"] == "TEST_SYSTEM_EXCEPTION"
         assert run_5c["verdict_code"] == "NODE_OFFLINE"

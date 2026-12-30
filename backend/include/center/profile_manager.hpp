@@ -83,8 +83,8 @@ private:
     bool standalone_mode_ = false;
     std::string repo_root_;
     std::string profiles_json_path_;
-    std::string default_profile_id_ = "maritime-crms-8node";
-    std::string active_profile_id_ = "maritime-crms-8node";
+    std::string default_profile_id_;
+    std::string active_profile_id_;
     std::string active_testcase_dir_;
     std::vector<ClusterProfileEntry> profiles_;
 };

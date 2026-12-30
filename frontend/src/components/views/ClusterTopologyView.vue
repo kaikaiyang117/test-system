@@ -13,12 +13,6 @@
           <span class="tfh-stat">
             <span>{{ runningBusinessContainerCount }}/{{ totalBusinessNodeCount }} 服务运行</span>
           </span>
-          <template v-if="simNode">
-            <span class="tfh-dot">·</span>
-            <span class="tfh-stat">
-              <span>{{ simNode.name }}：{{ simNodeStatusLabel }}</span>
-            </span>
-          </template>
           <template v-if="totalClusterFaults > 0">
             <span class="tfh-dot">·</span>
             <span class="tfh-stat is-fault">
@@ -817,7 +811,7 @@ function findNodeSubAttrByLeaf(nodeName: string, leafName: string): string | nul
 function resolveNodeInstanceState(n: ManagedNodeStatus): string {
   const hmProc = n.host_metrics?.process_state
   if (hmProc && hmProc !== 'not_applicable') return hmProc
-  const hmCont = n.host_metrics?.crms_container_state
+  const hmCont = n.host_metrics?.container_state ?? (n.host_metrics as Record<string, any> | undefined)?.crms_container_state
   if (hmCont && hmCont !== 'not_applicable') return hmCont
   for (const leaf of ['业务进程状态', '业务容器运行状态', '容器运行状态', '服务单元状态', '仿真进程状态']) {
     const val = findNodeSubAttrByLeaf(n.name, leaf)
@@ -829,7 +823,6 @@ function resolveNodeInstanceState(n: ManagedNodeStatus): string {
 const simNode = computed(
   () => store.nodes.find((n) => n.type === 'SIM') || null
 )
-const simNodeOnline = computed(() => Boolean(simNode.value?.online))
 
 const businessNodes = computed(() =>
   simNode.value ? store.nodes.filter((n) => n.type !== 'SIM') : store.nodes
@@ -844,15 +837,6 @@ const allBusinessContainersRunning = computed(
     runningBusinessContainerCount.value === businessNodes.value.length
 )
 
-const simNodeStatusLabel = computed(() => {
-  if (!simNode.value) return '未加载'
-  if (!simNode.value.online) return '离线'
-  const proc =
-    findNodeSubAttrByLeaf(simNode.value.name, '仿真进程状态') ??
-    resolveNodeInstanceState(simNode.value)
-  if (proc === 'running') return '运行中'
-  return '就绪'
-})
 
 const positionedNodes = computed(() => {
   const list = store.nodes
@@ -889,8 +873,8 @@ function typeBadge(n: ManagedNodeStatus): string {
   const cat = (n.category_label || n.config?.category_label || '').trim().replace(/节点$/, '')
   if (cat) return cat.slice(0, 4)
   const t = n.type || 'RPI'
-  if (t === 'VIS') return '岸基指挥'
-  if (t === 'SIM') return '环境仿真'
+  if (t === 'VIS') return '控制节点'
+  if (t === 'SIM') return '外部节点'
   return '业务节点'
 }
 
@@ -928,7 +912,7 @@ function fmtNodeMem(n: ManagedNodeStatus): string {
   const hm = n.host_metrics
   if (!hm) return '-'
   const instMem = hm.process_mem_mb ?? hm.container_mem_mb
-  const instState = hm.process_state ?? hm.crms_container_state
+  const instState = hm.process_state ?? hm.container_state ?? (hm as Record<string, any>).crms_container_state
   if (
     n.type !== 'SIM' &&
     instMem !== undefined &&
@@ -944,12 +928,6 @@ function fmtNodeMem(n: ManagedNodeStatus): string {
 
 function formatServiceStatus(n: ManagedNodeStatus): string {
   if (!n.online) return '节点离线'
-  if (n.type === 'SIM') {
-    const proc =
-      findNodeSubAttrByLeaf(n.name, '仿真进程状态') ??
-      resolveNodeInstanceState(n)
-    return proc === 'running' ? '仿真引擎运行中' : '仿真守护就绪'
-  }
   const rawState = resolveNodeInstanceState(n)
   const svcOnline =
     findNodeSubAttrByLeaf(n.name, '业务服务在线') ??
@@ -1213,14 +1191,15 @@ async function clearAllOnlineNodeFaults() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 31px;
-  padding: 0 11px;
+  height: 30px;
+  padding: 0 12px;
   border-radius: var(--radius);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border);
   background: #FFFFFF;
   color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-xs);
   cursor: pointer;
   transition: all 0.15s ease;
   white-space: nowrap;
@@ -1270,9 +1249,10 @@ async function clearAllOnlineNodeFaults() {
 }
 
 .cta-next-btn {
-  height: 31px;
+  height: 30px;
   padding: 0 14px;
   border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgba(29, 111, 226, 0.22);
   border: 1px solid #1D6FE2;
   background: #1D6FE2;
   color: #FFFFFF;
@@ -1743,8 +1723,9 @@ async function clearAllOnlineNodeFaults() {
   gap: 10px;
 }
 .tfh-title {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: #0F172A;
 }
 .tfh-stats {

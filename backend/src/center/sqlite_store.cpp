@@ -71,7 +71,7 @@ bool SqliteStore::open(const std::string& db_path) {
             passed_steps INTEGER DEFAULT 0,
             total_assertions INTEGER DEFAULT 0,
             passed_assertions INTEGER DEFAULT 0,
-            profile_id TEXT DEFAULT 'maritime-crms-8node'
+            profile_id TEXT DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS step_logs (
@@ -181,9 +181,35 @@ bool SqliteStore::open(const std::string& db_path) {
     ensureColumnExistsLocked("test_runs", "clock_drift_exceeded", "INTEGER DEFAULT 0");
     ensureColumnExistsLocked("test_runs", "sim_step_sync_ok", "INTEGER DEFAULT 1");
     ensureColumnExistsLocked("test_runs", "final_snapshot_seq", "INTEGER DEFAULT 1");
-    ensureColumnExistsLocked("test_runs", "profile_id", "TEXT DEFAULT 'maritime-crms-8node'");
+    ensureColumnExistsLocked("test_runs", "profile_id", "TEXT DEFAULT ''");
     ensureColumnExistsLocked("assertion_results", "late_recovered", "INTEGER DEFAULT 0");
     ensureColumnExistsLocked("assertion_results", "outcome", "TEXT DEFAULT ''");
+    ensureColumnExistsLocked("assertion_results", "after_step_id", "TEXT DEFAULT ''");
+    ensureColumnExistsLocked("assertion_results", "t_in_src_ms", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "t_in_approx_mode", "TEXT DEFAULT ''");
+    ensureColumnExistsLocked("assertion_results", "first_onset_src_ms", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "hold_confirmed_src_ms", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "hold_required_ms", "REAL DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "hold_achieved_ms", "REAL DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "biz_deadline_ms", "REAL DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "extended_observe_ms", "REAL DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "functional_pass", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("assertion_results", "center_recv_ms", "INTEGER DEFAULT 0");
+
+    ensureColumnExistsLocked("test_item_outcomes", "t_out_confirmed_src_ms", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("test_item_outcomes", "t_in_approx_mode", "TEXT DEFAULT ''");
+    ensureColumnExistsLocked("test_item_outcomes", "hold_required_ms", "REAL DEFAULT 0");
+    ensureColumnExistsLocked("test_item_outcomes", "hold_achieved_ms", "REAL DEFAULT 0");
+    ensureColumnExistsLocked("test_item_outcomes", "extended_observe_ms", "REAL DEFAULT 0");
+
+    ensureColumnExistsLocked("step_logs", "parent_step_id", "TEXT DEFAULT ''");
+    ensureColumnExistsLocked("step_logs", "group_kind", "TEXT DEFAULT ''");
+    ensureColumnExistsLocked("step_logs", "optional_flag", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("step_logs", "plan_revision", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("step_logs", "source_start_epoch_ms", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("step_logs", "source_end_epoch_ms", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("step_logs", "stimulus_effective_epoch_ms", "INTEGER DEFAULT 0");
+    ensureColumnExistsLocked("step_logs", "approx_mode", "TEXT DEFAULT ''");
 
     LOG_INFO("SqliteStore", "SQLite 测试记录数据库已就绪: " + db_path);
     return true;
@@ -205,7 +231,7 @@ void SqliteStore::createRun(const std::string& run_id,
                             const std::string& profile_id) {
     std::lock_guard<std::mutex> lk(mtx_);
     if (!db_) return;
-    const std::string eff_profile = profile_id.empty() ? "maritime-crms-8node" : profile_id;
+    const std::string eff_profile = profile_id;
     const char* sql = "INSERT OR REPLACE INTO test_runs "
                       "(run_id, case_name, script_source, verdict, verdict_category, verdict_code, summary, start_epoch_ms, dispatch_mode, profile_id) "
                       "VALUES (?, ?, ?, 'RUNNING', 'SUT_VERDICT', 'RUNNING', '测试正在执行', ?, ?, ?);";
@@ -284,26 +310,58 @@ void SqliteStore::insertStepLog(const nlohmann::json& s) {
     if (!db_) return;
     const char* sql = "INSERT INTO step_logs "
                       "(run_id, stage, step_id, step_name, node_name, action_type, target_path, "
-                      " ok, message, start_epoch_ms, end_epoch_ms, duration_ms, output_json) "
-                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+                      " ok, message, start_epoch_ms, end_epoch_ms, duration_ms, output_json, "
+                      " parent_step_id, group_kind, optional_flag, plan_revision, "
+                      " source_start_epoch_ms, source_end_epoch_ms, stimulus_effective_epoch_ms, approx_mode) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
         std::string run_id = s.value("run_id", "");
         std::string stage = s.value("stage", "");
         std::string step_id = s.value("step_id", "");
-        std::string step_name = s.value("name", step_id);
+        std::string step_name = s.value("name", s.value("step_name", step_id));
         std::string node_name = s.value("node_name", "");
-        std::string action = s.value("action", "command");
+        std::string action = s.value("action", s.value("action_type", "command"));
         if (s.value("category", "") == "fault") {
             action = "fault";
         }
-        std::string path = s.value("path", "");
+        std::string path = s.value("path", s.value("target_path", ""));
         int ok = s.value("ok", false) ? 1 : 0;
         std::string msg = s.value("message", "");
         int64_t t0 = s.value("start_epoch_ms", int64_t{0});
         int64_t t1 = s.value("end_epoch_ms", int64_t{0});
         double dur = s.value("duration_ms", 0.0);
-        std::string out_j = s.contains("output") ? s["output"].dump() : "{}";
+        const nlohmann::json out_obj = (s.contains("output") && s["output"].is_object())
+            ? s["output"]
+            : nlohmann::json::object();
+        std::string out_j = s.contains("output") ? s["output"].dump() : s.value("output_json", "{}");
+
+        std::string parent_id = s.value("parent_step_id", out_obj.value("parent_step_id", ""));
+        std::string group_kind = s.value("group_kind", out_obj.value("group_kind", ""));
+        int opt_flag = (s.value("optional", false) || s.value("optional_flag", false) ||
+                        out_obj.value("optional", false)) ? 1 : 0;
+        int plan_rev = s.value("plan_revision", out_obj.value("plan_revision", 0));
+        int64_t src_t0 = s.value("source_start_epoch_ms", out_obj.value("source_start_epoch_ms", int64_t{0}));
+        int64_t src_t1 = s.value("source_end_epoch_ms", out_obj.value("source_end_epoch_ms", int64_t{0}));
+        int64_t stim_eff = s.value("stimulus_effective_epoch_ms", int64_t{0});
+        if (stim_eff <= 0) {
+            for (const char* dk : {"stimulus_effective_epoch_ms", "effect_epoch_ms",
+                                   "fault_applied_epoch_ms", "sim_effect_epoch_ms"}) {
+                if (out_obj.contains(dk) && out_obj[dk].is_number_integer() && out_obj[dk].get<int64_t>() > 0) {
+                    stim_eff = out_obj[dk].get<int64_t>();
+                    break;
+                }
+            }
+        }
+        std::string approx_mode = s.value("approx_mode", out_obj.value("approx_mode", ""));
+        if (approx_mode.empty()) {
+            if (stim_eff > 0) approx_mode = "driver_effect_ts";
+            else if (src_t1 > 0) approx_mode = "node_local_end_bounded";
+            else if (t1 > 0) approx_mode = "center_rpc_interval_bounded";
+        }
+        if (stim_eff <= 0) {
+            stim_eff = (src_t1 > 0) ? src_t1 : t1;
+        }
 
         sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 2, stage.c_str(), -1, SQLITE_TRANSIENT);
@@ -318,6 +376,14 @@ void SqliteStore::insertStepLog(const nlohmann::json& s) {
         sqlite3_bind_int64(stmt, 11, t1);
         sqlite3_bind_double(stmt, 12, dur);
         sqlite3_bind_text(stmt, 13, out_j.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 14, parent_id.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 15, group_kind.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(stmt, 16, opt_flag);
+        sqlite3_bind_int(stmt, 17, plan_rev);
+        sqlite3_bind_int64(stmt, 18, src_t0);
+        sqlite3_bind_int64(stmt, 19, src_t1);
+        sqlite3_bind_int64(stmt, 20, stim_eff);
+        sqlite3_bind_text(stmt, 21, approx_mode.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_step(stmt);
         sqlite3_finalize(stmt);
     }
@@ -328,8 +394,11 @@ void SqliteStore::insertAssertionResult(const nlohmann::json& a) {
     if (!db_) return;
     const char* sql = "INSERT INTO assertion_results "
                       "(run_id, stage, assertion_id, name, mode, expression, passed, late_recovered, outcome, "
-                      " actual_value, expected_value, elapsed_ms, detail, timestamp_ms) "
-                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+                      " actual_value, expected_value, elapsed_ms, detail, timestamp_ms, "
+                      " after_step_id, t_in_src_ms, t_in_approx_mode, first_onset_src_ms, hold_confirmed_src_ms, "
+                      " hold_required_ms, hold_achieved_ms, biz_deadline_ms, extended_observe_ms, "
+                      " functional_pass, center_recv_ms) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
         std::string run_id = a.value("run_id", "");
@@ -339,14 +408,28 @@ void SqliteStore::insertAssertionResult(const nlohmann::json& a) {
         std::string mode = a.value("mode", "immediate");
         std::string expr = a.value("expression", "");
         bool is_passed = a.value("passed", false);
+        bool is_late = a.value("late_recovered", false);
         int passed = is_passed ? 1 : 0;
-        int late_rec = a.value("late_recovered", false) ? 1 : 0;
-        std::string outcome = a.value("outcome", is_passed ? "PASS_ON_TIME" : "FAIL_FUNCTIONAL");
+        int late_rec = is_late ? 1 : 0;
+        std::string outcome = a.value("outcome", is_passed ? "PASS_ON_TIME" : (is_late ? "FAIL_TIMEOUT_LATE" : "FAIL_FUNCTIONAL"));
+        if (outcome == "TIMEOUT_LATE_RECOVERY") outcome = "FAIL_TIMEOUT_LATE";
+        else if (outcome == "FAIL_UNRECOVERED") outcome = "FAIL_FUNCTIONAL";
         std::string actual = a.value("actual_value", "");
         std::string expected = a.value("expected_value", "");
         double elapsed = a.value("elapsed_ms", 0.0);
         std::string detail = a.value("detail", "");
         int64_t ts = a.value("timestamp_ms", int64_t{0});
+        std::string after_sid = a.value("after_step_id", "");
+        int64_t t_in_src = a.value("t_in_src_ms", int64_t{0});
+        std::string t_in_mode = a.value("t_in_approx_mode", "");
+        int64_t first_onset = a.value("first_onset_src_ms", int64_t{0});
+        int64_t hold_conf = a.value("hold_confirmed_src_ms", int64_t{0});
+        double hold_req = a.value("hold_required_ms", 0.0);
+        double hold_ach = a.value("hold_achieved_ms", 0.0);
+        double biz_dl = a.value("biz_deadline_ms", 0.0);
+        double ext_obs = a.value("extended_observe_ms", 0.0);
+        int func_pass = a.value("functional_pass", is_passed || is_late) ? 1 : 0;
+        int64_t recv_ms = a.value("center_recv_ms", ts);
 
         sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_text(stmt, 2, stage.c_str(), -1, SQLITE_TRANSIENT);
@@ -362,6 +445,36 @@ void SqliteStore::insertAssertionResult(const nlohmann::json& a) {
         sqlite3_bind_double(stmt, 12, elapsed);
         sqlite3_bind_text(stmt, 13, detail.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_bind_int64(stmt, 14, ts);
+        sqlite3_bind_text(stmt, 15, after_sid.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 16, t_in_src);
+        sqlite3_bind_text(stmt, 17, t_in_mode.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, 18, first_onset);
+        sqlite3_bind_int64(stmt, 19, hold_conf);
+        sqlite3_bind_double(stmt, 20, hold_req);
+        sqlite3_bind_double(stmt, 21, hold_ach);
+        sqlite3_bind_double(stmt, 22, biz_dl);
+        sqlite3_bind_double(stmt, 23, ext_obs);
+        sqlite3_bind_int(stmt, 24, func_pass);
+        sqlite3_bind_int64(stmt, 25, recv_ms);
+        sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+    }
+}
+
+void SqliteStore::updateAssertionOutcome(const std::string& run_id,
+                                         const std::string& assertion_id,
+                                         const std::string& outcome,
+                                         bool passed) {
+    if (run_id.empty() || assertion_id.empty()) return;
+    std::lock_guard<std::mutex> lk(mtx_);
+    if (!db_) return;
+    const char* sql = "UPDATE assertion_results SET outcome=?, passed=? WHERE run_id=? AND assertion_id=?;";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, outcome.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int(stmt, 2, passed ? 1 : 0);
+        sqlite3_bind_text(stmt, 3, run_id.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(stmt, 4, assertion_id.c_str(), -1, SQLITE_TRANSIENT);
         sqlite3_step(stmt);
         sqlite3_finalize(stmt);
     }
@@ -483,7 +596,6 @@ nlohmann::json SqliteStore::listRuns(int limit, const std::string& profile_id) {
     if (!db_) return arr;
 
     const bool filter_all = profile_id.empty() || profile_id == "all";
-    const bool is_default_maritime = (profile_id == "maritime-crms-8node");
 
     std::string sql =
         "SELECT run_id, case_name, verdict, verdict_category, verdict_code, summary, "
@@ -491,11 +603,7 @@ nlohmann::json SqliteStore::listRuns(int limit, const std::string& profile_id) {
         "total_assertions, passed_assertions, profile_id "
         "FROM test_runs ";
     if (!filter_all) {
-        if (is_default_maritime) {
-            sql += "WHERE (profile_id = ? OR profile_id IS NULL OR profile_id = '') ";
-        } else {
-            sql += "WHERE profile_id = ? ";
-        }
+        sql += "WHERE profile_id = ? ";
     }
     sql += "ORDER BY start_epoch_ms DESC LIMIT ?;";
 
@@ -513,7 +621,7 @@ nlohmann::json SqliteStore::listRuns(int limit, const std::string& profile_id) {
                 return p ? reinterpret_cast<const char*>(p) : "";
             };
             std::string row_prof = colStr(13);
-            if (row_prof.empty()) row_prof = "maritime-crms-8node";
+            // preserve stored profile_id without hardcoding any specific cluster
             arr.push_back({
                 {"run_id", colStr(0)},
                 {"case_name", colStr(1)},
@@ -559,7 +667,7 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
                 std::string dmode = colStr(stmt, 14);
                 if (dmode.empty()) dmode = "predispatch";
                 std::string rprof = colStr(stmt, 19);
-                if (rprof.empty()) rprof = "maritime-crms-8node";
+                // preserve stored profile_id without hardcoding any specific cluster
                 out["run"] = {
                     {"run_id", colStr(stmt, 0)},
                     {"case_name", colStr(stmt, 1)},
@@ -591,12 +699,22 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
     nlohmann::json steps = nlohmann::json::array();
     {
         const char* sql = "SELECT stage, step_id, step_name, node_name, action_type, target_path, "
-                          "ok, message, start_epoch_ms, end_epoch_ms, duration_ms, output_json "
+                          "ok, message, start_epoch_ms, end_epoch_ms, duration_ms, output_json, "
+                          "parent_step_id, group_kind, optional_flag, plan_revision, "
+                          "source_start_epoch_ms, source_end_epoch_ms, stimulus_effective_epoch_ms, approx_mode "
                           "FROM step_logs WHERE run_id=? ORDER BY id ASC;";
         sqlite3_stmt* stmt = nullptr;
         if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
             sqlite3_bind_text(stmt, 1, run_id.c_str(), -1, SQLITE_TRANSIENT);
             while (sqlite3_step(stmt) == SQLITE_ROW) {
+                const std::string out_raw = colStr(stmt, 11);
+                nlohmann::json parsed_out = nlohmann::json::object();
+                if (!out_raw.empty()) {
+                    try {
+                        auto tmp = nlohmann::json::parse(out_raw);
+                        if (tmp.is_object()) parsed_out = std::move(tmp);
+                    } catch (...) {}
+                }
                 steps.push_back({
                     {"stage", colStr(stmt, 0)},
                     {"step_id", colStr(stmt, 1)},
@@ -609,7 +727,16 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
                     {"start_epoch_ms", sqlite3_column_int64(stmt, 8)},
                     {"end_epoch_ms", sqlite3_column_int64(stmt, 9)},
                     {"duration_ms", sqlite3_column_double(stmt, 10)},
-                    {"output_json", colStr(stmt, 11)}
+                    {"output_json", out_raw},
+                    {"output", std::move(parsed_out)},
+                    {"parent_step_id", colStr(stmt, 12)},
+                    {"group_kind", colStr(stmt, 13)},
+                    {"optional_flag", sqlite3_column_int(stmt, 14) != 0},
+                    {"plan_revision", sqlite3_column_int(stmt, 15)},
+                    {"source_start_epoch_ms", sqlite3_column_int64(stmt, 16)},
+                    {"source_end_epoch_ms", sqlite3_column_int64(stmt, 17)},
+                    {"stimulus_effective_epoch_ms", sqlite3_column_int64(stmt, 18)},
+                    {"approx_mode", colStr(stmt, 19)}
                 });
             }
             sqlite3_finalize(stmt);
@@ -620,7 +747,10 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
     nlohmann::json assertions = nlohmann::json::array();
     {
         const char* sql = "SELECT stage, assertion_id, name, mode, expression, passed, late_recovered, outcome, "
-                          "actual_value, expected_value, elapsed_ms, detail, timestamp_ms "
+                          "actual_value, expected_value, elapsed_ms, detail, timestamp_ms, "
+                          "after_step_id, t_in_src_ms, t_in_approx_mode, first_onset_src_ms, hold_confirmed_src_ms, "
+                          "hold_required_ms, hold_achieved_ms, biz_deadline_ms, extended_observe_ms, "
+                          "functional_pass, center_recv_ms "
                           "FROM assertion_results WHERE run_id=? ORDER BY id ASC;";
         sqlite3_stmt* stmt = nullptr;
         if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
@@ -630,8 +760,13 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
                 bool late_rec = sqlite3_column_int(stmt, 6) == 1;
                 std::string outcome = colStr(stmt, 7);
                 if (outcome.empty()) {
-                    outcome = is_passed ? "PASS_ON_TIME" : (late_rec ? "TIMEOUT_LATE_RECOVERY" : "FAIL_FUNCTIONAL");
+                    outcome = is_passed ? "PASS_ON_TIME" : (late_rec ? "FAIL_TIMEOUT_LATE" : "FAIL_FUNCTIONAL");
+                } else if (outcome == "TIMEOUT_LATE_RECOVERY") {
+                    outcome = "FAIL_TIMEOUT_LATE";
+                } else if (outcome == "FAIL_UNRECOVERED") {
+                    outcome = "FAIL_FUNCTIONAL";
                 }
+                const int64_t ts_ms = sqlite3_column_int64(stmt, 12);
                 assertions.push_back({
                     {"stage", colStr(stmt, 0)},
                     {"assertion_id", colStr(stmt, 1)},
@@ -645,7 +780,18 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
                     {"expected_value", colStr(stmt, 9)},
                     {"elapsed_ms", sqlite3_column_double(stmt, 10)},
                     {"detail", colStr(stmt, 11)},
-                    {"timestamp_ms", sqlite3_column_int64(stmt, 12)}
+                    {"timestamp_ms", ts_ms},
+                    {"after_step_id", colStr(stmt, 13)},
+                    {"t_in_src_ms", sqlite3_column_int64(stmt, 14)},
+                    {"t_in_approx_mode", colStr(stmt, 15)},
+                    {"first_onset_src_ms", sqlite3_column_int64(stmt, 16)},
+                    {"hold_confirmed_src_ms", sqlite3_column_int64(stmt, 17)},
+                    {"hold_required_ms", sqlite3_column_double(stmt, 18)},
+                    {"hold_achieved_ms", sqlite3_column_double(stmt, 19)},
+                    {"biz_deadline_ms", sqlite3_column_double(stmt, 20)},
+                    {"extended_observe_ms", sqlite3_column_double(stmt, 21)},
+                    {"functional_pass", sqlite3_column_type(stmt, 22) == SQLITE_NULL ? (is_passed || late_rec) : (sqlite3_column_int(stmt, 22) != 0)},
+                    {"center_recv_ms", sqlite3_column_int64(stmt, 23) > 0 ? sqlite3_column_int64(stmt, 23) : ts_ms}
                 });
             }
             sqlite3_finalize(stmt);
@@ -750,6 +896,123 @@ nlohmann::json SqliteStore::getRunDetail(const std::string& run_id) {
     }
     out["table_window_summary"] = std::move(table_window_summary);
     return out;
+}
+
+nlohmann::json SqliteStore::queryRunSamplesInWindow(const std::string& run_id,
+                                                    const std::vector<std::string>& metric_paths,
+                                                    int64_t min_ts_ms,
+                                                    int64_t max_ts_ms) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    nlohmann::json arr = nlohmann::json::array();
+    if (!db_ || run_id.empty()) return arr;
+
+    std::string sql = "SELECT node_name, metric_path, timestamp_ms, elapsed_run_ms, value_text, numeric_value "
+                      "FROM metric_samples WHERE run_id=? AND timestamp_ms>=? AND timestamp_ms<=?";
+    if (!metric_paths.empty()) {
+        sql += " AND metric_path IN (";
+        for (std::size_t i = 0; i < metric_paths.size(); ++i) {
+            if (i > 0) sql += ",";
+            sql += "?";
+        }
+        sql += ")";
+    }
+    // Preserve arrival order so historical assertions can detect timestamp reversals.
+    sql += " ORDER BY id ASC;";
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+        int idx = 1;
+        sqlite3_bind_text(stmt, idx++, run_id.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, idx++, min_ts_ms);
+        sqlite3_bind_int64(stmt, idx++, max_ts_ms);
+        for (const auto& mp : metric_paths) {
+            sqlite3_bind_text(stmt, idx++, mp.c_str(), -1, SQLITE_TRANSIENT);
+        }
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            auto colStr = [&](int c) -> std::string {
+                const unsigned char* p = sqlite3_column_text(stmt, c);
+                return p ? reinterpret_cast<const char*>(p) : "";
+            };
+            nlohmann::json item = {
+                {"node_name", colStr(0)},
+                {"metric_path", colStr(1)},
+                {"timestamp_ms", sqlite3_column_int64(stmt, 2)},
+                {"elapsed_run_ms", sqlite3_column_int64(stmt, 3)},
+                {"value_text", colStr(4)}
+            };
+            if (sqlite3_column_type(stmt, 5) != SQLITE_NULL) {
+                item["numeric_value"] = sqlite3_column_double(stmt, 5);
+            }
+            arr.push_back(std::move(item));
+        }
+        sqlite3_finalize(stmt);
+    }
+    return arr;
+}
+
+nlohmann::json SqliteStore::queryTableWindowRowsInWindow(const std::string& run_id,
+                                                         const std::vector<std::string>& table_paths,
+                                                         int64_t min_ts_ms,
+                                                         int64_t max_ts_ms) {
+    std::lock_guard<std::mutex> lk(mtx_);
+    nlohmann::json arr = nlohmann::json::array();
+    if (!db_ || run_id.empty()) return arr;
+
+    std::string sql = "SELECT snapshot_seq, sub_id, node_name, table_path, row_cursor, "
+                      "source_timestamp_ms, center_recv_ms, row_json "
+                      "FROM table_window_rows WHERE run_id=? AND center_recv_ms<=?";
+    if (min_ts_ms > 0) {
+        sql += " AND (source_timestamp_ms>=? OR center_recv_ms>=?)";
+    }
+    if (!table_paths.empty()) {
+        sql += " AND table_path IN (";
+        for (std::size_t i = 0; i < table_paths.size(); ++i) {
+            if (i > 0) sql += ",";
+            sql += "?";
+        }
+        sql += ")";
+    }
+    sql += " ORDER BY id ASC;";
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) == SQLITE_OK) {
+        int idx = 1;
+        sqlite3_bind_text(stmt, idx++, run_id.c_str(), -1, SQLITE_TRANSIENT);
+        sqlite3_bind_int64(stmt, idx++, max_ts_ms);
+        if (min_ts_ms > 0) {
+            sqlite3_bind_int64(stmt, idx++, min_ts_ms);
+            sqlite3_bind_int64(stmt, idx++, min_ts_ms);
+        }
+        for (const auto& tp : table_paths) {
+            sqlite3_bind_text(stmt, idx++, tp.c_str(), -1, SQLITE_TRANSIENT);
+        }
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
+            auto colStr = [&](int c) -> std::string {
+                const unsigned char* p = sqlite3_column_text(stmt, c);
+                return p ? reinterpret_cast<const char*>(p) : "";
+            };
+            nlohmann::json row_obj = nlohmann::json::object();
+            const std::string rj = colStr(7);
+            if (!rj.empty()) {
+                try {
+                    auto parsed = nlohmann::json::parse(rj);
+                    if (parsed.is_object()) row_obj = std::move(parsed);
+                } catch (...) {}
+            }
+            arr.push_back({
+                {"snapshot_seq", sqlite3_column_int(stmt, 0)},
+                {"sub_id", colStr(1)},
+                {"node_name", colStr(2)},
+                {"table_path", colStr(3)},
+                {"row_cursor", sqlite3_column_int64(stmt, 4)},
+                {"source_timestamp_ms", sqlite3_column_int64(stmt, 5)},
+                {"recv_timestamp_ms", sqlite3_column_int64(stmt, 6)},
+                {"row", std::move(row_obj)}
+            });
+        }
+        sqlite3_finalize(stmt);
+    }
+    return arr;
 }
 
 nlohmann::json SqliteStore::queryRunSamples(const std::string& run_id,
@@ -923,8 +1186,9 @@ void SqliteStore::replaceTestItemOutcomes(const std::string& run_id, const std::
         const char* ins_sql = "INSERT INTO test_item_outcomes "
                               "(run_id, item_id, item_name, optional_flag, exec_status, stimulus_valid, "
                               " functional_pass, timing_outcome, t_in_src_ms, t_out_src_ms, dt_observed_ms, "
-                              " dt_min_ms, dt_max_ms, biz_deadline_ms, late_recovered, detail) "
-                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+                              " dt_min_ms, dt_max_ms, biz_deadline_ms, late_recovered, detail, "
+                              " t_out_confirmed_src_ms, t_in_approx_mode, hold_required_ms, hold_achieved_ms, extended_observe_ms) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
         sqlite3_stmt* stmt = nullptr;
         if (sqlite3_prepare_v2(db_, ins_sql, -1, &stmt, nullptr) == SQLITE_OK) {
             for (const auto& o : outcomes) {
@@ -943,6 +1207,11 @@ void SqliteStore::replaceTestItemOutcomes(const std::string& run_id, const std::
                 double biz_dl = o.value("biz_deadline_ms", 0.0);
                 int late_rec = o.value("late_recovered", false) ? 1 : 0;
                 std::string detail = o.value("detail", "");
+                int64_t t_out_conf = o.value("t_out_confirmed_src_ms", t_out);
+                std::string t_in_mode = o.value("t_in_approx_mode", "");
+                double hold_req = o.value("hold_required_ms", 0.0);
+                double hold_ach = o.value("hold_achieved_ms", 0.0);
+                double ext_obs = o.value("extended_observe_ms", 0.0);
 
                 sqlite3_reset(stmt);
                 sqlite3_clear_bindings(stmt);
@@ -962,6 +1231,11 @@ void SqliteStore::replaceTestItemOutcomes(const std::string& run_id, const std::
                 sqlite3_bind_double(stmt, 14, biz_dl);
                 sqlite3_bind_int(stmt, 15, late_rec);
                 sqlite3_bind_text(stmt, 16, detail.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_int64(stmt, 17, t_out_conf);
+                sqlite3_bind_text(stmt, 18, t_in_mode.c_str(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_double(stmt, 19, hold_req);
+                sqlite3_bind_double(stmt, 20, hold_ach);
+                sqlite3_bind_double(stmt, 21, ext_obs);
                 sqlite3_step(stmt);
             }
             sqlite3_finalize(stmt);
@@ -1027,7 +1301,8 @@ nlohmann::json SqliteStore::queryTestItemOutcomes(const std::string& run_id) {
 
     const char* sql = "SELECT item_id, item_name, optional_flag, exec_status, stimulus_valid, "
                       "functional_pass, timing_outcome, t_in_src_ms, t_out_src_ms, dt_observed_ms, "
-                      "dt_min_ms, dt_max_ms, biz_deadline_ms, late_recovered, detail "
+                      "dt_min_ms, dt_max_ms, biz_deadline_ms, late_recovered, detail, "
+                      "t_out_confirmed_src_ms, t_in_approx_mode, hold_required_ms, hold_achieved_ms, extended_observe_ms "
                       "FROM test_item_outcomes WHERE run_id=? ORDER BY id ASC;";
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db_, sql, -1, &stmt, nullptr) == SQLITE_OK) {
@@ -1053,7 +1328,12 @@ nlohmann::json SqliteStore::queryTestItemOutcomes(const std::string& run_id) {
                 {"dt_max_ms", sqlite3_column_double(stmt, 11)},
                 {"biz_deadline_ms", sqlite3_column_double(stmt, 12)},
                 {"late_recovered", sqlite3_column_int(stmt, 13) == 1},
-                {"detail", colStr(14)}
+                {"detail", colStr(14)},
+                {"t_out_confirmed_src_ms", sqlite3_column_int64(stmt, 15)},
+                {"t_in_approx_mode", colStr(16)},
+                {"hold_required_ms", sqlite3_column_double(stmt, 17)},
+                {"hold_achieved_ms", sqlite3_column_double(stmt, 18)},
+                {"extended_observe_ms", sqlite3_column_double(stmt, 19)}
             });
         }
         sqlite3_finalize(stmt);

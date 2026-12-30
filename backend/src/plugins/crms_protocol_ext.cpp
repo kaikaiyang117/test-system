@@ -1031,6 +1031,13 @@ private:
                 continue;
             }
             const auto& content = vobj["content"];
+            // A successful CRMS query of an empty table returns count=0 and
+            // values=null. Clear the previous rows only with that explicit evidence.
+            if (content.contains("values") && content["values"].is_null() &&
+                vobj.contains("count") && vobj["count"].is_number_integer() && vobj["count"] == 0) {
+                tree.setDataTableRows(wt.local_path, {});
+                continue;
+            }
             if (!content.contains("values") || !content["values"].is_array()) {
                 continue;
             }

@@ -25,7 +25,7 @@ public:
                    const std::string& script_source,
                    int64_t start_epoch_ms,
                    const std::string& dispatch_mode = "predispatch",
-                   const std::string& profile_id = "maritime-crms-8node");
+                   const std::string& profile_id = "");
 
     void updateRunTemporalMetadata(const std::string& run_id,
                                    const std::string& dispatch_mode,
@@ -48,6 +48,10 @@ public:
 
     void insertStepLog(const nlohmann::json& step_log);
     void insertAssertionResult(const nlohmann::json& assertion_res);
+    void updateAssertionOutcome(const std::string& run_id,
+                                const std::string& assertion_id,
+                                const std::string& outcome,
+                                bool passed);
     void insertSampleBatch(const std::vector<nlohmann::json>& samples);
     void replaceRunMetrics(const std::string& run_id, const std::vector<nlohmann::json>& metrics);
     nlohmann::json queryRunMetrics(const std::string& run_id);
@@ -70,6 +74,16 @@ public:
                                    const std::string& node_name = "",
                                    const std::string& metric_path = "",
                                    int limit = 5000);
+
+    nlohmann::json queryRunSamplesInWindow(const std::string& run_id,
+                                           const std::vector<std::string>& metric_paths,
+                                           int64_t min_ts_ms,
+                                           int64_t max_ts_ms);
+
+    nlohmann::json queryTableWindowRowsInWindow(const std::string& run_id,
+                                                const std::vector<std::string>& table_paths,
+                                                int64_t min_ts_ms,
+                                                int64_t max_ts_ms);
 
 private:
     bool execSqlLocked(const std::string& sql);

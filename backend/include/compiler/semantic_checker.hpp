@@ -19,7 +19,8 @@ public:
     // Appends diagnostics {line, column, severity, message}; returns true if no "error" diagnostic was added.
     static bool validate(const nlohmann::json& spec,
                          const GlobalResourceTree* global_tree,
-                         std::vector<nlohmann::json>& diagnostics);
+                         std::vector<nlohmann::json>& diagnostics,
+                         bool require_online_nodes = false);
 };
 
 }  // namespace thesis

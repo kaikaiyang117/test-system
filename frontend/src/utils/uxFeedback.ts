@@ -129,13 +129,3 @@ export function pushToast(options: ToastOptions): void {
     toastTimers.set(id, timer)
   }
 }
-
-export const shortcutsHelpVisible = ref<boolean>(false)
-
-export function openShortcutsHelp(): void {
-  shortcutsHelpVisible.value = true
-}
-
-export function closeShortcutsHelp(): void {
-  shortcutsHelpVisible.value = false
-}

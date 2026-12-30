@@ -1,4 +1,15 @@
 {
+  "_compiled_params": {
+    "DATASET_PATH": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+    "FUSION_NODE": "1号无人艇",
+    "PROBE_NODES": [
+      "固定翼无人机",
+      "1号无人艇",
+      "2号无人艇",
+      "3号无人艇"
+    ],
+    "VARIANT": "V1"
+  },
   "case_name": "多源离线报文回放验证",
   "edges": [
     {
@@ -35,34 +46,34 @@
     },
     {
       "from": "STAGE_多源报文同步离线回放",
-      "to": "R_FW"
+      "to": "P_REPLAY__1"
     },
     {
       "from": "STAGE_多源报文同步离线回放",
-      "to": "R_USV1"
+      "to": "P_REPLAY__2"
     },
     {
       "from": "STAGE_多源报文同步离线回放",
-      "to": "R_USV2"
+      "to": "P_REPLAY__3"
     },
     {
       "from": "STAGE_多源报文同步离线回放",
-      "to": "R_USV3"
+      "to": "P_REPLAY__4"
     },
     {
-      "from": "R_FW",
+      "from": "P_REPLAY__1",
       "to": "E_CHECK_FRAMES"
     },
     {
-      "from": "R_USV1",
+      "from": "P_REPLAY__2",
       "to": "E_CHECK_FRAMES"
     },
     {
-      "from": "R_USV2",
+      "from": "P_REPLAY__3",
       "to": "E_CHECK_FRAMES"
     },
     {
-      "from": "R_USV3",
+      "from": "P_REPLAY__4",
       "to": "E_CHECK_FRAMES"
     },
     {
@@ -101,6 +112,10 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 10,
+        "_tpl_args": {
+          "variant": "${VARIANT}",
+          "wait_timeout_ms": 45000
+        },
         "action": "command",
         "args": {
           "variant": "V1",
@@ -113,6 +128,10 @@
           {
             "_col": 5,
             "_line": 11,
+            "_tpl_args": {
+              "variant": "${VARIANT}",
+              "wait_timeout_ms": 45000
+            },
             "action": "exec",
             "args": {
               "variant": "V1",
@@ -284,6 +303,22 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 29,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/任务激活"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 0,
+            "kind": "compare",
+            "op": ">",
+            "path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号"
+          }
+        },
         "assertion_id": "S3",
         "condition_text": "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/任务激活 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0",
         "condition_tree": {
@@ -381,21 +416,78 @@
       "y": 722.0
     },
     {
-      "id": "R_FW",
+      "id": "P_REPLAY__1",
       "kind": "step",
       "label": "执行: 加载并同步回放本地数据包",
       "node_name": "固定翼无人机",
       "parent_parallel_id": "P_REPLAY",
       "parent_parallel_meta": {
         "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "_tpl_args": {
+            "dataset_path": "${DATASET_PATH}",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "action": "command",
+          "args": {
+            "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "category": "command",
+          "name": "执行: 加载并同步回放本地数据包",
+          "node_name": "${PROBE_NODES}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 54,
+              "_tpl_args": {
+                "dataset_path": "${DATASET_PATH}",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+              "action": "exec",
+              "args": {
+                "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "category": "command",
+              "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包"
+            }
+          ],
+          "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "step_id": "P_REPLAY",
+          "sync_tolerance_ms": 200,
+          "target_mode": "role",
+          "test_item": "四探测节点同帧同步离线回放注入",
+          "type": "task"
+        },
+        "raw_target": "${PROBE_NODES}",
         "sync_tolerance_ms": 200,
         "test_item": "四探测节点同帧同步离线回放注入"
       },
-      "parent_parallel_name": "并发块 P_REPLAY",
+      "parent_parallel_name": "执行: 加载并同步回放本地数据包",
       "spec": {
-        "_auto_id": false,
-        "_col": 5,
-        "_line": 54,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 53,
+        "_tpl_args": {
+          "dataset_path": "${DATASET_PATH}",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
         "action": "command",
         "args": {
           "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -404,12 +496,19 @@
           "target_input_table": "sim_port"
         },
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 加载并同步回放本地数据包",
         "node_name": "固定翼无人机",
         "operations": [
           {
-            "_col": 7,
-            "_line": 55,
+            "_col": 5,
+            "_line": 54,
+            "_tpl_args": {
+              "dataset_path": "${DATASET_PATH}",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
             "action": "exec",
             "args": {
               "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -421,9 +520,12 @@
             "path": "/root/固定翼无人机/测试站组件/测试输入控制/加载并同步回放本地数据包"
           }
         ],
+        "parent_step_id": "P_REPLAY",
         "path": "/root/固定翼无人机/测试站组件/测试输入控制/加载并同步回放本地数据包",
-        "step_id": "R_FW",
+        "step_id": "P_REPLAY__1",
+        "sync_tolerance_ms": 200,
         "target_mode": "role",
+        "test_item": "四探测节点同帧同步离线回放注入",
         "type": "task"
       },
       "stage": "多源报文同步离线回放",
@@ -431,21 +533,78 @@
       "y": 800.0
     },
     {
-      "id": "R_USV1",
+      "id": "P_REPLAY__2",
       "kind": "step",
       "label": "执行: 加载并同步回放本地数据包",
       "node_name": "1号无人艇",
       "parent_parallel_id": "P_REPLAY",
       "parent_parallel_meta": {
         "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "_tpl_args": {
+            "dataset_path": "${DATASET_PATH}",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "action": "command",
+          "args": {
+            "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "category": "command",
+          "name": "执行: 加载并同步回放本地数据包",
+          "node_name": "${PROBE_NODES}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 54,
+              "_tpl_args": {
+                "dataset_path": "${DATASET_PATH}",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+              "action": "exec",
+              "args": {
+                "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "category": "command",
+              "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包"
+            }
+          ],
+          "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "step_id": "P_REPLAY",
+          "sync_tolerance_ms": 200,
+          "target_mode": "role",
+          "test_item": "四探测节点同帧同步离线回放注入",
+          "type": "task"
+        },
+        "raw_target": "${PROBE_NODES}",
         "sync_tolerance_ms": 200,
         "test_item": "四探测节点同帧同步离线回放注入"
       },
-      "parent_parallel_name": "并发块 P_REPLAY",
+      "parent_parallel_name": "执行: 加载并同步回放本地数据包",
       "spec": {
-        "_auto_id": false,
-        "_col": 5,
-        "_line": 57,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 53,
+        "_tpl_args": {
+          "dataset_path": "${DATASET_PATH}",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
         "action": "command",
         "args": {
           "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -454,12 +613,19 @@
           "target_input_table": "sim_port"
         },
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 加载并同步回放本地数据包",
         "node_name": "1号无人艇",
         "operations": [
           {
-            "_col": 7,
-            "_line": 58,
+            "_col": 5,
+            "_line": 54,
+            "_tpl_args": {
+              "dataset_path": "${DATASET_PATH}",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
             "action": "exec",
             "args": {
               "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -471,9 +637,12 @@
             "path": "/root/1号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包"
           }
         ],
+        "parent_step_id": "P_REPLAY",
         "path": "/root/1号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包",
-        "step_id": "R_USV1",
+        "step_id": "P_REPLAY__2",
+        "sync_tolerance_ms": 200,
         "target_mode": "role",
+        "test_item": "四探测节点同帧同步离线回放注入",
         "type": "task"
       },
       "stage": "多源报文同步离线回放",
@@ -481,21 +650,78 @@
       "y": 800.0
     },
     {
-      "id": "R_USV2",
+      "id": "P_REPLAY__3",
       "kind": "step",
       "label": "执行: 加载并同步回放本地数据包",
       "node_name": "2号无人艇",
       "parent_parallel_id": "P_REPLAY",
       "parent_parallel_meta": {
         "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "_tpl_args": {
+            "dataset_path": "${DATASET_PATH}",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "action": "command",
+          "args": {
+            "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "category": "command",
+          "name": "执行: 加载并同步回放本地数据包",
+          "node_name": "${PROBE_NODES}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 54,
+              "_tpl_args": {
+                "dataset_path": "${DATASET_PATH}",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+              "action": "exec",
+              "args": {
+                "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "category": "command",
+              "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包"
+            }
+          ],
+          "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "step_id": "P_REPLAY",
+          "sync_tolerance_ms": 200,
+          "target_mode": "role",
+          "test_item": "四探测节点同帧同步离线回放注入",
+          "type": "task"
+        },
+        "raw_target": "${PROBE_NODES}",
         "sync_tolerance_ms": 200,
         "test_item": "四探测节点同帧同步离线回放注入"
       },
-      "parent_parallel_name": "并发块 P_REPLAY",
+      "parent_parallel_name": "执行: 加载并同步回放本地数据包",
       "spec": {
-        "_auto_id": false,
-        "_col": 5,
-        "_line": 60,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 53,
+        "_tpl_args": {
+          "dataset_path": "${DATASET_PATH}",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
         "action": "command",
         "args": {
           "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -504,12 +730,19 @@
           "target_input_table": "sim_port"
         },
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 加载并同步回放本地数据包",
         "node_name": "2号无人艇",
         "operations": [
           {
-            "_col": 7,
-            "_line": 61,
+            "_col": 5,
+            "_line": 54,
+            "_tpl_args": {
+              "dataset_path": "${DATASET_PATH}",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
             "action": "exec",
             "args": {
               "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -521,9 +754,12 @@
             "path": "/root/2号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包"
           }
         ],
+        "parent_step_id": "P_REPLAY",
         "path": "/root/2号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包",
-        "step_id": "R_USV2",
+        "step_id": "P_REPLAY__3",
+        "sync_tolerance_ms": 200,
         "target_mode": "role",
+        "test_item": "四探测节点同帧同步离线回放注入",
         "type": "task"
       },
       "stage": "多源报文同步离线回放",
@@ -531,21 +767,78 @@
       "y": 800.0
     },
     {
-      "id": "R_USV3",
+      "id": "P_REPLAY__4",
       "kind": "step",
       "label": "执行: 加载并同步回放本地数据包",
       "node_name": "3号无人艇",
       "parent_parallel_id": "P_REPLAY",
       "parent_parallel_meta": {
         "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 4,
+        "list_template": {
+          "_auto_id": false,
+          "_tpl_args": {
+            "dataset_path": "${DATASET_PATH}",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "action": "command",
+          "args": {
+            "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+            "interval_ms": 1000,
+            "max_frames": 12,
+            "target_input_table": "sim_port"
+          },
+          "category": "command",
+          "name": "执行: 加载并同步回放本地数据包",
+          "node_name": "${PROBE_NODES}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 54,
+              "_tpl_args": {
+                "dataset_path": "${DATASET_PATH}",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+              "action": "exec",
+              "args": {
+                "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
+                "interval_ms": 1000,
+                "max_frames": 12,
+                "target_input_table": "sim_port"
+              },
+              "category": "command",
+              "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包"
+            }
+          ],
+          "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/加载并同步回放本地数据包",
+          "step_id": "P_REPLAY",
+          "sync_tolerance_ms": 200,
+          "target_mode": "role",
+          "test_item": "四探测节点同帧同步离线回放注入",
+          "type": "task"
+        },
+        "raw_target": "${PROBE_NODES}",
         "sync_tolerance_ms": 200,
         "test_item": "四探测节点同帧同步离线回放注入"
       },
-      "parent_parallel_name": "并发块 P_REPLAY",
+      "parent_parallel_name": "执行: 加载并同步回放本地数据包",
       "spec": {
-        "_auto_id": false,
-        "_col": 5,
-        "_line": 63,
+        "_auto_id": true,
+        "_col": 3,
+        "_line": 53,
+        "_tpl_args": {
+          "dataset_path": "${DATASET_PATH}",
+          "interval_ms": 1000,
+          "max_frames": 12,
+          "target_input_table": "sim_port"
+        },
         "action": "command",
         "args": {
           "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -554,12 +847,19 @@
           "target_input_table": "sim_port"
         },
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 加载并同步回放本地数据包",
         "node_name": "3号无人艇",
         "operations": [
           {
-            "_col": 7,
-            "_line": 64,
+            "_col": 5,
+            "_line": 54,
+            "_tpl_args": {
+              "dataset_path": "${DATASET_PATH}",
+              "interval_ms": 1000,
+              "max_frames": 12,
+              "target_input_table": "sim_port"
+            },
             "action": "exec",
             "args": {
               "dataset_path": "testcases/datasets/sc02_standard_4probe_tracks.jsonl",
@@ -571,9 +871,12 @@
             "path": "/root/3号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包"
           }
         ],
+        "parent_step_id": "P_REPLAY",
         "path": "/root/3号无人艇/测试站组件/测试输入控制/加载并同步回放本地数据包",
-        "step_id": "R_USV3",
+        "step_id": "P_REPLAY__4",
+        "sync_tolerance_ms": 200,
         "target_mode": "role",
+        "test_item": "四探测节点同帧同步离线回放注入",
         "type": "task"
       },
       "stage": "多源报文同步离线回放",
@@ -589,7 +892,14 @@
         "_auto_id": false,
         "_col": 3,
         "_explicit_item": true,
-        "_line": 68,
+        "_line": 57,
+        "_tpl_condition_tree": {
+          "expected": 12,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/最近回放总帧数"
+        },
+        "_tpl_path": "/root/${PROBE_NODES}/测试站组件/测试输入控制/最近回放总帧数",
         "assertion_id": "E_CHECK_FRAMES",
         "condition_text": "/固定翼无人机/测试站组件/测试输入控制/最近回放总帧数 == 12 && /1号无人艇/测试站组件/测试输入控制/最近回放总帧数 == 12 && /2号无人艇/测试站组件/测试输入控制/最近回放总帧数 == 12 && /3号无人艇/测试站组件/测试输入控制/最近回放总帧数 == 12",
         "condition_tree": {
@@ -653,7 +963,7 @@
         "_auto_id": false,
         "_col": 3,
         "_explicit_item": true,
-        "_line": 70,
+        "_line": 59,
         "assertion_id": "E_ASSERT_RELAY",
         "condition_text": "/中继浮标节点/被测软件/业务功能服务/海空通信中继/累计转发计数 >= 10 && /中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表.#rowCount >= 10",
         "condition_tree": {
@@ -697,7 +1007,64 @@
         "_auto_id": false,
         "_col": 3,
         "_explicit_item": true,
-        "_line": 75,
+        "_line": 64,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "kind": "logic",
+              "left": {
+                "kind": "logic",
+                "left": {
+                  "kind": "logic",
+                  "left": {
+                    "expected": 1,
+                    "kind": "compare",
+                    "op": "==",
+                    "path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹已建立"
+                  },
+                  "logic_op": "&&",
+                  "right": {
+                    "expected": 5,
+                    "kind": "compare",
+                    "op": ">=",
+                    "path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹表.#rowCount"
+                  }
+                },
+                "logic_op": "&&",
+                "right": {
+                  "expected": 996.2,
+                  "kind": "compare",
+                  "op": ">=",
+                  "path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合东向坐标m"
+                }
+              },
+              "logic_op": "&&",
+              "right": {
+                "expected": 1006.2,
+                "kind": "compare",
+                "op": "<=",
+                "path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合东向坐标m"
+              }
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": -5.8,
+              "kind": "compare",
+              "op": ">=",
+              "path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合北向坐标m"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 4.2,
+            "kind": "compare",
+            "op": "<=",
+            "path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合北向坐标m"
+          }
+        },
+        "_tpl_path": "/root/${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹已建立",
         "assertion_id": "E_ASSERT_FUSION",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表.#rowCount >= 5 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m >= 996.2 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m <= 1006.2 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m >= -5.8 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m <= 4.2",
         "condition_tree": {
@@ -788,7 +1155,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 86,
+        "_line": 75,
         "action": "command",
         "args": {},
         "category": "command",
@@ -797,7 +1164,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 87,
+            "_line": 76,
             "action": "exec",
             "args": {},
             "category": "command",

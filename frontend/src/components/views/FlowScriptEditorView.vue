@@ -192,11 +192,6 @@
               @keydown.enter.prevent="selectCaseById(tc.id)"
               @keydown.space.prevent="selectCaseById(tc.id)"
             >
-              <span
-                v-if="resolveCaseParts(tc.id).code"
-                class="cfr-code"
-                :class="resolveCaseParts(tc.id).isScenario ? 'is-sc' : 'is-tc'"
-              >{{ resolveCaseParts(tc.id).code }}</span>
               <span class="cfr-title">{{ resolveCaseParts(tc.id).title }}</span>
             </div>
           </div>
@@ -1338,16 +1333,6 @@ watch(() => store.currentTestcaseId, (v) => {
   saveAsId.value = v
   pendingCaseAutoFit = true
 })
-
-function isStandardCase(id: string): boolean {
-  return /^([a-zA-Z]{2,6}\d{1,3})(?:_|-|$)/.test((id || '').trim())
-}
-
-function formatCaseBadge(id: string): string {
-  const m = (id || '').trim().match(/^([a-zA-Z]{2,6}\d{1,3})(?:_|-|$)/)
-  if (m) return m[1].toUpperCase()
-  return '自定义'
-}
 
 function resolveCaseParts(id: string) {
   const found = store.testcaseList.find(t => t.id === id)
@@ -3248,7 +3233,9 @@ async function deleteSelectedNode() {
       : `即将从「${target.stage}」阶段移除节点 [${target.id}]（${sanitizeDisplayText(target.label)}），是否继续？`,
     impactDetail: isCond
       ? `受影响范围: 条件节点 [${target.id}] 及其下属子分支与汇合块`
-      : `目标节点: ${target.node_name || '中心控制端'} · 所属阶段: ${target.stage}`,
+      : target.parent_parallel_meta?.expanded_from_list
+        ? `只从批量任务 [${target.parent_parallel_id}] 移除主机 [${target.node_name}]。角色定义、其他断言和订阅保持原样，请核对它们的目标主机。`
+        : `目标节点: ${target.node_name || '中心控制端'} · 所属阶段: ${target.stage}`,
     tone: 'danger',
     confirmText: '确认删除'
   })
@@ -3370,27 +3357,137 @@ onBeforeUnmount(() => {
   }
 })
 
+function localizePathToTargetHost(rawOrCanonPath: string, targetHost: string): string {
+  const trimmed = String(rawOrCanonPath || '').trim()
+  if (!trimmed || !targetHost) return trimmed
+  if (trimmed.startsWith('/root/')) {
+    const rest = trimmed.slice('/root/'.length)
+    const slash = rest.indexOf('/')
+    return slash >= 0 ? `/root/${targetHost}${rest.slice(slash)}` : `/root/${targetHost}`
+  }
+  if (trimmed.startsWith('/')) {
+    const rest = trimmed.slice(1)
+    const slash = rest.indexOf('/')
+    return slash >= 0 ? `/root/${targetHost}${rest.slice(slash)}` : `/root/${targetHost}`
+  }
+  return trimmed
+}
+
 async function handleModalSubmit(payload: {
   node: FlowGraphNode
   branchPlacement: 'main' | 'then' | 'else'
+  batchEditMode?: 'single' | 'batch_sync' | 'split_parallel'
+  batchSyncToleranceMs?: number
 }) {
-  const { node: edited, branchPlacement } = payload
+  const { node: edited, branchPlacement, batchEditMode, batchSyncToleranceMs } = payload
 
   if (modalMode.value === 'edit' && modalTargetNode.value) {
     const oldId = modalTargetNode.value.id
+    const parId = modalTargetNode.value.parent_parallel_id
+    const isExpandedBatch = Boolean(parId && modalTargetNode.value.parent_parallel_meta?.expanded_from_list)
     const idx = store.flowGraph.nodes.findIndex(n => n.id === oldId)
     if (idx >= 0) {
-      if (edited.stage !== modalTargetNode.value.stage) {
-        const stgNodes = store.flowGraph.nodes.filter(n => n.stage === edited.stage)
-        const maxY = stgNodes.reduce((acc, n) => Math.max(acc, n.y), 80)
-        for (const n of store.flowGraph.nodes) {
-          if (n.y > maxY) n.y += 84
+      if (isExpandedBatch && batchEditMode === 'split_parallel') {
+        if (edited.spec) {
+          delete edited.spec._list_param_name
+          if (typeof edited.spec._raw_node_ref === 'string' && edited.spec._raw_node_ref.includes('[')) {
+            delete edited.spec._raw_node_ref
+          }
+          edited.spec.group_kind = 'parallel_group'
         }
-        edited.y = maxY + 42
-        delete edited.parent_if_id
-        delete edited.parent_if_branch
+        store.flowGraph.nodes[idx] = edited
+        for (const sib of store.flowGraph.nodes) {
+          if (sib.parent_parallel_id === parId) {
+            sib.parent_parallel_meta = {
+              ...(sib.parent_parallel_meta || {}),
+              expanded_from_list: false
+            }
+            if (sib.spec) {
+              delete sib.spec._list_param_name
+              if (typeof sib.spec._raw_node_ref === 'string' && sib.spec._raw_node_ref.includes('[')) {
+                delete sib.spec._raw_node_ref
+              }
+              sib.spec.group_kind = 'parallel_group'
+            }
+          }
+        }
+      } else if (isExpandedBatch && batchEditMode !== 'split_parallel') {
+        const prevMeta = modalTargetNode.value.parent_parallel_meta || {}
+        const nextMeta: Record<string, any> = JSON.parse(JSON.stringify(prevMeta))
+        const nextSync = Math.max(0, Math.round(Number(batchSyncToleranceMs ?? prevMeta.sync_tolerance_ms ?? 0)))
+        if (nextSync > 0) {
+          if (Number(prevMeta.sync_tolerance_ms || 0) !== nextSync) {
+            delete nextMeta._tpl_sync
+          }
+          nextMeta.sync_tolerance_ms = nextSync
+        } else {
+          delete nextMeta.sync_tolerance_ms
+          delete nextMeta._tpl_sync
+        }
+        if (edited.spec?.time_window) {
+          nextMeta.time_window = JSON.parse(JSON.stringify(edited.spec.time_window))
+        } else {
+          delete nextMeta.time_window
+        }
+
+        const stageChanged = edited.stage !== modalTargetNode.value.stage
+        let stageBaseY = 80
+        if (stageChanged) {
+          const stgNodes = store.flowGraph.nodes.filter(n => n.stage === edited.stage)
+          stageBaseY = stgNodes.reduce((acc, n) => Math.max(acc, n.y), 80) + 42
+          for (const n of store.flowGraph.nodes) {
+            if (n.parent_parallel_id !== parId && n.y >= stageBaseY) n.y += 84
+          }
+        }
+
+        let updatedTemplateSpec: Record<string, any> | null = null
+        for (const sib of store.flowGraph.nodes) {
+          if (sib.parent_parallel_id !== parId) continue
+          const sibHost = sib.node_name || sib.spec?.node_name || edited.node_name || ''
+          const clonedSpec: Record<string, any> = JSON.parse(JSON.stringify(edited.spec || {}))
+          clonedSpec.step_id = sib.id
+          clonedSpec._auto_id = true
+          clonedSpec.node_name = sibHost
+          if (sib.spec?._raw_node_ref) clonedSpec._raw_node_ref = sib.spec._raw_node_ref
+          if (sib.spec?._list_param_name) clonedSpec._list_param_name = sib.spec._list_param_name
+          if (clonedSpec.path) {
+            clonedSpec.path = localizePathToTargetHost(clonedSpec.path, sibHost)
+          }
+          if (Array.isArray(clonedSpec.operations)) {
+            for (const op of clonedSpec.operations) {
+              if (op?.path) op.path = localizePathToTargetHost(op.path, sibHost)
+            }
+          }
+          sib.kind = edited.kind
+          sib.label = edited.label
+          if (stageChanged) {
+            sib.stage = edited.stage
+            sib.y = stageBaseY
+            delete sib.parent_if_id
+            delete sib.parent_if_branch
+          }
+          sib.spec = clonedSpec
+          if (!updatedTemplateSpec) {
+            updatedTemplateSpec = JSON.parse(JSON.stringify(clonedSpec))
+          }
+          sib.parent_parallel_meta = JSON.parse(JSON.stringify({
+            ...nextMeta,
+            ...(updatedTemplateSpec ? { list_template: updatedTemplateSpec } : {})
+          }))
+        }
+      } else {
+        if (edited.stage !== modalTargetNode.value.stage) {
+          const stgNodes = store.flowGraph.nodes.filter(n => n.stage === edited.stage)
+          const maxY = stgNodes.reduce((acc, n) => Math.max(acc, n.y), 80)
+          for (const n of store.flowGraph.nodes) {
+            if (n.y > maxY) n.y += 84
+          }
+          edited.y = maxY + 42
+          delete edited.parent_if_id
+          delete edited.parent_if_branch
+        }
+        store.flowGraph.nodes[idx] = edited
       }
-      store.flowGraph.nodes[idx] = edited
       if (oldId !== edited.id) {
         for (const n of store.flowGraph.nodes) {
           if (n.spec?.time_window?.after_step_id === oldId) {
@@ -5388,22 +5485,22 @@ function insertFaultTemplate() {
 
 <style scoped>
 .editor-toolbar {
-  height: 40px !important;
-  min-height: 40px !important;
-  padding: 0 12px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  padding: 0 16px !important;
   background: #FFFFFF !important;
-  border-bottom: 1px solid #E2E8F0 !important;
+  border-bottom: 1px solid var(--border, #E2E8F0) !important;
 }
 .mode-seg-group {
   background: #F1F5F9 !important;
-  padding: 2px !important;
-  border-radius: 6px !important;
-  border: none !important;
+  padding: 3px !important;
+  border-radius: 7px !important;
+  border: 1px solid #E2E8F0 !important;
 }
 .mode-seg-btn {
   border: none !important;
-  border-radius: 4px !important;
-  padding: 4px 10px !important;
+  border-radius: 5px !important;
+  padding: 4px 12px !important;
   font-size: 12px !important;
   font-weight: 500 !important;
   color: #64748B !important;
@@ -5695,31 +5792,12 @@ function insertFaultTemplate() {
 </style>
 
 <style scoped>
-.cfr-code {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
-  margin-right: 7px;
-  flex-shrink: 0;
-}
-.cfr-code.is-sc,
-.cfr-code.is-tc {
-  background: #F1F5F9;
-  color: #475569;
-  font-weight: 600;
-}
 .case-flat-row.active {
   background: #EFF6FF !important;
   color: #1D4ED8 !important;
   box-shadow: inset 2.5px 0 0 #2563EB !important;
 }
-.case-flat-row.active .cfr-code {
-  background: #DBEAFE;
-  color: #1D4ED8;
-}
-.mode-seg-btn.active {
+.case-flat-row.active .mode-seg-btn.active {
   color: #0F172A !important;
   background: #FFFFFF !important;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;

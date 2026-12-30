@@ -5,7 +5,7 @@ param SIM_RATE       = 1.0
 param TASK_ID        = "TASK-SC03-1X"
 param FUSION_TOL_M   = 35.0
 param ESCORT_TOL_M   = 35.0
-param ESCORT_HOLD_MS = 2000
+param ESCORT_HOLD    = 2s
 
 setup budget 90s {
   task S1 on 仿真环境节点 {
@@ -20,10 +20,10 @@ setup budget 90s {
     exec /测试站组件/仿真运行控制/启动仿真进程 with { profile: "normal", autostart: true, auto_task: false }
   }
 
-  assert S4 (
+  wait S4 (
     /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == "running" &&
     /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7
-  ) within 8s
+  ) timeout 8s
 
   task S5 on 仿真环境节点 {
     exec /测试站组件/仿真运行控制/设置仿真倍速 with { rate: ${SIM_RATE} }
@@ -89,7 +89,7 @@ phase "等速闭环协同围控执行" budget 600s {
     /1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/北侧阵位误差m <= ${ESCORT_TOL_M} &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧阵位误差m <= ${ESCORT_TOL_M}
-  ) within 150s, hold ${ESCORT_HOLD_MS}ms, item "双侧伴随围控稳态保持"
+  ) within 150s, hold ${ESCORT_HOLD}, item "双侧伴随围控稳态保持"
 
   assert E_HANDOVER (
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交就绪 == 1 &&

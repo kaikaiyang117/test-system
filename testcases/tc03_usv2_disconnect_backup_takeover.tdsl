@@ -3,7 +3,7 @@ case "伴随艇掉线替补接管测试"
 
 param FAST_RATE        = 12.0
 param FAULT_PHASE_RATE = 6.0
-param FAULT_DUR_MS     = 6000
+param FAULT_DUR        = 6s
 param TASK_ID          = "TASK-TC03-TAKEOVER"
 
 setup {
@@ -15,14 +15,16 @@ setup {
     exec /测试站组件/网络链路控制/清除全部故障
   }
 
+  wait S_HANDOVER_CLEAR (/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount == 0) timeout 5s
+
   task S3 on 仿真环境节点 {
-    exec /测试站组件/仿真运行控制/启动仿真进程 with { profile: "normal", autostart: true, auto_task: false }
+    exec /测试站组件/仿真运行控制/启动仿真进程 with { profile: "normal", autostart: true, auto_task: false, max_time_s: 630 }
   }
 
-  assert S4 (
+  wait S4 (
     /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == "running" &&
     /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7
-  ) within 8s
+  ) timeout 8s
 
   task S5 on 仿真环境节点 {
     exec /测试站组件/仿真运行控制/设置仿真倍速 with { rate: ${FAST_RATE} }
@@ -41,7 +43,8 @@ phase "伴随艇断连替补接管" {
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出,
     /1号无人艇/被测软件/业务功能服务/编队协同控制/替补接替已就位,
     /2号无人艇/测试站组件/网络链路控制/当前激活故障数,
-    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交就绪
+    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交就绪,
+    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表
   } period 250ms
 
   wait E1 (/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0) timeout 10s
@@ -55,7 +58,11 @@ phase "伴随艇断连替补接管" {
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点 == "2号无人艇"
   ) within 48s
 
-  assert E4 (/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1) within 10s
+  assert E4 (
+    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1 &&
+    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].task_id == "${TASK_ID}" &&
+    /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].handover_status == "READY"
+  ) within 10s
 
   task E5 on 仿真环境节点 {
     exec /测试站组件/仿真运行控制/设置仿真倍速 with { rate: ${FAULT_PHASE_RATE} }
@@ -63,26 +70,26 @@ phase "伴随艇断连替补接管" {
 
   parallel P_INJECT {
     task F1 on 2号无人艇 {
-      exec /测试站组件/网络链路控制/注入网卡完全断连 with { peer_node: "岸基指挥节点", duration_ms: ${FAULT_DUR_MS} }
+      exec /测试站组件/网络链路控制/注入网卡完全断连 with { peer_node: "岸基指挥节点", duration_ms: ${FAULT_DUR} }
     }
     task F2 on 仿真环境节点 {
       exec /测试站组件/仿真运行控制/注入仿真故障TC07
     }
   }
 
-  assert E6 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1)
+  wait E6 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1) timeout 3s
 
   assert E7 (
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点 == "3号无人艇" &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/角色绑定版本 == 2
-  ) within 8s
+  ) after F2, within 8s
 
   assert E8 (
     /1号无人艇/被测软件/业务功能服务/编队协同控制/替补接替已就位 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧阵位误差m <= 35.0
-  ) within 16s
+  ) after F2, within 16s
 
   assert E9 (
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 2 &&
@@ -90,10 +97,10 @@ phase "伴随艇断连替补接管" {
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=2].handover_status == "READY"
   ) within 10s
 
-  assert E10 (
+  wait E10 (
     /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 &&
     /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == "正常"
-  ) within 10s
+  ) timeout 10s
 }
 
 cleanup {

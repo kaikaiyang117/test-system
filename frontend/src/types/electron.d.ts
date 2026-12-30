@@ -6,8 +6,6 @@ export interface ElectronAPI {
   getVersion: () => Promise<string>
   clusterStart: (opts?: { profileId?: string }) => Promise<{ ok: boolean; output: string }>
   clusterStop: () => Promise<{ ok: boolean; output: string }>
-  launchExternalTool?: (opts: { profileId: string; toolId: string }) => Promise<{ ok: boolean; output: string }>
-  openSimGui?: () => Promise<{ ok: boolean; output: string }>
 }
 
 declare global {

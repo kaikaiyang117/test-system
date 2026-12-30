@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <vector>
 #include "common/logger.hpp"
 
 namespace fs = std::filesystem;
@@ -75,6 +78,17 @@ std::string extractIpPrefix2(const std::string& ip_or_cidr) {
     auto d2 = s.find('.', d1 + 1);
     if (d2 == std::string::npos) return s.substr(0, d1 + 1);
     return s.substr(0, d2 + 1);
+}
+
+std::string buildVerifyClearQdiscScript(const std::string& nic) {
+    return "BEFORE=$(tc qdisc show dev " + nic + " 2>&1) || { echo \"$BEFORE\"; exit 11; }; "
+           "if echo \"$BEFORE\" | grep -Eq \"qdisc (netem|prio) \"; then "
+           "DEL_OUT=$(tc qdisc del dev " + nic + " root 2>&1) || { echo \"$DEL_OUT\"; exit 12; }; "
+           "fi; "
+           "AFTER=$(tc qdisc show dev " + nic + " 2>&1) || { echo \"$AFTER\"; exit 13; }; "
+           "if echo \"$AFTER\" | grep -Eq \"qdisc (netem|prio) \"; then "
+           "echo \"网卡仍残留故障队列规则: $AFTER\"; exit 14; "
+           "fi";
 }
 
 }  // namespace
@@ -146,6 +160,10 @@ FaultInjectionDriver::FaultInjectionDriver(nlohmann::json node_config,
     }
 }
 
+FaultInjectionDriver::~FaultInjectionDriver() {
+    recovery_timer_.setStateChangeCallback(nullptr);
+}
+
 std::string FaultInjectionDriver::detectContainerClusterNic() const {
     if (isSafeNic(fault_target_nic_)) return fault_target_nic_;
     if (container_name_.empty()) return "";
@@ -210,23 +228,68 @@ std::string FaultInjectionDriver::buildHostNicNetemCmd(const std::string& nic,
     return tc.str();
 }
 
-void FaultInjectionDriver::clearNetem() const {
-    if (carrier_mode_ == CarrierMode::Container && !container_name_.empty()) {
-        std::string nic = detectContainerClusterNic();
-        if (!nic.empty()) {
-            execShell("docker exec " + container_name_ + " sh -c 'tc qdisc del dev " + nic + " root 2>/dev/null || true'");
+bool FaultInjectionDriver::clearNetem(std::string* err_out) const {
+    std::lock_guard<std::mutex> net_lk(netem_mtx_);
+    auto failWith = [&](const std::string& msg) -> bool {
+        netem_clear_failed_.store(true, std::memory_order_release);
+        if (err_out) *err_out = msg;
+        LOG_ERROR("FaultInjectionDriver:" + node_name_, msg);
+        return false;
+    };
+
+    if (carrier_mode_ == CarrierMode::Container) {
+        if (container_name_.empty()) {
+            return failWith("未配置受控业务容器名称，无法清除网卡故障规则");
         }
-    } else if (carrier_mode_ == CarrierMode::HostNic && isSafeNic(fault_target_nic_)) {
-        execShell("tc qdisc del dev " + fault_target_nic_ + " root 2>/dev/null || true");
+        std::string nic = detectContainerClusterNic();
+        if (nic.empty()) {
+            return failWith("未在容器 " + container_name_ + " 中找到受控业务网卡，无法清除网卡故障规则");
+        }
+        const std::string cmd = "docker exec " + container_name_ + " sh -c '" + buildVerifyClearQdiscScript(nic) + "'";
+        auto [rc, out] = execShell(cmd);
+        if (rc != 0) {
+            return failWith("清除容器 " + container_name_ + ":" + nic + " 网卡故障规则失败: " +
+                            (out.empty() ? ("exit_code=" + std::to_string(rc)) : out));
+        }
+        netem_clear_failed_.store(false, std::memory_order_release);
+        return true;
     }
+
+    if (carrier_mode_ == CarrierMode::HostNic) {
+        if (!isSafeNic(fault_target_nic_)) {
+            return failWith("宿主机受控业务网卡名称无效: " + fault_target_nic_);
+        }
+        const std::string cmd = "sh -c '" + buildVerifyClearQdiscScript(fault_target_nic_) + "'";
+        auto [rc, out] = execShell(cmd);
+        if (rc != 0) {
+            return failWith("清除宿主机网卡 " + fault_target_nic_ + " 故障规则失败: " +
+                            (out.empty() ? ("exit_code=" + std::to_string(rc)) : out));
+        }
+        netem_clear_failed_.store(false, std::memory_order_release);
+        return true;
+    }
+
+    netem_clear_failed_.store(false, std::memory_order_release);
+    return true;
 }
 
-void FaultInjectionDriver::ensureContainerUnpaused() const {
-    if (carrier_mode_ != CarrierMode::Container || container_name_.empty()) return;
+bool FaultInjectionDriver::ensureContainerUnpaused(std::string* err_out) const {
+    if (carrier_mode_ != CarrierMode::Container || container_name_.empty()) return true;
     auto [rc, st] = execShell("docker inspect -f '{{.State.Paused}}' " + container_name_);
-    if (rc == 0 && st == "true") {
-        execShell("docker unpause " + container_name_);
+    if (rc != 0) {
+        const std::string msg = "查询容器 " + container_name_ + " 暂停状态失败: " + st;
+        if (err_out) *err_out = msg;
+        return false;
     }
+    if (trimStr(st) == "true") {
+        auto [urc, uout] = execShell("docker unpause " + container_name_);
+        if (urc != 0) {
+            const std::string msg = "解除容器 " + container_name_ + " 暂停状态失败: " + uout;
+            if (err_out) *err_out = msg;
+            return false;
+        }
+    }
+    return true;
 }
 
 int64_t FaultInjectionDriver::resolveTargetProcessPid() const {
@@ -281,11 +344,16 @@ int64_t FaultInjectionDriver::resolveTargetProcessPid() const {
     return 0;
 }
 
-void FaultInjectionDriver::ensureProcessResumed() const {
+bool FaultInjectionDriver::ensureProcessResumed(std::string* err_out) const {
     int64_t pid = resolveTargetProcessPid();
     if (pid > 0) {
-        ::kill(static_cast<pid_t>(pid), SIGCONT);
+        if (::kill(static_cast<pid_t>(pid), SIGCONT) != 0 && errno != ESRCH) {
+            const std::string msg = "向托管进程 PID=" + std::to_string(pid) + " 发送 SIGCONT 失败: " + std::strerror(errno);
+            if (err_out) *err_out = msg;
+            return false;
+        }
     }
+    return true;
 }
 
 std::string FaultInjectionDriver::resolvePeerIp(const nlohmann::json& args, std::string* err_out) const {
@@ -310,16 +378,6 @@ int64_t FaultInjectionDriver::extractFaultDurationMs(const nlohmann::json& args,
 }
 
 void FaultInjectionDriver::initialize() {
-    if (carrier_mode_ == CarrierMode::Container) {
-        ensureContainerUnpaused();
-        clearNetem();
-    } else if (carrier_mode_ == CarrierMode::HostNic) {
-        clearNetem();
-    }
-    if (has_process_runtime_) {
-        ensureProcessResumed();
-    }
-
     tree_.registerAttribute(base_path_ + "/当前激活故障数", "Int", 0, true);
     tree_.registerAttribute(base_path_ + "/网卡故障规则状态", "String", "正常", true);
     tree_.registerDataTable(base_path_ + "/激活故障表", {
@@ -328,6 +386,31 @@ void FaultInjectionDriver::initialize() {
         {"故障描述", "String"},
         {"剩余恢复毫秒", "Int"}
     });
+
+    recovery_timer_.setStateChangeCallback([this]() { refreshFaultStatus(); });
+
+    std::string init_err;
+    if (carrier_mode_ == CarrierMode::Container) {
+        if (!ensureContainerUnpaused(&init_err)) {
+            LOG_WARN("FaultInjectionDriver:" + node_name_, "启动预检解除容器暂停失败: " + init_err);
+        }
+        init_err.clear();
+        if (!clearNetem(&init_err)) {
+            LOG_WARN("FaultInjectionDriver:" + node_name_, "启动预检清理网卡规则失败: " + init_err);
+            netem_clear_failed_.store(false, std::memory_order_release);
+        }
+    } else if (carrier_mode_ == CarrierMode::HostNic) {
+        if (!clearNetem(&init_err)) {
+            LOG_WARN("FaultInjectionDriver:" + node_name_, "启动预检清理宿主机网卡规则失败: " + init_err);
+            netem_clear_failed_.store(false, std::memory_order_release);
+        }
+    }
+    if (has_process_runtime_) {
+        init_err.clear();
+        if (!ensureProcessResumed(&init_err)) {
+            LOG_WARN("FaultInjectionDriver:" + node_name_, "启动预检恢复托管进程失败: " + init_err);
+        }
+    }
 
     if (carrier_mode_ != CarrierMode::None) {
         tree_.registerCommand(
@@ -365,47 +448,56 @@ void FaultInjectionDriver::initialize() {
                 std::string nic;
                 std::string tc_cmd;
                 std::string target_label;
-                if (carrier_mode_ == CarrierMode::Container) {
-                    nic = detectContainerClusterNic();
-                    if (nic.empty()) {
-                        return {false, "未在容器 " + container_name_ + " 中找到受控业务网卡，拒绝向测试管理网卡注入故障", {}};
-                    }
-                    target_label = container_name_ + ":" + nic;
-                    if (!peer_ip.empty() && isSafeIpv4(peer_ip)) {
-                        tc_cmd = "docker exec " + container_name_ + " sh -c '"
-                                 "tc qdisc del dev " + nic + " root 2>/dev/null || true; "
-                                 "tc qdisc add dev " + nic + " root handle 1: prio bands 3; "
-                                 "tc qdisc add dev " + nic + " parent 1:3 handle 30: netem" + netem_spec + "; "
-                                 "tc filter add dev " + nic + " protocol ip parent 1:0 prio 3 u32 match ip dst " + peer_ip + "/32 flowid 1:3'";
+                {
+                    std::lock_guard<std::mutex> net_lk(netem_mtx_);
+                    if (carrier_mode_ == CarrierMode::Container) {
+                        nic = detectContainerClusterNic();
+                        if (nic.empty()) {
+                            return {false, "未在容器 " + container_name_ + " 中找到受控业务网卡，拒绝向测试管理网卡注入故障", {}};
+                        }
+                        target_label = container_name_ + ":" + nic;
+                        if (!peer_ip.empty() && isSafeIpv4(peer_ip)) {
+                            tc_cmd = "docker exec " + container_name_ + " sh -c '"
+                                     "tc qdisc del dev " + nic + " root 2>/dev/null || true; "
+                                     "tc qdisc add dev " + nic + " root handle 1: prio bands 3; "
+                                     "tc qdisc add dev " + nic + " parent 1:3 handle 30: netem" + netem_spec + "; "
+                                     "tc filter add dev " + nic + " protocol ip parent 1:0 prio 3 u32 match ip dst " + peer_ip + "/32 flowid 1:3'";
+                        } else {
+                            tc_cmd = "docker exec " + container_name_ +
+                                     " sh -c 'tc qdisc replace dev " + nic + " root netem" + netem_spec + "'";
+                        }
                     } else {
-                        tc_cmd = "docker exec " + container_name_ +
-                                 " sh -c 'tc qdisc replace dev " + nic + " root netem" + netem_spec + "'";
+                        nic = fault_target_nic_;
+                        target_label = node_name_ + ":" + nic;
+                        tc_cmd = buildHostNicNetemCmd(nic, netem_spec, peer_ip);
                     }
-                } else {
-                    nic = fault_target_nic_;
-                    target_label = node_name_ + ":" + nic;
-                    tc_cmd = buildHostNicNetemCmd(nic, netem_spec, peer_ip);
-                }
 
-                auto [rc, out] = execShell(tc_cmd);
-                if (rc != 0) {
-                    std::string err_msg = "tc netem 注入失败: " + out;
-                    if (carrier_mode_ == CarrierMode::HostNic &&
-                        out.find("Operation not permitted") != std::string::npos) {
-                        err_msg += "（宿主机网卡注入需 root 权限或执行 sudo setcap cap_net_admin+ep /usr/sbin/tc）";
+                    auto [rc, out] = execShell(tc_cmd);
+                    if (rc != 0) {
+                        std::string err_msg = "tc netem 注入失败: " + out;
+                        if (carrier_mode_ == CarrierMode::HostNic &&
+                            out.find("Operation not permitted") != std::string::npos) {
+                            err_msg += "（宿主机网卡注入需 root 权限或执行 sudo setcap cap_net_admin+ep /usr/sbin/tc）";
+                        }
+                        return {false, err_msg, {}};
                     }
-                    return {false, err_msg, {}};
+                    netem_clear_failed_.store(false, std::memory_order_release);
                 }
 
                 std::string desc = target_label + " -> netem" + netem_spec +
                                    (peer_ip.empty() ? "" : (" (peer=" + peer_ip + ")"));
+                tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", desc);
                 std::string fid = recovery_timer_.registerFault(
                     "网卡延迟丢包", desc, duration_ms,
-                    [this]() {
-                        clearNetem();
-                        tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", "正常");
+                    [this](std::string* err_out) -> bool {
+                        std::string err;
+                        if (!clearNetem(&err)) {
+                            tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", "恢复失败: " + err);
+                            if (err_out) *err_out = err;
+                            return false;
+                        }
+                        return true;
                     });
-                tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", desc);
                 refreshFaultStatus();
                 return {true, "已注入网卡故障并启动超时自动恢复: " + desc,
                         {{"fault_id", fid}, {"duration_ms", duration_ms}, {"rule", desc}}};
@@ -428,47 +520,56 @@ void FaultInjectionDriver::initialize() {
                 std::string nic;
                 std::string tc_cmd;
                 std::string target_label;
-                if (carrier_mode_ == CarrierMode::Container) {
-                    nic = detectContainerClusterNic();
-                    if (nic.empty()) {
-                        return {false, "未在容器 " + container_name_ + " 中找到受控业务网卡，拒绝向测试管理网卡注入故障", {}};
-                    }
-                    target_label = container_name_ + ":" + nic;
-                    if (!peer_ip.empty() && isSafeIpv4(peer_ip)) {
-                        tc_cmd = "docker exec " + container_name_ + " sh -c '"
-                                 "tc qdisc del dev " + nic + " root 2>/dev/null || true; "
-                                 "tc qdisc add dev " + nic + " root handle 1: prio bands 3; "
-                                 "tc qdisc add dev " + nic + " parent 1:3 handle 30: netem loss 100%; "
-                                 "tc filter add dev " + nic + " protocol ip parent 1:0 prio 3 u32 match ip dst " + peer_ip + "/32 flowid 1:3'";
+                {
+                    std::lock_guard<std::mutex> net_lk(netem_mtx_);
+                    if (carrier_mode_ == CarrierMode::Container) {
+                        nic = detectContainerClusterNic();
+                        if (nic.empty()) {
+                            return {false, "未在容器 " + container_name_ + " 中找到受控业务网卡，拒绝向测试管理网卡注入故障", {}};
+                        }
+                        target_label = container_name_ + ":" + nic;
+                        if (!peer_ip.empty() && isSafeIpv4(peer_ip)) {
+                            tc_cmd = "docker exec " + container_name_ + " sh -c '"
+                                     "tc qdisc del dev " + nic + " root 2>/dev/null || true; "
+                                     "tc qdisc add dev " + nic + " root handle 1: prio bands 3; "
+                                     "tc qdisc add dev " + nic + " parent 1:3 handle 30: netem loss 100%; "
+                                     "tc filter add dev " + nic + " protocol ip parent 1:0 prio 3 u32 match ip dst " + peer_ip + "/32 flowid 1:3'";
+                        } else {
+                            tc_cmd = "docker exec " + container_name_ +
+                                     " sh -c 'tc qdisc replace dev " + nic + " root netem loss 100%'";
+                        }
                     } else {
-                        tc_cmd = "docker exec " + container_name_ +
-                                 " sh -c 'tc qdisc replace dev " + nic + " root netem loss 100%'";
+                        nic = fault_target_nic_;
+                        target_label = node_name_ + ":" + nic;
+                        tc_cmd = buildHostNicNetemCmd(nic, " loss 100%", peer_ip);
                     }
-                } else {
-                    nic = fault_target_nic_;
-                    target_label = node_name_ + ":" + nic;
-                    tc_cmd = buildHostNicNetemCmd(nic, " loss 100%", peer_ip);
-                }
 
-                auto [rc, out] = execShell(tc_cmd);
-                if (rc != 0) {
-                    std::string err_msg = "网卡断连故障注入失败: " + out;
-                    if (carrier_mode_ == CarrierMode::HostNic &&
-                        out.find("Operation not permitted") != std::string::npos) {
-                        err_msg += "（宿主机网卡注入需 root 权限或执行 sudo setcap cap_net_admin+ep /usr/sbin/tc）";
+                    auto [rc, out] = execShell(tc_cmd);
+                    if (rc != 0) {
+                        std::string err_msg = "网卡断连故障注入失败: " + out;
+                        if (carrier_mode_ == CarrierMode::HostNic &&
+                            out.find("Operation not permitted") != std::string::npos) {
+                            err_msg += "（宿主机网卡注入需 root 权限或执行 sudo setcap cap_net_admin+ep /usr/sbin/tc）";
+                        }
+                        return {false, err_msg, {}};
                     }
-                    return {false, err_msg, {}};
+                    netem_clear_failed_.store(false, std::memory_order_release);
                 }
 
                 std::string desc = target_label + " 业务链路断连 (loss 100%)" +
                                    (peer_ip.empty() ? "" : (" peer=" + peer_ip));
+                tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", desc);
                 std::string fid = recovery_timer_.registerFault(
                     "网卡断连", desc, duration_ms,
-                    [this]() {
-                        clearNetem();
-                        tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", "正常");
+                    [this](std::string* err_out) -> bool {
+                        std::string err;
+                        if (!clearNetem(&err)) {
+                            tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", "恢复失败: " + err);
+                            if (err_out) *err_out = err;
+                            return false;
+                        }
+                        return true;
                     });
-                tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", desc);
                 refreshFaultStatus();
                 return {true, "已注入业务网卡断连故障 (" + std::to_string(duration_ms) + " ms 后自动恢复)",
                         {{"fault_id", fid}, {"duration_ms", duration_ms}}};
@@ -494,11 +595,16 @@ void FaultInjectionDriver::initialize() {
                 std::string desc = "暂停容器进程 " + container_name_;
                 std::string fid = recovery_timer_.registerFault(
                     "进程暂停", desc, duration_ms,
-                    [this]() {
-                        ensureContainerUnpaused();
+                    [this](std::string* err_out) -> bool {
+                        std::string err;
+                        if (!ensureContainerUnpaused(&err)) {
+                            if (err_out) *err_out = err;
+                            return false;
+                        }
                         const std::string hb = host_obs_path_;
                         tree_.setAttributeValue(hb + "/业务容器运行状态", "running");
                         tree_.setAttributeValue(hb + "/业务进程状态", "running");
+                        return true;
                     });
                 refreshFaultStatus();
                 return {true, "已暂停容器 " + container_name_ + " (" + std::to_string(duration_ms) + " ms 后自动恢复)",
@@ -509,8 +615,17 @@ void FaultInjectionDriver::initialize() {
         tree_.registerCommand(
             base_path_ + "/恢复业务容器进程", {},
             [this](const nlohmann::json&) -> CommandResult {
-                std::size_t n = recovery_timer_.recoverFaultsByType("进程暂停", "命令主动恢复容器");
-                ensureContainerUnpaused();
+                bool timer_ok = true;
+                std::string timer_err;
+                std::size_t n = recovery_timer_.recoverFaultsByType("进程暂停", "命令主动恢复容器", &timer_ok, &timer_err);
+                std::string unpause_err;
+                const bool unpaused = ensureContainerUnpaused(&unpause_err);
+                if (!timer_ok || !unpaused) {
+                    refreshFaultStatus();
+                    const std::string final_err = !unpause_err.empty() ? unpause_err : timer_err;
+                    return {false, "恢复业务容器失败: " + final_err,
+                            {{"container", container_name_}, {"recovered_faults", n}}};
+                }
                 const std::string host_base = host_obs_path_;
                 tree_.setAttributeValue(host_base + "/业务容器运行状态", "running");
                 tree_.setAttributeValue(host_base + "/业务进程状态", "running");
@@ -540,11 +655,17 @@ void FaultInjectionDriver::initialize() {
                 std::string desc = "暂停业务进程 PID=" + std::to_string(pid);
                 std::string fid = recovery_timer_.registerFault(
                     "进程暂停", desc, duration_ms,
-                    [this, pid]() {
-                        ::kill(static_cast<pid_t>(pid), SIGCONT);
+                    [this, pid](std::string* err_out) -> bool {
+                        if (::kill(static_cast<pid_t>(pid), SIGCONT) != 0 && errno != ESRCH) {
+                            const std::string err = "发送 SIGCONT 恢复进程 PID=" + std::to_string(pid) +
+                                                    " 失败: " + std::strerror(errno);
+                            if (err_out) *err_out = err;
+                            return false;
+                        }
                         const std::string hb = host_obs_path_;
                         tree_.setAttributeValue(hb + "/业务进程状态", "running");
                         tree_.setAttributeValue(hb + "/业务容器运行状态", "running");
+                        return true;
                     });
                 refreshFaultStatus();
                 return {true, "已暂停进程 PID=" + std::to_string(pid) + " (" + std::to_string(duration_ms) + " ms 后自动恢复)",
@@ -555,10 +676,19 @@ void FaultInjectionDriver::initialize() {
         tree_.registerCommand(
             base_path_ + "/恢复业务进程", {},
             [this](const nlohmann::json&) -> CommandResult {
-                std::size_t n = recovery_timer_.recoverFaultsByType("进程暂停", "命令主动恢复进程");
+                bool timer_ok = true;
+                std::string timer_err;
+                std::size_t n = recovery_timer_.recoverFaultsByType("进程暂停", "命令主动恢复进程", &timer_ok, &timer_err);
                 int64_t pid = resolveTargetProcessPid();
-                if (pid > 0) {
-                    ::kill(static_cast<pid_t>(pid), SIGCONT);
+                std::string sig_err;
+                if (pid > 0 && ::kill(static_cast<pid_t>(pid), SIGCONT) != 0 && errno != ESRCH) {
+                    sig_err = std::strerror(errno);
+                }
+                if (!timer_ok || !sig_err.empty()) {
+                    refreshFaultStatus();
+                    const std::string final_err = !sig_err.empty() ? sig_err : timer_err;
+                    return {false, "恢复业务进程失败: " + final_err,
+                            {{"pid", pid}, {"recovered_faults", n}}};
                 }
                 const std::string host_base = host_obs_path_;
                 const std::string st = (pid > 0) ? "running" : "stopped";
@@ -577,16 +707,58 @@ void FaultInjectionDriver::initialize() {
     tree_.registerCommand(
         base_path_ + "/清除全部故障", {},
         [this](const nlohmann::json&) -> CommandResult {
-            std::size_t n = recovery_timer_.recoverAllActiveFaults("命令主动清除");
+            bool timer_ok = true;
+            std::string timer_err;
+            std::size_t n = recovery_timer_.recoverAllActiveFaults("命令主动清除", &timer_ok, &timer_err);
+
+            std::vector<std::string> errs;
+            if (!timer_ok && !timer_err.empty()) {
+                errs.push_back(timer_err);
+            }
+
+            std::string step_err;
             if (carrier_mode_ == CarrierMode::Container) {
-                ensureContainerUnpaused();
-                clearNetem();
+                if (!ensureContainerUnpaused(&step_err)) {
+                    errs.push_back(step_err);
+                }
+                step_err.clear();
+                if (!clearNetem(&step_err)) {
+                    if (errs.empty() || errs.back() != step_err) {
+                        errs.push_back(step_err);
+                    }
+                }
             } else if (carrier_mode_ == CarrierMode::HostNic) {
-                clearNetem();
+                if (!clearNetem(&step_err)) {
+                    if (errs.empty() || errs.back() != step_err) {
+                        errs.push_back(step_err);
+                    }
+                }
             }
             if (has_process_runtime_) {
-                ensureProcessResumed();
+                step_err.clear();
+                if (!ensureProcessResumed(&step_err)) {
+                    errs.push_back(step_err);
+                }
             }
+
+            const std::size_t rem = recovery_timer_.activeCount();
+            if (!errs.empty() || rem > 0) {
+                std::ostringstream joined;
+                for (std::size_t i = 0; i < errs.size(); ++i) {
+                    if (i > 0) joined << "; ";
+                    joined << errs[i];
+                }
+                const std::string err_summary = joined.str().empty()
+                    ? "存在未能清除的激活故障"
+                    : joined.str();
+                if (netem_clear_failed_.load(std::memory_order_acquire)) {
+                    tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", "清除失败: " + err_summary);
+                }
+                refreshFaultStatus();
+                return {false, "清除节点故障失败: " + err_summary,
+                        {{"cleared_count", n}, {"remaining_faults", rem}}};
+            }
+
             tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", "正常");
             refreshFaultStatus();
             return {true, "已清除当前节点全部注入故障", {{"cleared_count", n}}};
@@ -598,7 +770,15 @@ void FaultInjectionDriver::refreshFaultStatus() {
     auto rows = recovery_timer_.activeFaultRows();
     tree_.setAttributeValue(base_path_ + "/当前激活故障数", static_cast<int64_t>(rows.size()));
     tree_.setDataTableRows(base_path_ + "/激活故障表", rows);
-    if (rows.empty()) {
+    bool has_net_fault = false;
+    for (const auto& r : rows) {
+        const std::string ft = r.value("故障类型", "");
+        if (ft == "网卡延迟丢包" || ft == "网卡断连") {
+            has_net_fault = true;
+            break;
+        }
+    }
+    if (!has_net_fault && !netem_clear_failed_.load(std::memory_order_acquire)) {
         tree_.setAttributeValue(base_path_ + "/网卡故障规则状态", "正常");
     }
 }

@@ -140,6 +140,7 @@ bool ProfileManager::loadMergedClusterConfigLocked(const ClusterProfileEntry& pr
                         for (auto it = item.begin(); it != item.end(); ++it) {
                             combined[it.key()] = it.value();
                         }
+                        combined["_node_config_path"] = node_file.string();
                         merged_item = std::move(combined);
                     }
                 }
@@ -221,7 +222,7 @@ bool ProfileManager::initializeFromProfilesFile(const std::string& profiles_json
         return false;
     }
 
-    default_profile_id_ = doc.value("default_profile_id", "maritime-crms-8node");
+    default_profile_id_ = doc.value("default_profile_id", "");
     profiles_.clear();
     if (doc.contains("profiles") && doc["profiles"].is_array()) {
         for (const auto& item : doc["profiles"]) {
@@ -289,14 +290,26 @@ bool ProfileManager::initializeStandalone(const std::string& cluster_cfg_path,
         return false;
     }
 
+    fs::path sibling_nodes = fs::path(cluster_cfg_path).parent_path() / "nodes";
+    std::error_code nd_ec;
+    const bool has_sibling_nodes = fs::exists(sibling_nodes, nd_ec) && fs::is_directory(sibling_nodes, nd_ec);
+
     ClusterProfileEntry e;
-    e.id = "maritime-crms-8node";
+    e.id = "default-cluster";
     e.name = cluster_cfg.value("description", "独立集群工作区");
     e.description = cluster_cfg.value("description", "");
     e.cluster_config = cluster_cfg_path;
-    e.nodes_dir = "";
+    e.nodes_dir = has_sibling_nodes ? sibling_nodes.string() : "";
     e.testcase_dir = testcase_dir;
     e.external_tools = nlohmann::json::array();
+
+    nlohmann::json merged_standalone = cluster_cfg;
+    if (has_sibling_nodes) {
+        nlohmann::json tmp_merged;
+        if (loadMergedClusterConfigLocked(e, tmp_merged, nullptr, nullptr)) {
+            merged_standalone = std::move(tmp_merged);
+        }
+    }
 
     profiles_.clear();
     profiles_.push_back(e);
@@ -304,7 +317,7 @@ bool ProfileManager::initializeStandalone(const std::string& cluster_cfg_path,
     active_profile_id_ = e.id;
     active_testcase_dir_ = testcase_dir;
     global_tree.setActiveProfileId(active_profile_id_);
-    global_tree.loadClusterConfig(cluster_cfg);
+    global_tree.loadClusterConfig(merged_standalone);
     return true;
 }
 
@@ -691,7 +704,7 @@ bool ProfileManager::saveProfile(const nlohmann::json& payload,
                 return false;
             }
         }
-        if (has_incoming_nodes && id != "maritime-crms-8node") {
+        if (has_incoming_nodes && id != default_profile_id_) {
             for (const auto& [old_slug, _] : prev_nodes_by_slug) {
                 if (seen_slugs.find(old_slug) == seen_slugs.end()) {
                     std::error_code rm_ec;
@@ -754,7 +767,7 @@ bool ProfileManager::deleteProfile(const std::string& profile_id,
         return false;
     }
     std::lock_guard<std::mutex> lk(mtx_);
-    if (profile_id == "maritime-crms-8node" || profile_id == default_profile_id_) {
+    if (profile_id == default_profile_id_ || profiles_.size() <= 1) {
         if (err_out) *err_out = "禁止删除系统默认内置配置档: " + profile_id;
         if (status_out) *status_out = 400;
         return false;

@@ -3156,12 +3156,12 @@ const mergedFeedEntries = computed<FeedEntry[]>(() => {
   z-index: 24;
   min-width: 215px;
   max-width: 270px;
-  padding: 7px 10px;
-  background: rgba(255, 255, 255, 0.97);
-  border: 1px solid #CBD5E1;
-  border-left: 3px solid #1D6FE2;
-  border-radius: 6px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.10);
+  padding: 8px 11px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px -4px rgba(15, 23, 42, 0.12);
   pointer-events: none;
   font-size: 11px;
   color: var(--text-primary);
@@ -3271,32 +3271,25 @@ const mergedFeedEntries = computed<FeedEntry[]>(() => {
 }
 
 .feed-item {
-  padding: 7px 10px;
+  padding: 8px 11px;
   background: #FFFFFF;
-  border: 1px solid var(--border);
-  border-left: 3px solid #3B82F6;
-  border-radius: 5px;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
   cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
 .feed-item:hover {
   background: #F8FAFC;
+  border-color: #CBD5E1;
 }
 .feed-item.highlighted {
   background: #EFF6FF;
   border-color: #3B82F6;
-  box-shadow: 0 0 0 1px rgba(29, 111, 226, 0.2);
-}
-.feed-item.fi-pass {
-  border-left-color: #16A34A;
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.18);
 }
 .feed-item.fi-fail {
-  border-left-color: #DC2626;
+  border-color: #FECACA;
   background: #FEF2F2;
-}
-.feed-item.fi-event,
-.feed-item.fi-branch {
-  border-left-color: #7C3AED;
 }
 
 .fi-top {
@@ -3382,5 +3375,14 @@ const mergedFeedEntries = computed<FeedEntry[]>(() => {
   color: var(--text-secondary);
   line-height: 1.4;
   word-break: break-word;
+}
+
+/* === V3 Visual Polish === */
+.mon-card,
+.monitor-panel,
+.stage-card {
+  border-radius: 10px;
+  border-color: var(--border, #E2E8F0);
+  box-shadow: var(--shadow-xs);
 }
 </style>

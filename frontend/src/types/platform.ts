@@ -3,15 +3,6 @@ import type { ResourceNodeType, CommandParamSpec } from '@/types/tree'
 export type PlatformType = 'RPI' | 'SIM' | 'VIS' | string
 export type WorkspaceTab = 'topology' | 'editor' | 'monitor' | 'reports'
 
-export interface ExternalToolConfig {
-  id: string
-  label: string
-  cwd: string
-  command: string
-  args?: string[]
-  auto_open_keyword?: string
-}
-
 export interface ClusterProfileMeta {
   id: string
   name: string
@@ -20,7 +11,6 @@ export interface ClusterProfileMeta {
   nodes_dir: string
   testcase_dir: string
   node_count?: number
-  external_tools: ExternalToolConfig[]
   is_default?: boolean
   is_active?: boolean
 }
@@ -42,8 +32,8 @@ export interface HostMetrics {
   process_cpu_percent?: number
   process_mem_mb?: number
   process_state?: string
-  crms_container_state?: string
-  redis_container_state?: string
+  container_state?: string
+  aux_container_state?: string
 }
 
 export interface AssemblyPresetConfig {
@@ -169,6 +159,7 @@ export interface FlowGraphEdge {
 
 export interface FlowGraphSpec {
   case_name: string
+  _compiled_params?: Record<string, any>
   roles?: Array<Record<string, any>>
   parameters?: Array<{ name: string; value: any; kind?: string; raw_duration?: string }>
   phase_order?: string[]
@@ -342,6 +333,7 @@ export interface AssertionResultRecord {
   mode: string
   expression: string
   passed: boolean
+  functional_pass?: boolean
   late_recovered?: boolean
   outcome?: string
   actual_value: string
@@ -349,6 +341,16 @@ export interface AssertionResultRecord {
   elapsed_ms: number
   detail: string
   timestamp_ms: number
+  after_step_id?: string
+  t_in_src_ms?: number
+  t_in_approx_mode?: string
+  first_onset_src_ms?: number
+  hold_confirmed_src_ms?: number
+  hold_required_ms?: number
+  hold_achieved_ms?: number
+  biz_deadline_ms?: number
+  extended_observe_ms?: number
+  center_recv_ms?: number
 }
 
 export interface MetricSeriesMeta {

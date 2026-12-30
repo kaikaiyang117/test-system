@@ -2375,9 +2375,14 @@ const runtimeComputed = computed(() => {
     let clearedManually = false
     for (let j = idx + 1; j < logs.length; j++) {
       const nxt = logs[j]
+      const clearRelPath = String(store.clusterConfig?.fault_clear_action?.relative_command_path || '').trim()
+      const nxtPath = String(nxt.target_path || '')
+      const nxtName = String(nxt.step_name || '')
       const isClear =
-        (nxt.target_path || '').includes('清除全部故障') ||
-        (nxt.step_name || '').includes('清除全部故障')
+        (clearRelPath !== '' && nxtPath.includes(clearRelPath)) ||
+        (nxtPath.includes('清除') && nxtPath.includes('故障')) ||
+        (nxtName.includes('清除') && nxtName.includes('故障')) ||
+        nxtPath.toLowerCase().includes('clear_fault')
       const nxtLane = resolveRuntimeLane(nxt.node_name, nxt.step_id, nxt.target_path)
       if (isClear && nxtLane === lane && baseMs > 0 && nxt.start_epoch_ms >= s.start_epoch_ms) {
         const clearRel = nxt.start_epoch_ms - baseMs
@@ -3202,5 +3207,15 @@ const swimlanePlanRevSummary = computed(() => {
 .swimlane-legend-bar {
   background: #FFFFFF !important;
   border-bottom: 1px solid #E2E8F0 !important;
+}
+
+/* === V3 Visual Polish === */
+.swimlane-legend-bar {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border, #E2E8F0);
+  background: #F8FAFC;
+}
+.swimlane-scroll-box {
+  background: #FFFFFF;
 }
 </style>

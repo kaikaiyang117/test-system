@@ -1,16 +1,25 @@
 {
+  "_compiled_params": {
+    "FAULT_DURATION": 2500,
+    "FAULT_NODE": "1号无人艇",
+    "RECOVER_LIMIT": 4500
+  },
   "case_name": "集群基线健康检查",
   "edges": [
     {
       "from": "STAGE_环境准备",
-      "to": "S1"
+      "to": "S_CLEAR__1"
     },
     {
-      "from": "S1",
-      "to": "S2"
+      "from": "STAGE_环境准备",
+      "to": "S_CLEAR__2"
     },
     {
-      "from": "S2",
+      "from": "S_CLEAR__1",
+      "to": "STAGE_集群基线状态核查"
+    },
+    {
+      "from": "S_CLEAR__2",
       "to": "STAGE_集群基线状态核查"
     },
     {
@@ -109,17 +118,48 @@
       "y": 56.0
     },
     {
-      "id": "S1",
+      "id": "S_CLEAR__1",
       "kind": "step",
       "label": "执行: 清除全部故障",
       "node_name": "1号无人艇",
-      "spec": {
+      "parent_parallel_id": "S_CLEAR",
+      "parent_parallel_meta": {
         "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 2,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 21,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "S_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
         "_col": 3,
         "_line": 20,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
         "operations": [
@@ -132,47 +172,80 @@
             "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "S_CLEAR",
         "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
-        "step_id": "S1",
+        "step_id": "S_CLEAR__1",
         "target_mode": "role",
         "type": "task"
       },
       "stage": "环境准备",
-      "x": 420.0,
+      "x": 310.0,
       "y": 134.0
     },
     {
-      "id": "S2",
+      "id": "S_CLEAR__2",
       "kind": "step",
       "label": "执行: 清除全部故障",
       "node_name": "2号无人艇",
-      "spec": {
+      "parent_parallel_id": "S_CLEAR",
+      "parent_parallel_meta": {
         "_auto_id": false,
+        "expanded_from_list": true,
+        "expected_branch_count": 2,
+        "list_template": {
+          "_auto_id": false,
+          "action": "command",
+          "args": {},
+          "category": "command",
+          "name": "执行: 清除全部故障",
+          "node_name": "${SELF_NODE}",
+          "operations": [
+            {
+              "_col": 5,
+              "_line": 21,
+              "action": "exec",
+              "args": {},
+              "category": "command",
+              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+            }
+          ],
+          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "step_id": "S_CLEAR",
+          "target_mode": "role",
+          "type": "task"
+        },
+        "raw_target": "[1号无人艇, 2号无人艇]"
+      },
+      "parent_parallel_name": "执行: 清除全部故障",
+      "spec": {
+        "_auto_id": true,
         "_col": 3,
-        "_line": 23,
+        "_line": 20,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "2号无人艇",
         "operations": [
           {
             "_col": 5,
-            "_line": 24,
+            "_line": 21,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "S_CLEAR",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障",
-        "step_id": "S2",
+        "step_id": "S_CLEAR__2",
         "target_mode": "role",
         "type": "task"
       },
       "stage": "环境准备",
-      "x": 420.0,
-      "y": 218.0
+      "x": 530.0,
+      "y": 134.0
     },
     {
       "id": "STAGE_集群基线状态核查",
@@ -180,7 +253,7 @@
       "label": "阶段：集群基线状态核查",
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 302.0
+      "y": 226.0
     },
     {
       "id": "P1_1",
@@ -195,7 +268,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 41,
+        "_line": 38,
         "assertion_id": "P1_1",
         "condition_text": "/岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /岸基指挥节点/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -215,11 +288,13 @@
           }
         },
         "expected": 1,
+        "group_kind": "parallel_group",
         "hold_ms": 0,
         "mode": "immediate",
         "name": "断言 /岸基指挥节点/被测软件/基础支撑软件/业务服务在线 == 1 && /岸基指挥节点/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "node_name": "岸基指挥节点",
         "op": "==",
+        "parent_step_id": "P1",
         "path": "/root/岸基指挥节点/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_1",
         "type": "assertion",
@@ -227,7 +302,7 @@
       },
       "stage": "集群基线状态核查",
       "x": -240.0,
-      "y": 380.0
+      "y": 304.0
     },
     {
       "id": "P1_2",
@@ -242,7 +317,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 42,
+        "_line": 39,
         "assertion_id": "P1_2",
         "condition_text": "/固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -262,11 +337,13 @@
           }
         },
         "expected": 1,
+        "group_kind": "parallel_group",
         "hold_ms": 0,
         "mode": "immediate",
         "name": "断言 /固定翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /固定翼无人机/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "node_name": "固定翼无人机",
         "op": "==",
+        "parent_step_id": "P1",
         "path": "/root/固定翼无人机/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_2",
         "type": "assertion",
@@ -274,7 +351,7 @@
       },
       "stage": "集群基线状态核查",
       "x": -20.0,
-      "y": 380.0
+      "y": 304.0
     },
     {
       "id": "P1_3",
@@ -289,7 +366,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 43,
+        "_line": 40,
         "assertion_id": "P1_3",
         "condition_text": "/多旋翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /多旋翼无人机/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -309,11 +386,13 @@
           }
         },
         "expected": 1,
+        "group_kind": "parallel_group",
         "hold_ms": 0,
         "mode": "immediate",
         "name": "断言 /多旋翼无人机/被测软件/基础支撑软件/业务服务在线 == 1 && /多旋翼无人机/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "node_name": "多旋翼无人机",
         "op": "==",
+        "parent_step_id": "P1",
         "path": "/root/多旋翼无人机/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_3",
         "type": "assertion",
@@ -321,7 +400,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 200.0,
-      "y": 380.0
+      "y": 304.0
     },
     {
       "id": "P1_4",
@@ -336,7 +415,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 44,
+        "_line": 41,
         "assertion_id": "P1_4",
         "condition_text": "/1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -356,11 +435,13 @@
           }
         },
         "expected": 1,
+        "group_kind": "parallel_group",
         "hold_ms": 0,
         "mode": "immediate",
         "name": "断言 /1号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /1号无人艇/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "node_name": "1号无人艇",
         "op": "==",
+        "parent_step_id": "P1",
         "path": "/root/1号无人艇/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_4",
         "type": "assertion",
@@ -368,7 +449,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 380.0
+      "y": 304.0
     },
     {
       "id": "P1_5",
@@ -383,7 +464,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 45,
+        "_line": 42,
         "assertion_id": "P1_5",
         "condition_text": "/2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -403,11 +484,13 @@
           }
         },
         "expected": 1,
+        "group_kind": "parallel_group",
         "hold_ms": 0,
         "mode": "immediate",
         "name": "断言 /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /2号无人艇/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "node_name": "2号无人艇",
         "op": "==",
+        "parent_step_id": "P1",
         "path": "/root/2号无人艇/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_5",
         "type": "assertion",
@@ -415,7 +498,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 640.0,
-      "y": 380.0
+      "y": 304.0
     },
     {
       "id": "P1_6",
@@ -430,7 +513,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 46,
+        "_line": 43,
         "assertion_id": "P1_6",
         "condition_text": "/3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -450,11 +533,13 @@
           }
         },
         "expected": 1,
+        "group_kind": "parallel_group",
         "hold_ms": 0,
         "mode": "immediate",
         "name": "断言 /3号无人艇/被测软件/基础支撑软件/业务服务在线 == 1 && /3号无人艇/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "node_name": "3号无人艇",
         "op": "==",
+        "parent_step_id": "P1",
         "path": "/root/3号无人艇/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_6",
         "type": "assertion",
@@ -462,7 +547,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 860.0,
-      "y": 380.0
+      "y": 304.0
     },
     {
       "id": "P1_7",
@@ -477,7 +562,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 47,
+        "_line": 44,
         "assertion_id": "P1_7",
         "condition_text": "/中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "condition_tree": {
@@ -497,11 +582,13 @@
           }
         },
         "expected": 1,
+        "group_kind": "parallel_group",
         "hold_ms": 0,
         "mode": "immediate",
         "name": "断言 /中继浮标节点/被测软件/基础支撑软件/业务服务在线 == 1 && /中继浮标节点/测试站组件/端口与接口状态/协议桥接状态 == \"在线已连接\"",
         "node_name": "中继浮标节点",
         "op": "==",
+        "parent_step_id": "P1",
         "path": "/root/中继浮标节点/被测软件/基础支撑软件/业务服务在线",
         "step_id": "P1_7",
         "type": "assertion",
@@ -509,7 +596,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 1080.0,
-      "y": 380.0
+      "y": 304.0
     },
     {
       "id": "E1",
@@ -519,7 +606,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 50,
+        "_line": 47,
         "assertion_id": "E1",
         "condition_text": "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 0 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表.#rowCount >= 0 && /多旋翼无人机/被测软件/业务功能服务/抵近光电查证/光电查证确认表.#rowCount >= 0 && /中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表.#rowCount >= 0",
         "condition_tree": {
@@ -571,7 +658,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 472.0
+      "y": 396.0
     },
     {
       "id": "E2",
@@ -581,7 +668,9 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 57,
+        "_line": 54,
+        "_tpl_node_ref": "${FAULT_NODE}",
+        "_tpl_path": "/root/${FAULT_NODE}/测试站组件/软件运行控制/执行CRMS语句",
         "action": "command",
         "args": {
           "sql_cmd": "RETRIEVE FROM /root/1号无人艇/协同任务/运行服务;"
@@ -592,7 +681,8 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 58,
+            "_line": 55,
+            "_tpl_path": "/root/${FAULT_NODE}/测试站组件/软件运行控制/执行CRMS语句",
             "action": "exec",
             "args": {
               "sql_cmd": "RETRIEVE FROM /root/1号无人艇/协同任务/运行服务;"
@@ -608,7 +698,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 556.0
+      "y": 480.0
     },
     {
       "id": "E3",
@@ -618,7 +708,16 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 61,
+        "_line": 58,
+        "_tpl_args": {
+          "delay_ms": 90,
+          "duration_ms": "${FAULT_DURATION}",
+          "jitter_ms": 15,
+          "loss_pct": 5.0,
+          "peer_node": "2号无人艇"
+        },
+        "_tpl_node_ref": "${FAULT_NODE}",
+        "_tpl_path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/注入网卡延迟与丢包",
         "action": "command",
         "args": {
           "delay_ms": 90,
@@ -633,7 +732,15 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 62,
+            "_line": 59,
+            "_tpl_args": {
+              "delay_ms": 90,
+              "duration_ms": "${FAULT_DURATION}",
+              "jitter_ms": 15,
+              "loss_pct": 5.0,
+              "peer_node": "2号无人艇"
+            },
+            "_tpl_path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/注入网卡延迟与丢包",
             "action": "exec",
             "args": {
               "delay_ms": 90,
@@ -653,7 +760,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 640.0
+      "y": 564.0
     },
     {
       "id": "E4",
@@ -663,7 +770,14 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 65,
+        "_line": 62,
+        "_tpl_condition_tree": {
+          "expected": 1,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数"
+        },
+        "_tpl_path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数",
         "assertion_id": "E4",
         "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
         "condition_tree": {
@@ -685,7 +799,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 724.0
+      "y": 648.0
     },
     {
       "id": "E5",
@@ -695,7 +809,26 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 66,
+        "_line": 63,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 0,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "正常",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/网卡故障规则状态"
+          }
+        },
+        "_tpl_path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数",
+        "_tpl_within": "${RECOVER_LIMIT}",
+        "after_step_id": "E3",
         "assertion_id": "E5",
         "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
         "condition_tree": {
@@ -727,7 +860,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 808.0
+      "y": 732.0
     },
     {
       "id": "E6",
@@ -737,7 +870,14 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 67,
+        "_line": 64,
+        "_tpl_condition_tree": {
+          "expected": 0,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数"
+        },
+        "_tpl_path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数",
         "assertion_id": "E6",
         "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0",
         "condition_tree": {
@@ -759,7 +899,7 @@
       },
       "stage": "集群基线状态核查",
       "x": 420.0,
-      "y": 892.0
+      "y": 816.0
     },
     {
       "id": "STAGE_环境清理",
@@ -767,7 +907,7 @@
       "label": "阶段：环境清理",
       "stage": "环境清理",
       "x": 420.0,
-      "y": 976.0
+      "y": 900.0
     },
     {
       "id": "C1",
@@ -777,7 +917,9 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 71,
+        "_line": 68,
+        "_tpl_node_ref": "${FAULT_NODE}",
+        "_tpl_path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/清除全部故障",
         "action": "command",
         "args": {},
         "category": "command",
@@ -786,7 +928,8 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 72,
+            "_line": 69,
+            "_tpl_path": "/root/${FAULT_NODE}/测试站组件/网络链路控制/清除全部故障",
             "action": "exec",
             "args": {},
             "category": "command",
@@ -800,7 +943,7 @@
       },
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1054.0
+      "y": 978.0
     }
   ],
   "parameters": [
@@ -811,12 +954,14 @@
     },
     {
       "kind": "param",
-      "name": "FAULT_DURATION_MS",
+      "name": "FAULT_DURATION",
+      "raw_duration": "2500ms",
       "value": 2500
     },
     {
       "kind": "param",
-      "name": "RECOVER_LIMIT_MS",
+      "name": "RECOVER_LIMIT",
+      "raw_duration": "4500ms",
       "value": 4500
     }
   ],
@@ -882,7 +1027,7 @@
     },
     {
       "_col": 3,
-      "_line": 29,
+      "_line": 26,
       "anchor_step_id": "",
       "cover_ms": 0,
       "cross_phase": false,
@@ -936,7 +1081,7 @@
     },
     {
       "_col": 3,
-      "_line": 29,
+      "_line": 26,
       "anchor_step_id": "",
       "cover_ms": 0,
       "lead_ms": 0,

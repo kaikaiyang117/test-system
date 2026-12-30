@@ -345,18 +345,22 @@ std::string formatConditionTreeInternal(const nlohmann::json& ctree,
     const std::string path = fmtPath(ctree.value("path", ""));
     const std::string op = ctree.value("op", "==");
     if (op == "abs_diff_le" && ctree.contains("expected") && ctree["expected"].is_object()) {
+        const nlohmann::json tol_v = ctree["expected"].contains("tolerance")
+            ? ctree["expected"]["tolerance"] : nlohmann::json(25.0);
         std::ostringstream oss;
         oss << "abs_diff(" << path << ", "
             << fmtPath(ctree["expected"].value("ref_path", "")) << ") <= "
-            << formatDslLiteral(ctree["expected"].value("tolerance", 25.0));
+            << formatDslLiteralWithParamTypes(tol_v, non_string_params);
         return oss.str();
     }
     if (op == "abs_diff_scalar_le" && ctree.contains("expected") && ctree["expected"].is_object()) {
+        const nlohmann::json tol_v = ctree["expected"].contains("tolerance")
+            ? ctree["expected"]["tolerance"] : nlohmann::json(5.0);
         std::ostringstream oss;
         oss << "abs_diff(" << path << ", "
             << formatDslLiteralWithParamTypes(ctree["expected"].value("ref_value", nlohmann::json(0.0)), non_string_params)
             << ") <= "
-            << formatDslLiteral(ctree["expected"].value("tolerance", 5.0));
+            << formatDslLiteralWithParamTypes(tol_v, non_string_params);
         return oss.str();
     }
     const std::string disp_op = (op == "=") ? "==" : op;
@@ -651,6 +655,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
     };
 
     std::unordered_map<std::string, nlohmann::json> param_table;
+    std::unordered_map<std::string, std::string> declared_duration_params;
     std::unordered_set<std::string> declared_roles;
     nlohmann::json role_list = nlohmann::json::array();
     nlohmann::json param_list = nlohmann::json::array();
@@ -703,6 +708,16 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             ref_part = raw.substr(0, raw.size() - 1);
             scale = 1000.0;
         }
+        if (ref_part.size() >= 4 && ref_part.rfind("${", 0) == 0 && ref_part.back() == '}') {
+            const std::string dname = ref_part.substr(2, ref_part.size() - 3);
+            auto dit = declared_duration_params.find(dname);
+            if (dit != declared_duration_params.end()) {
+                addDiag(ln, col, "error",
+                        "时长参数 [" + dname + "] 已声明时间单位 (" + dit->second +
+                        ")，引用时请直接写作 ${" + dname + "}，禁止重复拼接单位 (" + raw + ")");
+                return 0;
+            }
+        }
         nlohmann::json v = resolveParamRef(ref_part, ln, col);
         if (v.is_number()) {
             return static_cast<int64_t>(std::llround(v.get<double>() * scale));
@@ -727,6 +742,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             return ms;
         }
         if (ctx->PARAM_DURATION_LIT()) {
+            if (suppress_diags) return ctx->PARAM_DURATION_LIT()->getText();
             return evalParamDurationLit(ctx->PARAM_DURATION_LIT()->getText(), ln, col);
         }
         if (ctx->INTEGER()) {
@@ -763,6 +779,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             return ms;
         }
         if (ctx->PARAM_DURATION_LIT()) {
+            if (suppress_diags) return ctx->PARAM_DURATION_LIT()->getText();
             return evalParamDurationLit(ctx->PARAM_DURATION_LIT()->getText(), ln, col);
         }
         if (ctx->INTEGER()) {
@@ -809,12 +826,16 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
 
     // 1. Case header
     std::string case_name = "未命名测试用例";
+    std::string raw_case_name_str;
     if (auto* ch = script_ctx->caseHeader()) {
         auto [ln, col] = ctxLoc(ch);
         if (ch->STRING()) {
-            case_name = expandParamsInText(unquoteAndUnescape(ch->STRING()->getText()), ln, col);
+            raw_case_name_str = unquoteAndUnescape(ch->STRING()->getText());
         }
     }
+    std::unordered_set<std::string> declared_static_params;
+    std::unordered_set<std::string> all_declared_symbols;
+    nlohmann::json compiled_params_snap = nlohmann::json::object();
 
     // 2. First pass over top-level roleDecl and paramDecl in declaration order
     for (auto* te : script_ctx->topElement()) {
@@ -837,6 +858,8 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             }
             param_table[rname] = val;
             declared_roles.insert(rname);
+            all_declared_symbols.insert(rname);
+            compiled_params_snap[rname] = val;
             role_list.push_back({{"name", rname}, {"value", val}, {"_line", ln}, {"_col", col}});
             param_list.push_back({{"name", rname}, {"value", val}, {"kind", "role"}});
         } else if (auto* pctx = te->paramDecl()) {
@@ -860,8 +883,14 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 val = evalLiteralValue(pctx->literalValue());
             }
             param_table[pname] = val;
+            declared_static_params.insert(pname);
+            all_declared_symbols.insert(pname);
+            compiled_params_snap[pname] = val;
             nlohmann::json pobj = {{"name", pname}, {"value", val}, {"kind", "param"}};
-            if (!raw_dur.empty()) pobj["raw_duration"] = raw_dur;
+            if (!raw_dur.empty()) {
+                pobj["raw_duration"] = raw_dur;
+                declared_duration_params[pname] = raw_dur;
+            }
             param_list.push_back(std::move(pobj));
         }
     }
@@ -913,12 +942,65 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         }
     };
 
+    if (auto* ch = script_ctx->caseHeader()) {
+        auto [ln, col] = ctxLoc(ch);
+        if (!raw_case_name_str.empty()) {
+            case_name = expandParamsInText(raw_case_name_str, ln, col);
+        }
+    }
+
     for (auto* te : script_ctx->topElement()) {
         if (!te) continue;
         if (auto* sb = te->setupBlock()) prescanPhaseElements(sb->phaseElement());
         else if (auto* pb = te->phaseBlock()) prescanPhaseElements(pb->phaseElement());
         else if (auto* cb = te->cleanupBlock()) prescanPhaseElements(cb->phaseElement());
     }
+    for (const auto& rp : rebound_params) {
+        if (!rp.empty()) all_declared_symbols.insert(rp);
+    }
+
+    auto withMaskedAllSymbols = [&](auto&& fn) {
+        struct ParamBackup {
+            bool existed = false;
+            nlohmann::json old_val;
+        };
+        std::unordered_map<std::string, ParamBackup> saved;
+        for (const auto& sym : all_declared_symbols) {
+            if (sym.empty()) continue;
+            auto it = param_table.find(sym);
+            if (it != param_table.end()) {
+                saved[sym] = {true, it->second};
+            } else {
+                saved[sym] = {false, nullptr};
+            }
+            param_table[sym] = "${" + sym + "}";
+        }
+        const bool prev_suppress = suppress_diags;
+        suppress_diags = true;
+        auto restore = [&]() {
+            suppress_diags = prev_suppress;
+            for (const auto& [k, bk] : saved) {
+                if (bk.existed) param_table[k] = bk.old_val;
+                else param_table.erase(k);
+            }
+        };
+        try {
+            fn();
+        } catch (...) {
+            restore();
+            throw;
+        }
+        restore();
+    };
+
+    auto hasAnyParamPlaceholderJson = [&](const nlohmann::json& j) -> bool {
+        std::set<std::string> found;
+        collectReferencedReboundParamsInJson(j, all_declared_symbols, found);
+        return !found.empty();
+    };
+    auto hasAnyParamPlaceholderStr = [&](const std::string& s) -> bool {
+        return !findReboundParamsInStr(s, all_declared_symbols).empty();
+    };
 
     auto withMaskedReboundParams = [&](auto&& fn) {
         struct ParamBackup {
@@ -1023,6 +1105,57 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         return 0;
     };
 
+    auto rawDurationToken = [&](thesis_dsl::TestFlowDSLParser::DurationValContext* ctx) -> std::string {
+        if (!ctx) return "";
+        if (ctx->PARAM_DURATION_LIT() || ctx->PARAM_REF()) {
+            return ctx->getText();
+        }
+        if (ctx->IDENT()) {
+            std::string id = ctx->IDENT()->getText();
+            if (all_declared_symbols.count(id) > 0) return "${" + id + "}";
+        }
+        return "";
+    };
+
+    auto evalScalarNumberJson = [&](thesis_dsl::TestFlowDSLParser::ScalarNumberContext* ctx) -> nlohmann::json {
+        if (!ctx) return 0.0;
+        if (suppress_diags) {
+            if (ctx->PARAM_REF()) {
+                return ctx->PARAM_REF()->getText();
+            }
+            if (ctx->IDENT()) {
+                std::string id = ctx->IDENT()->getText();
+                if (all_declared_symbols.count(id) > 0) return "${" + id + "}";
+            }
+        }
+        auto [ln, col] = ctxLoc(ctx);
+        if (ctx->FLOAT() || ctx->INTEGER()) {
+            try { return std::stod(ctx->getText()); } catch (...) { return 0.0; }
+        }
+        if (ctx->PARAM_REF()) {
+            nlohmann::json v = resolveParamRef(ctx->PARAM_REF()->getText(), ln, col);
+            if (v.is_number()) return v.get<double>();
+            try { return std::stod(jsonScalarToPlainStr(v)); } catch (...) {
+                addDiag(ln, col, "error", "阈值参数必须为数值: " + ctx->PARAM_REF()->getText());
+                return 0.0;
+            }
+        }
+        if (ctx->IDENT()) {
+            std::string id = ctx->IDENT()->getText();
+            auto it = param_table.find(id);
+            if (it == param_table.end()) {
+                addDiag(ln, col, "error", "引用了未定义的阈值参数: " + id);
+                return 0.0;
+            }
+            if (it->second.is_number()) return it->second.get<double>();
+            try { return std::stod(jsonScalarToPlainStr(it->second)); } catch (...) {
+                addDiag(ln, col, "error", "阈值参数 [" + id + "] 必须为数值");
+                return 0.0;
+            }
+        }
+        return 0.0;
+    };
+
     auto evalScalarNumber = [&](thesis_dsl::TestFlowDSLParser::ScalarNumberContext* ctx) -> double {
         if (!ctx) return 0.0;
         auto [ln, col] = ctxLoc(ctx);
@@ -1076,10 +1209,18 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                         addDiag(ln, col, "error", "角色或节点列表 [" + pname + "] 不能为空数组");
                     }
                     for (const auto& elem : pv) {
-                        out.push_back({jsonScalarToPlainStr(elem), raw_tok, pname});
+                        if (!elem.is_string() || elem.get<std::string>().empty()) {
+                            addDiag(ln, col, "error",
+                                    "目标主机列表 [" + pname + "] 元素类型错误：必须为非空节点名称字符串");
+                        } else {
+                            out.push_back({elem.get<std::string>(), raw_tok, pname});
+                        }
                     }
+                } else if (pv.is_string() && !pv.get<std::string>().empty()) {
+                    out.push_back({pv.get<std::string>(), raw_tok, ""});
                 } else {
-                    out.push_back({jsonScalarToPlainStr(pv), raw_tok, ""});
+                    addDiag(ln, col, "error",
+                            "目标主机引用 [" + raw_tok + "] 类型错误：必须为节点名称字符串或主机列表");
                 }
             } else if (nr->STRING()) {
                 std::string raw_tok = unquoteAndUnescape(nr->STRING()->getText());
@@ -1096,10 +1237,18 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                             addDiag(ln, col, "error", "角色或节点列表 [" + id + "] 不能为空数组");
                         }
                         for (const auto& elem : it->second) {
-                            out.push_back({jsonScalarToPlainStr(elem), raw_tok, id});
+                            if (!elem.is_string() || elem.get<std::string>().empty()) {
+                                addDiag(ln, col, "error",
+                                        "目标主机列表 [" + id + "] 元素类型错误：必须为非空节点名称字符串");
+                            } else {
+                                out.push_back({elem.get<std::string>(), raw_tok, id});
+                            }
                         }
+                    } else if (it->second.is_string() && !it->second.get<std::string>().empty()) {
+                        out.push_back({it->second.get<std::string>(), raw_tok, ""});
                     } else {
-                        out.push_back({jsonScalarToPlainStr(it->second), raw_tok, ""});
+                        addDiag(ln, col, "error",
+                                "目标主机引用 [" + id + "] 类型错误：必须为节点名称字符串或主机列表");
                     }
                 } else {
                     if (out_raw_tokens) out_raw_tokens->push_back(id);
@@ -1231,7 +1380,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 if (auto* diff = dynamic_cast<thesis_dsl::TestFlowDSLParser::CondAbsDiffContext*>(atom)) {
                     auto* op0 = diff->exprOperand(0);
                     auto* op1 = diff->exprOperand(1);
-                    double tol = evalScalarNumber(diff->scalarNumber());
+                    nlohmann::json tol = evalScalarNumberJson(diff->scalarNumber());
                     if (op0 && op0->pathExpr() && op1 && op1->pathExpr()) {
                         auto lhs_list = resolvePathExprToList(op0->pathExpr(), task_local_node);
                         std::string rhs = evalSinglePathExpr(op1->pathExpr(), task_local_node);
@@ -1401,12 +1550,15 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             auto [oln, ocol] = ctxLoc(lop);
             if (auto* wop = dynamic_cast<thesis_dsl::TestFlowDSLParser::LocalWaitOpContext*>(lop)) {
                 int64_t ms = evalDurationMs(wop->durationVal());
-                ops.push_back({
+                nlohmann::json w_op = {
                     {"_line", oln},
                     {"_col", ocol},
                     {"action", "wait"},
                     {"duration_ms", ms}
-                });
+                };
+                std::string tdur = rawDurationToken(wop->durationVal());
+                if (!tdur.empty()) w_op["_tpl_duration"] = tdur;
+                ops.push_back(std::move(w_op));
                 continue;
             }
             if (auto* eop = dynamic_cast<thesis_dsl::TestFlowDSLParser::LocalExecOpContext*>(lop)) {
@@ -1450,6 +1602,30 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     nlohmann::json gtree = buildConditionTreeScoped(eop->conditionExpr(), member_node);
                     op_obj["guard_condition_tree"] = gtree;
                     op_obj["guard_condition_text"] = localizeConditionPathsForNode(gtree, member_node, {});
+                }
+
+                if (!all_declared_symbols.empty()) {
+                    withMaskedAllSymbols([&]() {
+                        std::string eff_tpl_node = (!raw_node_ref.empty() && hasAnyParamPlaceholderStr(raw_node_ref))
+                            ? raw_node_ref
+                            : member_node;
+                        std::string tpl_p = evalSinglePathExpr(eop->pathExpr(), eff_tpl_node);
+                        if (hasAnyParamPlaceholderStr(tpl_p)) {
+                            op_obj["_tpl_path"] = tpl_p;
+                        }
+                        if (eop->jsonObject()) {
+                            nlohmann::json tpl_a = evalJsonObject(eop->jsonObject());
+                            if (hasAnyParamPlaceholderJson(tpl_a)) {
+                                op_obj["_tpl_args"] = std::move(tpl_a);
+                            }
+                        }
+                        if (eop->GUARD_KW() && eop->conditionExpr()) {
+                            nlohmann::json tpl_gt = buildConditionTreeScoped(eop->conditionExpr(), eff_tpl_node);
+                            if (hasAnyParamPlaceholderJson(tpl_gt)) {
+                                op_obj["_tpl_guard_condition_tree"] = std::move(tpl_gt);
+                            }
+                        }
+                    });
                 }
 
                 if (!is_template && !rebound_params.empty()) {
@@ -1523,25 +1699,54 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         if (ops.size() == 1) {
             if (ops[0].contains("_raw_path")) task_obj["_raw_path"] = ops[0]["_raw_path"];
             if (ops[0].contains("_raw_args")) task_obj["_raw_args"] = ops[0]["_raw_args"];
+            if (ops[0].contains("_tpl_path")) task_obj["_tpl_path"] = ops[0]["_tpl_path"];
+            if (ops[0].contains("_tpl_args")) task_obj["_tpl_args"] = ops[0]["_tpl_args"];
+            if (ops[0].contains("_tpl_duration")) task_obj["_tpl_duration"] = ops[0]["_tpl_duration"];
+            if (ops[0].contains("_tpl_guard_condition_tree")) {
+                task_obj["_tpl_gate_condition_tree"] = ops[0]["_tpl_guard_condition_tree"];
+            }
         }
 
+        bool seen_tw = false, seen_sync = false, seen_item = false;
         for (auto* cl : tb->taskClause()) {
             if (!cl) continue;
+            auto [cln, ccol] = ctxLoc(cl);
             if (cl->WINDOW_KW() && cl->durationVal().size() >= 2) {
+                if (seen_tw && !is_template) addDiag(cln, ccol, "error", "任务 [" + sid + "] 重复声明了 window 子句");
+                seen_tw = true;
                 int64_t lo = evalDurationMs(cl->durationVal(0));
                 int64_t hi = evalDurationMs(cl->durationVal(1));
                 std::string ref_id = cl->stepId() ? cl->stepId()->getText() : "";
-                task_obj["time_window"] = {
+                nlohmann::json tw = {
                     {"at_least_ms", lo},
                     {"at_most_ms", hi},
                     {"after_step_id", ref_id}
                 };
+                std::string tlo = rawDurationToken(cl->durationVal(0));
+                std::string thi = rawDurationToken(cl->durationVal(1));
+                if (!tlo.empty()) tw["_tpl_at_least"] = tlo;
+                if (!thi.empty()) tw["_tpl_at_most"] = thi;
+                task_obj["time_window"] = std::move(tw);
+            } else if (cl->SYNC_KW() && !cl->durationVal().empty()) {
+                if (seen_sync && !is_template) addDiag(cln, ccol, "error", "任务 [" + sid + "] 重复声明了 sync 子句");
+                seen_sync = true;
+                task_obj["sync_tolerance_ms"] = evalDurationMs(cl->durationVal(0));
+                std::string ts = rawDurationToken(cl->durationVal(0));
+                if (!ts.empty()) task_obj["_tpl_sync"] = ts;
             } else if (cl->ITEM_KW() && cl->STRING()) {
-                task_obj["test_item"] = expandParamsInText(unquoteAndUnescape(cl->STRING()->getText()), ln, col);
+                if (seen_item && !is_template) addDiag(cln, ccol, "error", "任务 [" + sid + "] 重复声明了 item 子句");
+                seen_item = true;
+                std::string raw_it = unquoteAndUnescape(cl->STRING()->getText());
+                task_obj["test_item"] = expandParamsInText(raw_it, ln, col);
+                if (hasAnyParamPlaceholderStr(raw_it)) task_obj["_tpl_item"] = raw_it;
             }
         }
 
         applyOptionalScope(task_obj, pctx.opt);
+
+        if (!is_template && !raw_node_ref.empty() && hasAnyParamPlaceholderStr(raw_node_ref)) {
+            task_obj["_tpl_node_ref"] = raw_node_ref;
+        }
 
         if (!is_template && !rebound_params.empty()) {
             if (pctx.target_mode != "host" && !raw_node_ref.empty() &&
@@ -1568,9 +1773,11 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         if (targets.empty()) targets.push_back({"", "", ""});
 
         int64_t sync_tol_ms = -1;
+        std::string sync_tpl_tok;
         for (auto* cl : tb->taskClause()) {
             if (cl && cl->SYNC_KW() && !cl->durationVal().empty()) {
                 sync_tol_ms = evalDurationMs(cl->durationVal(0));
+                sync_tpl_tok = rawDurationToken(cl->durationVal(0));
             }
         }
 
@@ -1615,7 +1822,10 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             const auto& m = targets[idx];
             const std::string b_sid = sid + "__" + std::to_string(idx + 1);
             const std::string br_raw_ref = m.list_param_name.empty() ? m.raw_ref : "";
-            branches.push_back(compileSingleNodeTask(tb, b_sid, true, m.node_name, m.list_param_name, br_raw_ref, false, pctx));
+            nlohmann::json br_item = compileSingleNodeTask(tb, b_sid, true, m.node_name, m.list_param_name, br_raw_ref, false, pctx);
+            br_item["parent_step_id"] = sid;
+            br_item["group_kind"] = "multi_host_task";
+            branches.push_back(std::move(br_item));
         }
 
         nlohmann::json par_item = {
@@ -1632,9 +1842,11 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         };
         if (sync_tol_ms >= 0) {
             par_item["sync_tolerance_ms"] = sync_tol_ms;
+            if (!sync_tpl_tok.empty()) par_item["_tpl_sync"] = sync_tpl_tok;
         }
         if (tpl.contains("time_window")) par_item["time_window"] = tpl["time_window"];
         if (tpl.contains("test_item")) par_item["test_item"] = tpl["test_item"];
+        if (tpl.contains("_tpl_item")) par_item["_tpl_item"] = tpl["_tpl_item"];
         applyOptionalScope(par_item, pctx.opt);
         finalizeBoundRebindParams(par_item);
         return par_item;
@@ -1664,6 +1876,13 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             auto [ln, col] = ctxLoc(ra);
             std::string sid = "RET_" + std::to_string(auto_retrieve_seq++);
             std::string tvar = ra->IDENT()->getText();
+            if (declared_static_params.count(tvar) > 0) {
+                addDiag(ln, col, "error",
+                        "禁止使用 retrieve 覆盖静态常量参数 [" + tvar + "]，运行期动态绑定变量须声明为 role");
+            } else if (declared_roles.count(tvar) == 0) {
+                addDiag(ln, col, "error",
+                        "retrieve 目标变量 [" + tvar + "] 未在脚本头部声明为 role");
+            }
             std::string spath = evalSinglePathExpr(ra->pathExpr(), "");
             std::string owner = AssertionEvaluator::extractOwnerNodeFromPath(spath);
             const bool is_role = (declared_roles.count(tvar) > 0);
@@ -1682,6 +1901,12 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"target_mode", pctx.target_mode},
                 {"path", spath}
             };
+            if (!all_declared_symbols.empty()) {
+                withMaskedAllSymbols([&]() {
+                    std::string tpl_p = evalSinglePathExpr(ra->pathExpr(), "");
+                    if (hasAnyParamPlaceholderStr(tpl_p)) robj["_tpl_path"] = tpl_p;
+                });
+            }
             if (!rebound_params.empty()) {
                 withMaskedReboundParams([&]() {
                     std::string raw_p = evalSinglePathExpr(ra->pathExpr(), "");
@@ -1713,24 +1938,51 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
 
             bool has_within = false;
             bool has_hold = false;
+            bool has_observe = false;
+            bool has_after = false;
+            bool has_item = false;
             int64_t within_ms = 0;
             int64_t hold_ms = 0;
             int64_t ext_obs_ms = 0;
+            std::string after_step_id;
             std::string explicit_item;
+            std::string tpl_within, tpl_hold, tpl_observe, tpl_item;
 
             for (auto* cl : as->assertClause()) {
                 if (!cl) continue;
-                if (cl->WITHIN_KW() && cl->durationVal()) {
+                auto [cln, ccol] = ctxLoc(cl);
+                if (cl->AFTER_KW() && cl->stepId()) {
+                    if (has_after) addDiag(cln, ccol, "error", "断言 [" + sid + "] 重复声明了 after 时间参考子句");
+                    has_after = true;
+                    after_step_id = cl->stepId()->getText();
+                } else if (cl->WITHIN_KW() && cl->durationVal()) {
+                    if (has_within) addDiag(cln, ccol, "error", "断言 [" + sid + "] 重复声明了 within 子句");
                     has_within = true;
                     within_ms = evalDurationMs(cl->durationVal());
+                    tpl_within = rawDurationToken(cl->durationVal());
                 } else if (cl->HOLD_KW() && cl->durationVal()) {
+                    if (has_hold) addDiag(cln, ccol, "error", "断言 [" + sid + "] 重复声明了 hold 子句");
                     has_hold = true;
                     hold_ms = evalDurationMs(cl->durationVal());
+                    tpl_hold = rawDurationToken(cl->durationVal());
                 } else if (cl->OBSERVE_KW() && cl->durationVal()) {
+                    if (has_observe) addDiag(cln, ccol, "error", "断言 [" + sid + "] 重复声明了 observe 子句");
+                    has_observe = true;
                     ext_obs_ms = evalDurationMs(cl->durationVal());
+                    tpl_observe = rawDurationToken(cl->durationVal());
                 } else if (cl->ITEM_KW() && cl->STRING()) {
-                    explicit_item = expandParamsInText(unquoteAndUnescape(cl->STRING()->getText()), ln, col);
+                    if (has_item) addDiag(cln, ccol, "error", "断言 [" + sid + "] 重复声明了 item 子句");
+                    has_item = true;
+                    std::string raw_it = unquoteAndUnescape(cl->STRING()->getText());
+                    explicit_item = expandParamsInText(raw_it, ln, col);
+                    if (hasAnyParamPlaceholderStr(raw_it)) tpl_item = raw_it;
                 }
+            }
+            if (has_observe && !has_within) {
+                addDiag(ln, col, "error", "断言 [" + sid + "] 声明 observe 扩展观察期时必须同时指定 within 业务截止时限");
+            }
+            if (has_after && !has_within) {
+                addDiag(ln, col, "error", "断言 [" + sid + "] 声明 after 时间参考事件时必须同时指定 within 业务截止时限");
             }
 
             std::string mode = "immediate";
@@ -1760,6 +2012,9 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"within_ms", within_ms},
                 {"hold_ms", hold_ms}
             };
+            if (!after_step_id.empty()) {
+                aobj["after_step_id"] = after_step_id;
+            }
             if (ext_obs_ms > 0) {
                 aobj["extended_observe_ms"] = ext_obs_ms;
             }
@@ -1767,8 +2022,24 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 aobj["test_item"] = explicit_item;
                 aobj["_explicit_item"] = true;
             }
+            if (!tpl_within.empty()) aobj["_tpl_within"] = tpl_within;
+            if (!tpl_hold.empty()) aobj["_tpl_hold"] = tpl_hold;
+            if (!tpl_observe.empty()) aobj["_tpl_observe"] = tpl_observe;
+            if (!tpl_item.empty()) aobj["_tpl_item"] = tpl_item;
 
             applyOptionalScope(aobj, pctx.opt);
+
+            if (!all_declared_symbols.empty()) {
+                withMaskedAllSymbols([&]() {
+                    nlohmann::json tpl_ctree = buildConditionTreeScoped(as->conditionExpr(), "");
+                    if (hasAnyParamPlaceholderJson(tpl_ctree)) {
+                        aobj["_tpl_condition_tree"] = tpl_ctree;
+                        nlohmann::json tpl_leaf = extractFirstCompareLeaf(tpl_ctree);
+                        std::string tlp = tpl_leaf.value("path", "");
+                        if (hasAnyParamPlaceholderStr(tlp)) aobj["_tpl_path"] = tlp;
+                    }
+                });
+            }
 
             if (!rebound_params.empty()) {
                 withMaskedReboundParams([&]() {
@@ -1807,6 +2078,8 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     {"action", "wait"},
                     {"duration_ms", ms}
                 };
+                std::string tdur = rawDurationToken(wf->durationVal());
+                if (!tdur.empty()) wobj["_tpl_duration"] = tdur;
                 applyOptionalScope(wobj, pctx.opt);
                 out_arr.push_back(std::move(wobj));
                 return;
@@ -1837,7 +2110,22 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     {"expected", first_leaf.value("expected", nlohmann::json(true))},
                     {"timeout_ms", tmo}
                 };
+                if (wc->durationVal()) {
+                    std::string ttmo = rawDurationToken(wc->durationVal());
+                    if (!ttmo.empty()) wobj["_tpl_timeout"] = ttmo;
+                }
                 applyOptionalScope(wobj, pctx.opt);
+                if (!all_declared_symbols.empty()) {
+                    withMaskedAllSymbols([&]() {
+                        nlohmann::json tpl_ctree = buildConditionTreeScoped(wc->conditionExpr(), "");
+                        if (hasAnyParamPlaceholderJson(tpl_ctree)) {
+                            wobj["_tpl_condition_tree"] = tpl_ctree;
+                            nlohmann::json tpl_leaf = extractFirstCompareLeaf(tpl_ctree);
+                            std::string tlp = tpl_leaf.value("path", "");
+                            if (hasAnyParamPlaceholderStr(tlp)) wobj["_tpl_path"] = tlp;
+                        }
+                    });
+                }
                 if (!rebound_params.empty()) {
                     withMaskedReboundParams([&]() {
                         nlohmann::json raw_ctree = buildConditionTreeScoped(wc->conditionExpr(), "");
@@ -1875,8 +2163,15 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             for (auto& ch : raw_children) {
                 if (ch.value("type", "") == "parallel" && ch.value("expanded_from_list", false) &&
                     ch.contains("branches") && ch["branches"].is_array()) {
-                    for (auto& sub_b : ch["branches"]) branches.push_back(std::move(sub_b));
+                    for (auto& sub_b : ch["branches"]) {
+                        sub_b["_expanded_from_task"] = ch.value("step_id", "");
+                        sub_b["parent_step_id"] = pid;
+                        sub_b["group_kind"] = "parallel_group";
+                        branches.push_back(std::move(sub_b));
+                    }
                 } else {
+                    ch["parent_step_id"] = pid;
+                    ch["group_kind"] = "parallel_group";
                     branches.push_back(std::move(ch));
                 }
             }
@@ -1890,17 +2185,34 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"type", "parallel"},
                 {"branches", std::move(branches)}
             };
+            bool p_seen_sync = false, p_seen_win = false, p_seen_item = false;
             for (auto* cl : pb->parallelClause()) {
                 if (!cl) continue;
+                auto [cln, ccol] = ctxLoc(cl);
                 if (cl->SYNC_KW() && !cl->durationVal().empty()) {
+                    if (p_seen_sync) addDiag(cln, ccol, "error", "并发块 [" + pid + "] 重复声明了 sync 子句");
+                    p_seen_sync = true;
                     pobj["sync_tolerance_ms"] = evalDurationMs(cl->durationVal(0));
+                    std::string ts = rawDurationToken(cl->durationVal(0));
+                    if (!ts.empty()) pobj["_tpl_sync"] = ts;
                 } else if (cl->WINDOW_KW() && cl->durationVal().size() >= 2) {
+                    if (p_seen_win) addDiag(cln, ccol, "error", "并发块 [" + pid + "] 重复声明了 window 子句");
+                    p_seen_win = true;
                     int64_t lo = evalDurationMs(cl->durationVal(0));
                     int64_t hi = evalDurationMs(cl->durationVal(1));
                     std::string ref_id = cl->stepId() ? cl->stepId()->getText() : "";
-                    pobj["time_window"] = {{"at_least_ms", lo}, {"at_most_ms", hi}, {"after_step_id", ref_id}};
+                    nlohmann::json tw = {{"at_least_ms", lo}, {"at_most_ms", hi}, {"after_step_id", ref_id}};
+                    std::string tlo = rawDurationToken(cl->durationVal(0));
+                    std::string thi = rawDurationToken(cl->durationVal(1));
+                    if (!tlo.empty()) tw["_tpl_at_least"] = tlo;
+                    if (!thi.empty()) tw["_tpl_at_most"] = thi;
+                    pobj["time_window"] = std::move(tw);
                 } else if (cl->ITEM_KW() && cl->STRING()) {
-                    pobj["test_item"] = expandParamsInText(unquoteAndUnescape(cl->STRING()->getText()), ln, col);
+                    if (p_seen_item) addDiag(cln, ccol, "error", "并发块 [" + pid + "] 重复声明了 item 子句");
+                    p_seen_item = true;
+                    std::string raw_it = unquoteAndUnescape(cl->STRING()->getText());
+                    pobj["test_item"] = expandParamsInText(raw_it, ln, col);
+                    if (hasAnyParamPlaceholderStr(raw_it)) pobj["_tpl_item"] = raw_it;
                 }
             }
             applyOptionalScope(pobj, pctx.opt);
@@ -1953,6 +2265,14 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     {"then_items", std::move(then_items)},
                     {"else_items", std::move(else_items)}
                 };
+                if (!all_declared_symbols.empty()) {
+                    withMaskedAllSymbols([&]() {
+                        nlohmann::json tpl_ctree = buildConditionTreeScoped(ictx->conditionExpr(), "");
+                        if (hasAnyParamPlaceholderJson(tpl_ctree)) {
+                            if_obj["_tpl_condition_tree"] = tpl_ctree;
+                        }
+                    });
+                }
                 if (!rebound_params.empty()) {
                     withMaskedReboundParams([&]() {
                         nlohmann::json raw_ctree = buildConditionTreeScoped(ictx->conditionExpr(), "");
@@ -1999,25 +2319,48 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         std::string stop_ctext;
         thesis_dsl::TestFlowDSLParser::ConditionExprContext* stop_cond_ctx = nullptr;
 
+        std::string tpl_period, tpl_lead, tpl_cover, tpl_setup_budget;
+        bool s_seen_p = false, s_seen_st = false, s_seen_d = false, s_seen_sb = false, s_seen_w = false, s_seen_u = false;
         for (auto* cl : sub->subClause()) {
             if (!cl) continue;
+            auto [cln, ccol] = ctxLoc(cl);
             if (cl->PERIOD_KW() && !cl->durationVal().empty()) {
+                if (s_seen_p) addDiag(cln, ccol, "error", "订阅 [" + base_sub_id + "] 重复声明了 period 子句");
+                s_seen_p = true;
                 period_ms = evalDurationMs(cl->durationVal(0));
+                tpl_period = rawDurationToken(cl->durationVal(0));
             } else if (cl->START_KW() && !cl->durationVal().empty()) {
+                if (s_seen_st) addDiag(cln, ccol, "error", "订阅 [" + base_sub_id + "] 重复声明了 start...before 子句");
+                s_seen_st = true;
                 lead_ms = evalDurationMs(cl->durationVal(0));
+                tpl_lead = rawDurationToken(cl->durationVal(0));
                 if (cl->stepId()) anchor_step_id = cl->stepId()->getText();
             } else if (cl->DURATION_KW() && !cl->durationVal().empty()) {
+                if (s_seen_d) addDiag(cln, ccol, "error", "订阅 [" + base_sub_id + "] 重复声明了 duration 子句");
+                s_seen_d = true;
                 cover_ms = evalDurationMs(cl->durationVal(0));
+                tpl_cover = rawDurationToken(cl->durationVal(0));
             } else if (cl->SETUP_BUDGET_KW() && !cl->durationVal().empty()) {
+                if (s_seen_sb) addDiag(cln, ccol, "error", "订阅 [" + base_sub_id + "] 重复声明了 setup_budget 子句");
+                s_seen_sb = true;
                 setup_budget_ms = evalDurationMs(cl->durationVal(0));
+                tpl_setup_budget = rawDurationToken(cl->durationVal(0));
             } else if (cl->WINDOW_KW() && cl->durationVal().size() >= 2) {
+                if (s_seen_w) addDiag(cln, ccol, "error", "订阅 [" + base_sub_id + "] 重复声明了 window 子句");
+                s_seen_w = true;
                 has_window = true;
                 tw_obj = {
                     {"at_least_ms", evalDurationMs(cl->durationVal(0))},
                     {"at_most_ms", evalDurationMs(cl->durationVal(1))},
                     {"after_step_id", cl->stepId() ? cl->stepId()->getText() : ""}
                 };
+                std::string tlo = rawDurationToken(cl->durationVal(0));
+                std::string thi = rawDurationToken(cl->durationVal(1));
+                if (!tlo.empty()) tw_obj["_tpl_at_least"] = tlo;
+                if (!thi.empty()) tw_obj["_tpl_at_most"] = thi;
             } else if (cl->UNTIL_KW() && cl->conditionExpr()) {
+                if (s_seen_u) addDiag(cln, ccol, "error", "订阅 [" + base_sub_id + "] 重复声明了 until 子句");
+                s_seen_u = true;
                 stop_cond_ctx = cl->conditionExpr();
                 stop_ctree = buildConditionTreeScoped(stop_cond_ctx, "");
                 stop_ctext = formatConditionTree(stop_ctree);
@@ -2062,6 +2405,16 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
             {"stop_condition_text", stop_ctext}
         };
         if (has_window) v2_rec["time_window"] = tw_obj;
+        if (!tpl_period.empty()) v2_rec["_tpl_period"] = tpl_period;
+        if (!tpl_lead.empty()) v2_rec["_tpl_lead"] = tpl_lead;
+        if (!tpl_cover.empty()) v2_rec["_tpl_cover"] = tpl_cover;
+        if (!tpl_setup_budget.empty()) v2_rec["_tpl_setup_budget"] = tpl_setup_budget;
+        if (stop_cond_ctx && !all_declared_symbols.empty()) {
+            withMaskedAllSymbols([&]() {
+                nlohmann::json tpl_stop = buildConditionTreeScoped(stop_cond_ctx, "");
+                if (hasAnyParamPlaceholderJson(tpl_stop)) v2_rec["_tpl_stop_condition_tree"] = tpl_stop;
+            });
+        }
         subscriptions_v2.push_back(std::move(v2_rec));
 
         std::vector<std::string> attr_paths;
@@ -2113,6 +2466,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                 {"stop_condition_tree", stop_ctree},
                 {"stop_condition_text", stop_ctext}
             };
+            if (has_window) sr_obj["time_window"] = tw_obj;
             if (!rebound_params.empty()) {
                 std::set<std::string> sr_bound;
                 collectReferencedReboundParamsInJson(raw_nodes, rebound_params, sr_bound);
@@ -2195,11 +2549,19 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
 
         std::string target_mode = "role";
         int64_t budget_ms = -1;
+        std::string tpl_budget;
+        bool seen_budget = false, seen_target = false;
         for (auto* cl : clauses) {
             if (!cl) continue;
+            auto [cln, ccol] = ctxLoc(cl);
             if (cl->BUDGET_KW() && cl->durationVal()) {
+                if (seen_budget) addDiag(cln, ccol, "error", "阶段 [" + pname + "] 重复声明了 budget 子句");
+                seen_budget = true;
                 budget_ms = evalDurationMs(cl->durationVal());
+                tpl_budget = rawDurationToken(cl->durationVal());
             } else if (cl->TARGET_KW()) {
+                if (seen_target) addDiag(cln, ccol, "error", "阶段 [" + pname + "] 重复声明了 target 子句");
+                seen_target = true;
                 target_mode = cl->HOST_KW() ? "host" : "role";
             }
         }
@@ -2213,6 +2575,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         if (budget_ms > 0) {
             stage_budgets[pname] = budget_ms;
             pmeta["budget_ms"] = budget_ms;
+            if (!tpl_budget.empty()) pmeta["_tpl_budget"] = tpl_budget;
         }
         phases_meta.push_back(std::move(pmeta));
 
@@ -2254,6 +2617,16 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
                     {"max_triggers", 1},
                     {"actions", std::move(actions)}
                 };
+                if (wd->durationVal()) {
+                    std::string td = rawDurationToken(wd->durationVal());
+                    if (!td.empty()) ew_obj["_tpl_delay"] = td;
+                }
+                if (!all_declared_symbols.empty()) {
+                    withMaskedAllSymbols([&]() {
+                        nlohmann::json tpl_ctree = buildConditionTreeScoped(wd->conditionExpr(), "");
+                        if (hasAnyParamPlaceholderJson(tpl_ctree)) ew_obj["_tpl_condition_tree"] = tpl_ctree;
+                    });
+                }
                 if (!rebound_params.empty()) {
                     withMaskedReboundParams([&]() {
                         nlohmann::json raw_ctree = buildConditionTreeScoped(wd->conditionExpr(), "");
@@ -2316,6 +2689,15 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
         }
     }
 
+    std::size_t total_phase_items = 0;
+    for (auto it = stages.begin(); it != stages.end(); ++it) {
+        if (it.value().is_array()) total_phase_items += it.value().size();
+    }
+    if (phase_order.empty() ||
+        (total_phase_items == 0 && subscriptions_v2.empty() && event_watchers.empty())) {
+        addDiag(1, 1, "error", "测试脚本为空或未定义任何有效的测试阶段与测试操作");
+    }
+
     // Ensure standard keys exist in stages / table_subscriptions for consumers checking them
     for (const char* std_key : {"环境准备", "测试执行", "环境清理"}) {
         if (!stages.contains(std_key)) stages[std_key] = nlohmann::json::array();
@@ -2324,6 +2706,7 @@ CompileResult ScriptCompiler::compileDsl(const std::string& dsl_text,
 
     res.spec = {
         {"case_name", case_name},
+        {"_compiled_params", compiled_params_snap},
         {"roles", std::move(role_list)},
         {"parameters", std::move(param_list)},
         {"phase_order", std::move(phase_order)},
@@ -2425,8 +2808,8 @@ nlohmann::json ScriptCompiler::buildFlowGraphFromSpec(const nlohmann::json& spec
                 const double spacing = (depth > 0) ? 175.0 : 220.0;
                 const double start_x = center_x - spacing * static_cast<double>(n - 1) / 2.0;
                 nlohmann::json par_meta = nlohmann::json::object();
-                for (const char* mk : {"sync_tolerance_ms", "time_window", "test_item", "optional",
-                                       "pair_id", "_auto_id", "_bound_rebind_params",
+                for (const char* mk : {"sync_tolerance_ms", "_tpl_sync", "time_window", "test_item",
+                                       "_tpl_item", "optional", "pair_id", "_auto_id", "_bound_rebind_params",
                                        "expanded_from_list", "raw_target", "list_template"}) {
                     if (item.contains(mk)) {
                         par_meta[mk] = item[mk];
@@ -2611,6 +2994,7 @@ nlohmann::json ScriptCompiler::buildFlowGraphFromSpec(const nlohmann::json& spec
 
     return {
         {"case_name", spec.value("case_name", "未命名测试用例")},
+        {"_compiled_params", spec.value("_compiled_params", nlohmann::json::object())},
         {"roles", spec.value("roles", nlohmann::json::array())},
         {"parameters", spec.value("parameters", nlohmann::json::array())},
         {"phase_order", stage_order},
@@ -2629,6 +3013,12 @@ nlohmann::json ScriptCompiler::buildFlowGraphFromSpec(const nlohmann::json& spec
 CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                                              const GlobalResourceTree* global_tree) {
     std::ostringstream dsl;
+    CompileResult edits;
+    auto editDiagnostic = [&](const nlohmann::json& spec, const std::string& severity, const std::string& msg) {
+        if (severity == "error") edits.ok = false;
+        edits.diagnostics.push_back({{"line", spec.value("_line", 1)}, {"column", spec.value("_col", 1)},
+                                     {"severity", severity}, {"message", msg}});
+    };
     const std::string case_name = flow_graph.value("case_name", "未命名测试用例");
     dsl << "-- 自动由可视化流程图生成的正式测试编排脚本 (.tdsl)\n";
     dsl << "case \"" << escapeDslString(case_name) << "\"\n";
@@ -2788,6 +3178,172 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         return expandJsonWithFgParams(s[raw_key]) == s[expanded_key];
     };
 
+    std::unordered_map<std::string, nlohmann::json> snap_param_map = fg_param_map;
+    if (flow_graph.contains("_compiled_params") && flow_graph["_compiled_params"].is_object() &&
+        !flow_graph["_compiled_params"].empty()) {
+        snap_param_map.clear();
+        for (auto it = flow_graph["_compiled_params"].begin(); it != flow_graph["_compiled_params"].end(); ++it) {
+            snap_param_map[it.key()] = it.value();
+        }
+    }
+
+    auto expandStrWithSnap = [&](const std::string& raw) -> std::string {
+        if (snap_param_map.empty()) return raw;
+        std::string out;
+        out.reserve(raw.size());
+        std::size_t i = 0;
+        while (i < raw.size()) {
+            if (raw[i] == '$' && i + 1 < raw.size() && raw[i + 1] == '{') {
+                auto close = raw.find('}', i + 2);
+                if (close != std::string::npos) {
+                    std::string pname = raw.substr(i + 2, close - (i + 2));
+                    auto it = snap_param_map.find(pname);
+                    if (it != snap_param_map.end()) {
+                        out += jsonScalarToPlainStr(it->second);
+                    } else {
+                        out += raw.substr(i, close - i + 1);
+                    }
+                    i = close + 1;
+                    continue;
+                }
+            }
+            out += raw[i++];
+        }
+        return out;
+    };
+
+    std::function<nlohmann::json(const nlohmann::json&)> expandJsonWithSnap;
+    expandJsonWithSnap = [&](const nlohmann::json& v) -> nlohmann::json {
+        if (snap_param_map.empty()) return v;
+        if (v.is_string()) {
+            std::string s = v.get<std::string>();
+            std::string exact = extractExactParamName(s);
+            if (!exact.empty()) {
+                auto it = snap_param_map.find(exact);
+                if (it != snap_param_map.end()) return it->second;
+            }
+            if (s.size() > 5 && s[0] == '$' && s[1] == '{') {
+                auto close = s.find('}');
+                if (close != std::string::npos && close + 1 < s.size()) {
+                    std::string unit = s.substr(close + 1);
+                    std::string pname = s.substr(2, close - 2);
+                    auto it = snap_param_map.find(pname);
+                    if (it != snap_param_map.end() && it->second.is_number()) {
+                        double num = it->second.get<double>();
+                        if (unit == "s") return static_cast<int64_t>(std::llround(num * 1000.0));
+                        if (unit == "ms") return static_cast<int64_t>(std::llround(num));
+                    }
+                }
+            }
+            return expandStrWithSnap(s);
+        }
+        if (v.is_array()) {
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& el : v) arr.push_back(expandJsonWithSnap(el));
+            return arr;
+        }
+        if (v.is_object()) {
+            nlohmann::json obj = nlohmann::json::object();
+            for (auto it = v.begin(); it != v.end(); ++it) {
+                obj[expandStrWithSnap(it.key())] = expandJsonWithSnap(it.value());
+            }
+            return obj;
+        }
+        return v;
+    };
+
+    auto evalTplDurationWithSnap = [&](const std::string& tok, int64_t& out_ms) -> bool {
+        if (tok.empty()) return false;
+        std::string exact = extractExactParamName(tok);
+        if (!exact.empty()) {
+            auto it = snap_param_map.find(exact);
+            if (it == snap_param_map.end()) return false;
+            if (it->second.is_number()) {
+                out_ms = static_cast<int64_t>(std::llround(it->second.get<double>()));
+                return true;
+            }
+            return parseDurationStringMs(jsonScalarToPlainStr(it->second), out_ms);
+        }
+        if (tok.size() > 4 && tok[0] == '$' && tok[1] == '{') {
+            auto close = tok.find('}');
+            if (close != std::string::npos && close + 1 < tok.size()) {
+                std::string pname = tok.substr(2, close - 2);
+                std::string unit = tok.substr(close + 1);
+                auto it = snap_param_map.find(pname);
+                if (it != snap_param_map.end() && it->second.is_number()) {
+                    double d = it->second.get<double>();
+                    if (unit == "s") { out_ms = static_cast<int64_t>(std::llround(d * 1000.0)); return true; }
+                    if (unit == "ms") { out_ms = static_cast<int64_t>(std::llround(d)); return true; }
+                }
+            }
+        }
+        return parseDurationStringMs(tok, out_ms);
+    };
+
+    auto fmtDurOrTpl = [&](const nlohmann::json& obj, const char* tpl_key, int64_t ms_val) -> std::string {
+        if (obj.contains(tpl_key) && obj[tpl_key].is_string() && !obj[tpl_key].get<std::string>().empty()) {
+            const std::string tok = obj[tpl_key].get<std::string>();
+            int64_t snap_ms = 0;
+            if (snap_param_map.empty() || (evalTplDurationWithSnap(tok, snap_ms) && snap_ms == ms_val)) {
+                return tok;
+            }
+        }
+        return formatDurationCompact(ms_val);
+    };
+
+    auto fmtStrOrTpl = [&](const nlohmann::json& obj, const char* tpl_key, const char* exp_key, bool is_path) -> std::string {
+        if (obj.contains(tpl_key) && obj[tpl_key].is_string() && !obj[tpl_key].get<std::string>().empty()) {
+            const std::string raw = obj[tpl_key].get<std::string>();
+            if (snap_param_map.empty() || !obj.contains(exp_key) || !obj[exp_key].is_string()) {
+                return raw;
+            }
+            const std::string exp = obj[exp_key].get<std::string>();
+            if (is_path) {
+                if (raw.find("${SELF_NODE}") != std::string::npos) return raw;
+                if (ResourceTree::canonicalizeGlobalPath(expandStrWithSnap(raw)) ==
+                    ResourceTree::canonicalizeGlobalPath(exp)) {
+                    return raw;
+                }
+            } else if (expandStrWithSnap(raw) == exp) {
+                return raw;
+            }
+        }
+        return shouldUseRawStr(obj, "_raw_path", exp_key)
+            ? obj["_raw_path"].get<std::string>()
+            : obj.value(exp_key, "");
+    };
+
+    auto shouldUseTplJson = [&](const nlohmann::json& obj, const char* tpl_key, const char* exp_key) -> bool {
+        if (!obj.contains(tpl_key)) return false;
+        if (snap_param_map.empty() || !obj.contains(exp_key)) return true;
+        return expandJsonWithSnap(obj[tpl_key]) == obj[exp_key];
+    };
+
+    std::function<nlohmann::json(const nlohmann::json&, const nlohmann::json&)> mergeTplWithConcreteJson =
+        [&](const nlohmann::json& tpl_v, const nlohmann::json& exp_v) -> nlohmann::json {
+            if (snap_param_map.empty()) return tpl_v;
+            if (expandJsonWithSnap(tpl_v) == exp_v) return tpl_v;
+            if (tpl_v.is_object() && exp_v.is_object()) {
+                nlohmann::json merged = nlohmann::json::object();
+                for (auto it = exp_v.begin(); it != exp_v.end(); ++it) {
+                    if (tpl_v.contains(it.key())) {
+                        merged[it.key()] = mergeTplWithConcreteJson(tpl_v[it.key()], it.value());
+                    } else {
+                        merged[it.key()] = it.value();
+                    }
+                }
+                return merged;
+            }
+            if (tpl_v.is_array() && exp_v.is_array() && tpl_v.size() == exp_v.size()) {
+                nlohmann::json arr = nlohmann::json::array();
+                for (std::size_t i = 0; i < exp_v.size(); ++i) {
+                    arr.push_back(mergeTplWithConcreteJson(tpl_v[i], exp_v[i]));
+                }
+                return arr;
+            }
+            return exp_v;
+        };
+
     auto emitSubscriptionsForStage = [&](const std::string& scope_stg, int indent_spaces) {
         const std::string pad(static_cast<std::size_t>(indent_spaces), ' ');
         if (flow_graph.contains("subscriptions_v2") && flow_graph["subscriptions_v2"].is_array() &&
@@ -2811,25 +3367,28 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                     dsl << pad << "}";
                 }
                 std::vector<std::string> clauses;
-                clauses.push_back("period " + formatDurationCompact(sv.value("period_ms", int64_t{100})));
+                clauses.push_back("period " + fmtDurOrTpl(sv, "_tpl_period", sv.value("period_ms", int64_t{100})));
                 if (sv.contains("time_window") && sv["time_window"].is_object()) {
                     const auto& tw = sv["time_window"];
-                    std::string tws = "window [" + formatDurationCompact(tw.value("at_least_ms", int64_t{0})) +
-                                      ", " + formatDurationCompact(tw.value("at_most_ms", int64_t{0})) + "]";
+                    std::string tws = "window [" + fmtDurOrTpl(tw, "_tpl_at_least", tw.value("at_least_ms", int64_t{0})) +
+                                      ", " + fmtDurOrTpl(tw, "_tpl_at_most", tw.value("at_most_ms", int64_t{0})) + "]";
                     if (!tw.value("after_step_id", "").empty()) tws += " after " + tw.value("after_step_id", "");
                     clauses.push_back(std::move(tws));
                 }
                 if (!sv.value("anchor_step_id", "").empty()) {
-                    clauses.push_back("start " + formatDurationCompact(sv.value("lead_ms", int64_t{0})) +
+                    clauses.push_back("start " + fmtDurOrTpl(sv, "_tpl_lead", sv.value("lead_ms", int64_t{0})) +
                                       " before " + sv.value("anchor_step_id", ""));
                 }
-                if (sv.value("cover_ms", int64_t{0}) > 0) {
-                    clauses.push_back("duration " + formatDurationCompact(sv.value("cover_ms", int64_t{0})));
+                if (sv.value("cover_ms", int64_t{0}) > 0 || sv.contains("_tpl_cover")) {
+                    clauses.push_back("duration " + fmtDurOrTpl(sv, "_tpl_cover", sv.value("cover_ms", int64_t{0})));
                 }
-                if (sv.value("setup_budget_ms", int64_t{200}) != 200) {
-                    clauses.push_back("setup_budget " + formatDurationCompact(sv.value("setup_budget_ms", int64_t{200})));
+                if (sv.value("setup_budget_ms", int64_t{200}) != 200 || sv.contains("_tpl_setup_budget")) {
+                    clauses.push_back("setup_budget " + fmtDurOrTpl(sv, "_tpl_setup_budget", sv.value("setup_budget_ms", int64_t{200})));
                 }
-                if (sv.contains("stop_condition_tree") && sv["stop_condition_tree"].is_object() &&
+                if (sv.contains("_tpl_stop_condition_tree") && sv["_tpl_stop_condition_tree"].is_object() &&
+                    !sv["_tpl_stop_condition_tree"].empty()) {
+                    clauses.push_back("until (" + formatConditionTreeInternal(sv["_tpl_stop_condition_tree"], non_string_params, "") + ")");
+                } else if (sv.contains("stop_condition_tree") && sv["stop_condition_tree"].is_object() &&
                     !sv["stop_condition_tree"].empty()) {
                     clauses.push_back("until (" + formatConditionTreeInternal(sv["stop_condition_tree"], non_string_params, "") + ")");
                 } else if (!sv.value("stop_condition_text", "").empty()) {
@@ -2910,6 +3469,10 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
 
     auto extractConditionString = [&](const nlohmann::json& s, const std::string& local_node = "") -> std::string {
         const bool prefer_text = s.value("_prefer_condition_text", false);
+        if (!prefer_text && s.contains("_tpl_condition_tree") && s["_tpl_condition_tree"].is_object() &&
+            !s["_tpl_condition_tree"].empty()) {
+            return formatConditionTreeInternal(s["_tpl_condition_tree"], non_string_params, local_node);
+        }
         if (!prefer_text && s.contains("_raw_condition_tree") && s["_raw_condition_tree"].is_object() &&
             !s["_raw_condition_tree"].empty()) {
             return formatConditionTreeInternal(s["_raw_condition_tree"], non_string_params, local_node);
@@ -2955,9 +3518,7 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         const std::string emit_id = shouldEmitId(s, "");
 
         if (itype == "retrieve_assign") {
-            const std::string p = shouldUseRawStr(s, "_raw_path", "path")
-                ? s["_raw_path"].get<std::string>()
-                : s.value("path", "");
+            const std::string p = fmtStrOrTpl(s, "_tpl_path", "path", true);
             return pad + s.value("target_var", "ROLE_VAR") + " = retrieve " + toShortDslGlobalPath(p);
         }
 
@@ -2968,20 +3529,24 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
             oss << " (" << extractConditionString(s) << ")";
 
             std::vector<std::string> clauses;
+            if (!s.value("after_step_id", "").empty()) {
+                clauses.push_back("after " + s.value("after_step_id", ""));
+            }
             const std::string mode = s.value("mode", "immediate");
             if (mode == "within" || mode == "within_hold") {
-                clauses.push_back("within " + formatDurationCompact(s.value("within_ms", int64_t{5000})));
+                clauses.push_back("within " + fmtDurOrTpl(s, "_tpl_within", s.value("within_ms", int64_t{5000})));
             }
             if (mode == "hold" || mode == "within_hold") {
-                clauses.push_back("hold " + formatDurationCompact(s.value("hold_ms", int64_t{2000})));
+                clauses.push_back("hold " + fmtDurOrTpl(s, "_tpl_hold", s.value("hold_ms", int64_t{2000})));
             }
-            if (s.value("extended_observe_ms", int64_t{0}) > 0) {
-                clauses.push_back("observe " + formatDurationCompact(s.value("extended_observe_ms", int64_t{0})));
+            if (s.value("extended_observe_ms", int64_t{0}) > 0 || s.contains("_tpl_observe")) {
+                clauses.push_back("observe " + fmtDurOrTpl(s, "_tpl_observe", s.value("extended_observe_ms", int64_t{0})));
             }
             if (!suppress_item_clause && s.value("_explicit_item", true) &&
                 s.contains("test_item") && s["test_item"].is_string() &&
                 !s["test_item"].get<std::string>().empty()) {
-                clauses.push_back("item \"" + escapeDslString(s["test_item"].get<std::string>()) + "\"");
+                std::string it_str = fmtStrOrTpl(s, "_tpl_item", "test_item", false);
+                clauses.push_back("item \"" + escapeDslString(it_str) + "\"");
             }
             for (std::size_t ci = 0; ci < clauses.size(); ++ci) {
                 oss << (ci == 0 ? " " : ", ") << clauses[ci];
@@ -2998,9 +3563,9 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
             if (!emit_id.empty()) oss << " " << emit_id;
             if (action == "wait_until") {
                 oss << " (" << extractConditionString(s) << ") timeout "
-                    << formatDurationCompact(s.value("timeout_ms", int64_t{10000}));
+                    << fmtDurOrTpl(s, "_tpl_timeout", s.value("timeout_ms", int64_t{10000}));
             } else {
-                oss << " " << formatDurationCompact(s.value("duration_ms", int64_t{1000}));
+                oss << " " << fmtDurOrTpl(s, "_tpl_duration", s.value("duration_ms", int64_t{1000}));
             }
             return oss.str();
         }
@@ -3008,8 +3573,15 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         // L2 task on <target> { localOp+ }
         std::string node_for_local = s.value("node_name", "");
         std::string node_tok = target_override;
+        if (!target_override.empty() && s.value("node_name", "").find("${") != std::string::npos) {
+            node_for_local = s.value("node_name", "");
+        }
         if (node_tok.empty()) {
-            if (shouldUseRawStr(s, "_raw_node_ref", "node_name")) {
+            std::string tpl_nref = fmtStrOrTpl(s, "_tpl_node_ref", "node_name", false);
+            if (!tpl_nref.empty() && tpl_nref != s.value("node_name", "")) {
+                node_tok = formatNodeOrIdentToken(tpl_nref);
+                node_for_local = tpl_nref;
+            } else if (shouldUseRawStr(s, "_raw_node_ref", "node_name")) {
                 node_tok = formatNodeOrIdentToken(s["_raw_node_ref"].get<std::string>());
                 node_for_local = s["_raw_node_ref"].get<std::string>();
             } else {
@@ -3033,17 +3605,18 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         std::vector<std::string> tclauses;
         if (s.contains("time_window") && s["time_window"].is_object()) {
             const auto& tw = s["time_window"];
-            std::string tws = "window [" + formatDurationCompact(tw.value("at_least_ms", int64_t{0})) +
-                              ", " + formatDurationCompact(tw.value("at_most_ms", int64_t{0})) + "]";
+            std::string tws = "window [" + fmtDurOrTpl(tw, "_tpl_at_least", tw.value("at_least_ms", int64_t{0})) +
+                              ", " + fmtDurOrTpl(tw, "_tpl_at_most", tw.value("at_most_ms", int64_t{0})) + "]";
             if (!tw.value("after_step_id", "").empty()) tws += " after " + tw.value("after_step_id", "");
             tclauses.push_back(std::move(tws));
         }
         if (s.contains("sync_tolerance_ms") && s["sync_tolerance_ms"].is_number()) {
-            tclauses.push_back("sync <= " + formatDurationCompact(s["sync_tolerance_ms"].get<int64_t>()));
+            tclauses.push_back("sync <= " + fmtDurOrTpl(s, "_tpl_sync", s["sync_tolerance_ms"].get<int64_t>()));
         }
         if (!suppress_item_clause && s.contains("test_item") && s["test_item"].is_string() &&
             !s["test_item"].get<std::string>().empty()) {
-            tclauses.push_back("item \"" + escapeDslString(s["test_item"].get<std::string>()) + "\"");
+            std::string it_str = fmtStrOrTpl(s, "_tpl_item", "test_item", false);
+            tclauses.push_back("item \"" + escapeDslString(it_str) + "\"");
         }
         for (std::size_t ci = 0; ci < tclauses.size(); ++ci) {
             oss << (ci == 0 ? " " : ", ") << tclauses[ci];
@@ -3052,25 +3625,37 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
 
         auto emitSingleExecLine = [&](const nlohmann::json& op_obj, const std::string& owner_hint) {
             if (op_obj.value("action", "exec") == "wait") {
-                oss << pad << "  wait " << formatDurationCompact(op_obj.value("duration_ms", int64_t{1000})) << "\n";
+                oss << pad << "  wait " << fmtDurOrTpl(op_obj, "_tpl_duration", op_obj.value("duration_ms", int64_t{1000})) << "\n";
                 return;
             }
-            std::string raw_or_exp_p = shouldUseRawStr(op_obj, "_raw_path", "path")
-                ? op_obj["_raw_path"].get<std::string>()
-                : op_obj.value("path", "");
+            std::string raw_or_exp_p = fmtStrOrTpl(op_obj, "_tpl_path", "path", true);
             std::string local_p = toLocalTaskPath(raw_or_exp_p, owner_hint);
             oss << pad << "  exec " << local_p;
 
-            const nlohmann::json& args_ref =
-                (op_obj.contains("_raw_args") && op_obj["_raw_args"].is_object() &&
-                 shouldUseRawJson(op_obj, "_raw_args", "args"))
-                    ? op_obj["_raw_args"]
-                    : op_obj.value("args", nlohmann::json::object());
+            nlohmann::json merged_args_storage;
+            if (op_obj.contains("_tpl_args") && op_obj["_tpl_args"].is_object()) {
+                if (op_obj.contains("args") && op_obj["args"].is_object()) {
+                    merged_args_storage = mergeTplWithConcreteJson(op_obj["_tpl_args"], op_obj["args"]);
+                } else {
+                    merged_args_storage = op_obj["_tpl_args"];
+                }
+            } else if (op_obj.contains("_raw_args") && op_obj["_raw_args"].is_object() &&
+                       shouldUseRawJson(op_obj, "_raw_args", "args")) {
+                merged_args_storage = op_obj["_raw_args"];
+            } else {
+                merged_args_storage = op_obj.value("args", nlohmann::json::object());
+            }
+            const nlohmann::json& args_ref = merged_args_storage;
             if (args_ref.is_object() && !args_ref.empty()) {
                 oss << " with " << formatDslJsonWithParamTypes(args_ref, non_string_params);
             }
 
-            if (op_obj.contains("_raw_guard_condition_tree") && op_obj["_raw_guard_condition_tree"].is_object() &&
+            if (op_obj.contains("_tpl_guard_condition_tree") && op_obj["_tpl_guard_condition_tree"].is_object() &&
+                !op_obj["_tpl_guard_condition_tree"].empty()) {
+                oss << ", guard ("
+                    << localizeConditionPathsForNode(op_obj["_tpl_guard_condition_tree"], owner_hint, non_string_params)
+                    << ")";
+            } else if (op_obj.contains("_raw_guard_condition_tree") && op_obj["_raw_guard_condition_tree"].is_object() &&
                 !op_obj["_raw_guard_condition_tree"].empty()) {
                 oss << ", guard ("
                     << localizeConditionPathsForNode(op_obj["_raw_guard_condition_tree"], owner_hint, non_string_params)
@@ -3096,11 +3681,11 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         if (s.contains("operations") && s["operations"].is_array() && !s["operations"].empty()) {
             for (const auto& op_obj : s["operations"]) {
                 if (op_obj.is_object()) {
-                    emitSingleExecLine(op_obj, s.value("node_name", node_for_local));
+                    emitSingleExecLine(op_obj, node_for_local);
                 }
             }
         } else {
-            emitSingleExecLine(s, s.value("node_name", node_for_local));
+            emitSingleExecLine(s, node_for_local);
         }
 
         oss << pad << "}";
@@ -3159,7 +3744,8 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
 
         std::vector<std::string> pclauses;
         if (stage_budgets.is_object() && stage_budgets.contains(stg) && stage_budgets[stg].is_number()) {
-            pclauses.push_back("budget " + formatDurationCompact(stage_budgets[stg].get<int64_t>()));
+            nlohmann::json pm_obj = (pmit != phase_meta_by_name.end()) ? pmit->second : nlohmann::json::object();
+            pclauses.push_back("budget " + fmtDurOrTpl(pm_obj, "_tpl_budget", stage_budgets[stg].get<int64_t>()));
         }
         if (target_mode == "host") {
             pclauses.push_back("target host");
@@ -3180,8 +3766,8 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
             dsl << "  when";
             if (!wid.empty()) dsl << " " << wid;
             dsl << " (" << extractConditionString(ew) << ")";
-            if (ew.value("delay_ms", int64_t{0}) > 0) {
-                dsl << ", delay " << formatDurationCompact(ew.value("delay_ms", int64_t{0}));
+            if (ew.value("delay_ms", int64_t{0}) > 0 || ew.contains("_tpl_delay")) {
+                dsl << ", delay " << fmtDurOrTpl(ew, "_tpl_delay", ew.value("delay_ms", int64_t{0}));
             }
             dsl << " {\n";
             for (const auto& act : ew.value("actions", nlohmann::json::array())) {
@@ -3252,6 +3838,7 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                     } else if (sspec["node_name"].is_string() && fn_item["node_name"] != sspec["node_name"]) {
                         sspec["node_name"] = fn_item["node_name"];
                         sspec.erase("_raw_node_ref");
+                        sspec.erase("_tpl_node_ref");
                     }
                 }
                 dsl << formatItemBlock(sspec, cur_indent, "", in_opt_block) << "\n";
@@ -3289,31 +3876,157 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                         ++i;
                     }
 
+                    const bool batch = par_meta.value("expanded_from_list", false);
+                    const auto original = par_meta.value("list_template", nlohmann::json::object());
+                    bool branches_isomorphic = !par_group_nodes.empty();
+                    std::vector<std::string> actual_hosts;
+                    std::unordered_set<std::string> unique_hosts;
+                    std::string ref_iso;
+                    for (std::size_t bi = 0; bi < par_group_nodes.size(); ++bi) {
+                        auto& branch = par_group_nodes[bi];
+                        auto& bsp = branch["spec"];
+                        // A single command has two editable representations. Use the
+                        // original template to identify which side changed.
+                        if (bsp.contains("operations") && bsp["operations"].is_array() &&
+                            bsp["operations"].size() == 1 && bsp["operations"][0].is_object()) {
+                            auto& op = bsp["operations"][0];
+                            for (const char* field : {"args", "path", "duration_ms"}) {
+                                if (!bsp.contains(field) || !op.contains(field) || bsp[field] == op[field]) continue;
+                                auto unchanged = [&](const nlohmann::json& obj) {
+                                    if (!original.contains(field)) return false;
+                                    if (std::string(field) == "path") {
+                                        return toLocalTaskPath(obj.value("path", ""), bsp.value("node_name", "")) ==
+                                               toLocalTaskPath(original.value("path", ""), original.value("node_name", ""));
+                                    }
+                                    return original[field] == obj[field];
+                                };
+                                if (unchanged(bsp)) bsp[field] = op[field];
+                                else if (unchanged(op)) op[field] = bsp[field];
+                                else editDiagnostic(bsp, "error", "分支 [" + branch.value("id", "") +
+                                    "] 顶层与 operations[0] 的 " + field + " 修改冲突，请统一后再转换");
+                            }
+                        }
+                        std::string bnode = par_group_nodes[bi].value("node_name", bsp.value("node_name", ""));
+                        if (bnode.empty()) {
+                            bnode = AssertionEvaluator::extractOwnerNodeFromPath(bsp.value("path", ""));
+                        }
+                        actual_hosts.push_back(bnode);
+                        if (bnode.empty()) branches_isomorphic = false;
+                        if (!batch) continue;
+                        if (!unique_hosts.insert(bnode).second) {
+                            editDiagnostic(bsp, "error", "批量任务 [" + par_id + "] 目标主机重复 [" + bnode + "]");
+                        }
+                        const auto bid = branch.value("id", "");
+                        if (bid != bsp.value("step_id", "") || bid.rfind(par_id + "__", 0) != 0 ||
+                            referenced_anchor_ids.count(bid)) {
+                            editDiagnostic(bsp, "error", "请先将批量任务 [" + par_id +
+                                "] 拆分为显式 parallel，再重命名或引用分支 [" + bid + "]");
+                        }
+                        if (bsp.value("optional", false) != par_meta.value("optional", false)) {
+                            editDiagnostic(bsp, "error", "批量任务 [" + par_id + "] 的分支可选性不一致，请显式拆分");
+                        }
+                        // Compare exactly what the DSL writer emits, normalizing only
+                        // the target. Command argument keys and values remain intact.
+                        auto rendered = formatItemBlock(bsp, 0, "SELF");
+                        if (bi == 0) ref_iso = std::move(rendered);
+                        else if (rendered != ref_iso) branches_isomorphic = false;
+                    }
+
+                    std::string emit_raw_target = par_meta.value("raw_target", "");
                     bool can_emit_list_task =
                         par_meta.value("expanded_from_list", false) &&
-                        par_meta.contains("list_template") &&
-                        par_meta["list_template"].is_object() &&
-                        !par_meta.value("raw_target", "").empty() &&
-                        par_group_nodes.size() == par_meta.value("expected_branch_count", std::size_t{0});
+                        branches_isomorphic &&
+                        !emit_raw_target.empty();
 
                     if (can_emit_list_task) {
-                        nlohmann::json tpl = par_meta["list_template"];
+                        // Verify whether actual_hosts still match a referenced ${ROLE} list
+                        std::string role_ref_name = extractExactParamName(emit_raw_target);
+                        if (role_ref_name.empty() && emit_raw_target.front() != '[' &&
+                            snap_param_map.count(emit_raw_target) > 0 &&
+                            snap_param_map[emit_raw_target].is_array()) {
+                            role_ref_name = emit_raw_target;
+                        }
+                        bool role_hosts_match = false;
+                        if (!role_ref_name.empty()) {
+                            if (snap_param_map.count(role_ref_name) > 0 &&
+                                snap_param_map[role_ref_name].is_array()) {
+                                std::vector<std::string> role_hosts;
+                                for (const auto& el : snap_param_map[role_ref_name]) {
+                                    role_hosts.push_back(jsonScalarToPlainStr(el));
+                                }
+                                role_hosts_match = (role_hosts == actual_hosts);
+                            } else {
+                                role_hosts_match = (par_meta.value("expected_branch_count", std::size_t{0}) ==
+                                                    actual_hosts.size());
+                            }
+                        }
+                        if (!role_ref_name.empty() && !role_hosts_match) {
+                            editDiagnostic(par_group_nodes.front()["spec"], "warning",
+                                "任务 [" + par_id + "] 的主机列表已改变，其他引用角色 [" + role_ref_name +
+                                "] 的断言和订阅仍按原角色展开，请核对覆盖范围");
+                            // Host membership changed from ${ROLE} (added/removed/replaced host) while staying isomorphic
+                            if (actual_hosts.size() >= 2) {
+                                std::ostringstream hoss;
+                                hoss << "[";
+                                for (std::size_t hi = 0; hi < actual_hosts.size(); ++hi) {
+                                    if (hi > 0) hoss << ", ";
+                                    hoss << formatNodeOrIdentToken(actual_hosts[hi]);
+                                }
+                                hoss << "]";
+                                emit_raw_target = hoss.str();
+                            } else if (actual_hosts.size() == 1) {
+                                emit_raw_target = formatNodeOrIdentToken(actual_hosts[0]);
+                            } else {
+                                can_emit_list_task = false;
+                            }
+                        } else if (role_ref_name.empty()) {
+                            // Literal host list [A, B, ...]: always reflect current actual_hosts!
+                            if (actual_hosts.size() >= 2) {
+                                std::ostringstream hoss;
+                                hoss << "[";
+                                for (std::size_t hi = 0; hi < actual_hosts.size(); ++hi) {
+                                    if (hi > 0) hoss << ", ";
+                                    hoss << formatNodeOrIdentToken(actual_hosts[hi]);
+                                }
+                                hoss << "]";
+                                emit_raw_target = hoss.str();
+                            } else if (actual_hosts.size() == 1) {
+                                emit_raw_target = formatNodeOrIdentToken(actual_hosts[0]);
+                            } else {
+                                can_emit_list_task = false;
+                            }
+                        }
+                    }
+
+                    if (can_emit_list_task) {
+                        // Emit from the CURRENT branch[0] spec (not stale list_template!) so batch edits are preserved!
+                        nlohmann::json tpl = par_group_nodes.front()["spec"];
+                        if (!actual_hosts.empty() && !actual_hosts[0].empty()) {
+                            tpl["node_name"] = actual_hosts[0];
+                        }
                         tpl["step_id"] = par_id;
                         tpl["_auto_id"] = par_meta.value("_auto_id", false);
-                        if (par_meta.contains("sync_tolerance_ms")) {
+                        if (par_meta.contains("sync_tolerance_ms") && actual_hosts.size() >= 2) {
                             tpl["sync_tolerance_ms"] = par_meta["sync_tolerance_ms"];
+                            if (par_meta.contains("_tpl_sync")) tpl["_tpl_sync"] = par_meta["_tpl_sync"];
+                        } else {
+                            tpl.erase("sync_tolerance_ms");
+                            tpl.erase("_tpl_sync");
                         }
-                        if (par_meta.contains("time_window")) {
-                            tpl["time_window"] = par_meta["time_window"];
+                        // Preserve branch-wide edits if group metadata is still at its original value.
+                        for (const char* key : {"time_window", "test_item", "_tpl_item"}) {
+                            if (par_meta.contains(key) && (!original.contains(key) || par_meta[key] != original[key])) {
+                                tpl[key] = par_meta[key];
+                            }
                         }
                         const bool opt_wrap = par_meta.value("optional", false);
                         if (opt_wrap) {
                             std::string oitem = par_meta.value("test_item", "可选批量任务");
                             dsl << pad << "optional \"" << escapeDslString(oitem) << "\" {\n"
-                                << formatItemBlock(tpl, indent + 2, par_meta.value("raw_target", ""), true) << "\n"
+                                << formatItemBlock(tpl, indent + 2, emit_raw_target, true) << "\n"
                                 << pad << "}\n";
                         } else {
-                            dsl << formatItemBlock(tpl, indent, par_meta.value("raw_target", ""), false) << "\n";
+                            dsl << formatItemBlock(tpl, indent, emit_raw_target, false) << "\n";
                         }
                         continue;
                     }
@@ -3325,18 +4038,19 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                     if (!emit_pid.empty()) dsl << " " << emit_pid;
                     std::vector<std::string> par_clauses;
                     if (par_meta.contains("sync_tolerance_ms") && par_meta["sync_tolerance_ms"].is_number()) {
-                        par_clauses.push_back("sync <= " + formatDurationCompact(par_meta["sync_tolerance_ms"].get<int64_t>()));
+                        par_clauses.push_back("sync <= " + fmtDurOrTpl(par_meta, "_tpl_sync", par_meta["sync_tolerance_ms"].get<int64_t>()));
                     }
                     if (par_meta.contains("time_window") && par_meta["time_window"].is_object()) {
                         const auto& tw = par_meta["time_window"];
-                        std::string tws = "window [" + formatDurationCompact(tw.value("at_least_ms", int64_t{0})) +
-                                          ", " + formatDurationCompact(tw.value("at_most_ms", int64_t{0})) + "]";
+                        std::string tws = "window [" + fmtDurOrTpl(tw, "_tpl_at_least", tw.value("at_least_ms", int64_t{0})) +
+                                          ", " + fmtDurOrTpl(tw, "_tpl_at_most", tw.value("at_most_ms", int64_t{0})) + "]";
                         if (!tw.value("after_step_id", "").empty()) tws += " after " + tw.value("after_step_id", "");
                         par_clauses.push_back(std::move(tws));
                     }
                     if (par_meta.contains("test_item") && par_meta["test_item"].is_string() &&
                         !par_meta["test_item"].get<std::string>().empty()) {
-                        par_clauses.push_back("item \"" + escapeDslString(par_meta["test_item"].get<std::string>()) + "\"");
+                        std::string it_str = fmtStrOrTpl(par_meta, "_tpl_item", "test_item", false);
+                        par_clauses.push_back("item \"" + escapeDslString(it_str) + "\"");
                     }
                     for (std::size_t ci = 0; ci < par_clauses.size(); ++ci) {
                         dsl << (ci == 0 ? " " : ", ") << par_clauses[ci];
@@ -3351,6 +4065,7 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
                             } else if (bspec["node_name"].is_string() && pgn["node_name"] != bspec["node_name"]) {
                                 bspec["node_name"] = pgn["node_name"];
                                 bspec.erase("_raw_node_ref");
+                                bspec.erase("_tpl_node_ref");
                             }
                         }
                         dsl << formatItemBlock(bspec, indent + 2) << "\n";
@@ -3368,7 +4083,13 @@ CompileResult ScriptCompiler::flowGraphToDsl(const nlohmann::json& flow_graph,
         dsl << "}\n\n";
     }
 
-    return compileDsl(dsl.str(), global_tree);
+    if (!edits.ok) {
+        edits.flow_graph = flow_graph;
+        return edits;
+    }
+    auto result = compileDsl(dsl.str(), global_tree);
+    result.diagnostics.insert(result.diagnostics.end(), edits.diagnostics.begin(), edits.diagnostics.end());
+    return result;
 }
 
 }  // namespace thesis

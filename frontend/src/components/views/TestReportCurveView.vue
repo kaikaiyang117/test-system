@@ -918,7 +918,11 @@
           >
             <div class="mc-top-row">
               <div class="mc-name">{{ sanitizeDisplayText(item.raw.metric_name) }}</div>
-              <span class="mc-compliance-badge" :class="'mcb-' + item.benchmark.tone">
+              <span
+                v-if="item.benchmark.tone !== 'neutral'"
+                class="mc-compliance-badge"
+                :class="'mcb-' + item.benchmark.tone"
+              >
                 {{ item.benchmark.statusText }}
               </span>
             </div>
@@ -926,7 +930,7 @@
               <span class="mc-val tabular-nums">{{ formatMetricVal(item.raw.metric_value) }}</span>
               <span class="mc-unit" v-if="item.raw.unit">{{ item.raw.unit }}</span>
             </div>
-            <div class="mc-bench-row">
+            <div v-if="item.benchmark.tone !== 'neutral'" class="mc-bench-row">
               <span class="mc-bench-pill">
                 {{ item.benchmark.benchmarkLabel }}
               </span>
@@ -1832,8 +1836,15 @@
                       <span class="chk-dur mono">{{ (a.elapsed_ms || 0).toFixed(1) }} ms</span>
                     </div>
                     <div v-if="showRawDebugDetails" class="chk-raw-box mono">
-                      <div>ID: {{ a.assertion_id }} | 模式: {{ a.mode }} | 原始实测: {{ a.actual_value || '-' }} | 原始期望: {{ a.expected_value || '-' }}</div>
-                      <div>表达式: {{ a.expression }}</div>
+                      <div>ID: {{ a.assertion_id }} | 模式: {{ a.mode }} | 判定码: {{ a.outcome || '-' }} | 功能达标: {{ a.functional_pass ? '是' : '否' }}</div>
+                      <div v-if="a.t_in_src_ms || a.first_onset_src_ms || a.hold_required_ms">
+                        参考激励: {{ a.after_step_id || '进入断言时刻' }} ({{ a.t_in_src_ms || '-' }} ms, {{ a.t_in_approx_mode || '-' }})
+                        | 首次连续达标起点: {{ a.first_onset_src_ms || '-' }} ms
+                        | 保持完成: {{ a.hold_confirmed_src_ms || '-' }} ms
+                        | 保持时长: {{ a.hold_achieved_ms ?? 0 }} / {{ a.hold_required_ms ?? 0 }} ms
+                        | 时限: {{ a.biz_deadline_ms ?? 0 }} ms (扩展观察 {{ a.extended_observe_ms ?? 0 }} ms)
+                      </div>
+                      <div>原始实测: {{ a.actual_value || '-' }} | 原始期望: {{ a.expected_value || '-' }} | 表达式: {{ a.expression }}</div>
                       <div>原始求值明细: {{ a.detail }}</div>
                     </div>
                   </div>
@@ -5229,28 +5240,23 @@ async function handleExportCurvePng() {
 }
 
 .summary-bar {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-left: 4px solid var(--accent);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
-  padding: 12px 15px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.summary-bar.hero-tone-pass {
-  border-left-color: #16A34A;
-}
-
 .summary-bar.hero-tone-fail {
-  border-left-color: #DC2626;
+  border-color: #FECACA;
 }
 
 .summary-bar.hero-tone-warn,
 .summary-bar.hero-tone-late {
-  border-left-color: #D97706;
+  border-color: #FDE68A;
 }
 
 .hero-top-row {
@@ -5542,41 +5548,34 @@ async function handleExportCurvePng() {
   flex: 1;
   background: var(--bg-panel);
   border: 1px solid var(--border);
-  border-left: 4px solid #94A3B8;
-  border-radius: var(--radius);
+  border-radius: 8px;
   padding: 9px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  box-shadow: var(--shadow-sm);
 }
 
 .verdict-layer-card.vlc-pass {
-  border-left-color: #16A34A;
   background: #F0FDF4;
   border-color: #BBF7D0;
 }
 
 .verdict-layer-card.vlc-fail {
-  border-left-color: #DC2626;
   background: #FEF2F2;
   border-color: #FECACA;
 }
 
 .verdict-layer-card.vlc-warn {
-  border-left-color: #D97706;
   background: #FFFBEB;
   border-color: #FDE68A;
 }
 
 .verdict-layer-card.vlc-skipped {
-  border-left-color: #94A3B8;
   background: #F8FAFC;
   border-color: #E2E8F0;
 }
 
 .verdict-layer-card.vlc-running {
-  border-left-color: #1D6FE2;
   background: #EFF6FF;
   border-color: #BFDBFE;
 }
@@ -5659,14 +5658,14 @@ async function handleExportCurvePng() {
 
 .root-cause-callout.rc-tone-red {
   background: #FEF2F2;
-  border: 1px solid #FCA5A5;
-  border-left: 4px solid #DC2626;
+  border: 1px solid #FECACA;
+  border-radius: 10px;
 }
 
 .root-cause-callout.rc-tone-amber {
   background: #FFFBEB;
-  border: 1px solid #FCD34D;
-  border-left: 4px solid #D97706;
+  border: 1px solid #FDE68A;
+  border-radius: 10px;
 }
 
 .rc-callout-hdr {
@@ -5715,94 +5714,103 @@ async function handleExportCurvePng() {
 /* ==================== 1.4 核心定量评估指标对标卡 ==================== */
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 10px;
 }
 
 .metric-card {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
-  padding: 8px 10px;
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   min-width: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.metric-card.mc-accuracy {
-  border-left-color: #1D6FE2;
+.metric-card:hover {
+  border-color: #CBD5E1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.045);
 }
 
-.metric-card.mc-recovery {
-  border-left-color: #D97706;
+.metric-card.mc-bench-fail {
+  border-color: #FECACA;
+  background: #FFFDFD;
 }
 
-.metric-card.mc-general {
-  border-left-color: #16A34A;
+.metric-card.mc-bench-warn {
+  border-color: #FDE68A;
 }
 
 .mc-top-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .mc-name {
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-weight: 600;
+  font-size: 12.5px;
+  color: #475569;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .mc-compliance-badge {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 5px;
   flex-shrink: 0;
+  line-height: 1.45;
 }
 
 .mcb-pass {
-  background: #DCFCE7;
+  background: #F0FDF4;
   color: #15803D;
+  border: 1px solid #BBF7D0;
 }
 
 .mcb-warn {
-  background: #FEF3C7;
+  background: #FFFBEB;
   color: #B45309;
+  border: 1px solid #FDE68A;
 }
 
 .mcb-fail {
-  background: #FEE2E2;
+  background: #FEF2F2;
   color: #B91C1C;
+  border: 1px solid #FECACA;
 }
 
 .mcb-neutral {
-  background: #F1F5F9;
-  color: #475569;
+  background: #F8FAFC;
+  color: #64748B;
 }
 
 .mc-val-row {
   display: flex;
   align-items: baseline;
   gap: 5px;
+  margin-top: 1px;
 }
 
 .mc-val {
   font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--text-bright);
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #0F172A;
 }
 
 .mc-unit {
   font-family: var(--font-mono);
   font-size: 12px;
-  font-weight: 600;
-  color: var(--accent);
+  font-weight: 500;
+  color: #64748B;
 }
 
 .mc-bench-row {
@@ -5812,19 +5820,17 @@ async function handleExportCurvePng() {
 
 .mc-bench-pill {
   font-size: 11px;
-  color: var(--text-secondary);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border);
-  padding: 1px 7px;
-  border-radius: 4px;
+  color: #64748B;
+  font-variant-numeric: tabular-nums;
 }
 
 .mc-detail {
-  font-size: 11px;
-  color: var(--text-dim);
+  font-size: 11.5px;
+  color: #94A3B8;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  margin-top: auto;
 }
 
 .live-metrics-hint,
@@ -6225,19 +6231,14 @@ async function handleExportCurvePng() {
 }
 
 .stage-check-card {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
   overflow: hidden;
   background: #FFFFFF;
 }
 
-.stage-check-card.all-passed {
-  border-left: 3px solid #16A34A;
-}
-
 .stage-check-card.has-failure {
-  border-color: #FCA5A5;
-  border-left: 4px solid #DC2626;
+  border-color: #FECACA;
 }
 
 .stage-card-hdr {
@@ -7869,7 +7870,7 @@ async function handleExportCurvePng() {
 
 <style scoped>
 .hero-header-card {
-  border-left: 3px solid #10B981 !important;
+  border: 1px solid #E2E8F0 !important;
 }
 .evidence-tab.active {
   color: #1D4ED8 !important;
@@ -7881,5 +7882,26 @@ async function handleExportCurvePng() {
   background: #F8FAFC !important;
   border-color: #E2E8F0 !important;
   color: #64748B !important;
+}
+
+/* === V3 Visual Polish === */
+.report-main {
+  padding: 16px 20px;
+  gap: 14px;
+}
+.panel-card,
+.hero-header-card {
+  border-radius: 10px;
+  border-color: var(--border, #E2E8F0);
+  box-shadow: var(--shadow-xs);
+}
+.verdict-layer-card {
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+.kpi-chip {
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-variant-numeric: tabular-nums;
 }
 </style>

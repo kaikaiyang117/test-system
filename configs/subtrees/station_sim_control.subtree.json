@@ -172,6 +172,12 @@
           "type": "Bool",
           "default": false,
           "description": "是否自动触发初始协同任务"
+        },
+        {
+          "name": "max_time_s",
+          "type": "Int",
+          "default": 0,
+          "description": "仿真时钟上限（秒），0 使用场景默认值"
         }
       ],
       "binding": {

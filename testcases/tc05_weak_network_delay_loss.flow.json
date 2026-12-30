@@ -1,4 +1,14 @@
 {
+  "_compiled_params": {
+    "FAST_RATE": 12.0,
+    "HOLD_WINDOW": 4000,
+    "WEAKNET_DUR": 8000,
+    "WEAKNET_NODES": [
+      "中继浮标节点",
+      "1号无人艇"
+    ],
+    "WEAKNET_RATE": 6.0
+  },
   "case_name": "弱网环境航迹保持测试",
   "edges": [
     {
@@ -59,26 +69,14 @@
     },
     {
       "from": "F1",
-      "to": "A1"
+      "to": "E_WAIT_ACTIVE"
     },
     {
       "from": "F2",
-      "to": "A1"
+      "to": "E_WAIT_ACTIVE"
     },
     {
-      "from": "F1",
-      "to": "A2"
-    },
-    {
-      "from": "F2",
-      "to": "A2"
-    },
-    {
-      "from": "A1",
-      "to": "E5"
-    },
-    {
-      "from": "A2",
+      "from": "E_WAIT_ACTIVE",
       "to": "E5"
     },
     {
@@ -87,18 +85,10 @@
     },
     {
       "from": "E6",
-      "to": "R1"
+      "to": "E_WAIT_RECOVER"
     },
     {
-      "from": "E6",
-      "to": "R2"
-    },
-    {
-      "from": "R1",
-      "to": "STAGE_环境清理"
-    },
-    {
-      "from": "R2",
+      "from": "E_WAIT_RECOVER",
       "to": "STAGE_环境清理"
     },
     {
@@ -136,7 +126,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 10,
+        "_line": 11,
         "action": "command",
         "args": {
           "variant": "V1"
@@ -147,7 +137,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 11,
+            "_line": 12,
             "action": "exec",
             "args": {
               "variant": "V1"
@@ -177,48 +167,52 @@
         "expected_branch_count": 2,
         "list_template": {
           "_auto_id": false,
+          "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "action": "command",
           "args": {},
           "category": "command",
           "name": "执行: 清除全部故障",
-          "node_name": "${SELF_NODE}",
+          "node_name": "${WEAKNET_NODES}",
           "operations": [
             {
               "_col": 5,
-              "_line": 15,
+              "_line": 16,
+              "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
               "action": "exec",
               "args": {},
               "category": "command",
-              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+              "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障"
             }
           ],
-          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "step_id": "P_CLEAR",
           "target_mode": "role",
           "type": "task"
         },
-        "raw_target": "[中继浮标节点, 1号无人艇]"
+        "raw_target": "${WEAKNET_NODES}"
       },
       "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
         "_auto_id": true,
         "_col": 3,
-        "_line": 14,
+        "_line": 15,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "中继浮标节点",
         "operations": [
           {
             "_col": 5,
-            "_line": 15,
+            "_line": 16,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__1",
         "target_mode": "role",
@@ -240,48 +234,52 @@
         "expected_branch_count": 2,
         "list_template": {
           "_auto_id": false,
+          "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "action": "command",
           "args": {},
           "category": "command",
           "name": "执行: 清除全部故障",
-          "node_name": "${SELF_NODE}",
+          "node_name": "${WEAKNET_NODES}",
           "operations": [
             {
               "_col": 5,
-              "_line": 15,
+              "_line": 16,
+              "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
               "action": "exec",
               "args": {},
               "category": "command",
-              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+              "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障"
             }
           ],
-          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "step_id": "P_CLEAR",
           "target_mode": "role",
           "type": "task"
         },
-        "raw_target": "[中继浮标节点, 1号无人艇]"
+        "raw_target": "${WEAKNET_NODES}"
       },
       "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
         "_auto_id": true,
         "_col": 3,
-        "_line": 14,
+        "_line": 15,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
         "operations": [
           {
             "_col": 5,
-            "_line": 15,
+            "_line": 16,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__2",
         "target_mode": "role",
@@ -299,7 +297,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 18,
+        "_line": 19,
         "action": "command",
         "args": {
           "auto_task": false,
@@ -312,7 +310,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 19,
+            "_line": 20,
             "action": "exec",
             "args": {
               "auto_task": false,
@@ -334,14 +332,14 @@
     },
     {
       "id": "S4",
-      "kind": "assertion",
-      "label": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+      "kind": "wait",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
       "node_name": "仿真环境节点",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 22,
-        "assertion_id": "S4",
+        "_line": 23,
+        "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
         "condition_tree": {
           "kind": "logic",
@@ -360,15 +358,13 @@
           }
         },
         "expected": "running",
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
         "node_name": "仿真环境节点",
         "op": "==",
         "path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态",
         "step_id": "S4",
-        "type": "assertion",
-        "within_ms": 8000
+        "timeout_ms": 8000,
+        "type": "wait"
       },
       "stage": "环境准备",
       "x": 420.0,
@@ -382,7 +378,10 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 27,
+        "_line": 28,
+        "_tpl_args": {
+          "rate": "${FAST_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 12.0
@@ -393,7 +392,10 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 28,
+            "_line": 29,
+            "_tpl_args": {
+              "rate": "${FAST_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 12.0
@@ -427,7 +429,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 46,
+        "_line": 47,
         "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0",
         "condition_tree": {
@@ -457,7 +459,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 48,
+        "_line": 49,
         "action": "command",
         "args": {
           "coordinator_node": "1号无人艇",
@@ -470,7 +472,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 49,
+            "_line": 50,
             "action": "exec",
             "args": {
               "coordinator_node": "1号无人艇",
@@ -498,7 +500,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 52,
+        "_line": 53,
         "assertion_id": "E3",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表.#rowCount >= 1",
         "condition_tree": {
@@ -540,7 +542,10 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 57,
+        "_line": 58,
+        "_tpl_args": {
+          "rate": "${WEAKNET_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 6.0
@@ -551,7 +556,10 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 58,
+            "_line": 59,
+            "_tpl_args": {
+              "rate": "${WEAKNET_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 6.0
@@ -582,7 +590,14 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 62,
+        "_line": 63,
+        "_tpl_args": {
+          "delay_ms": 150,
+          "duration_ms": "${WEAKNET_DUR}",
+          "jitter_ms": 30,
+          "loss_pct": 10.0,
+          "peer_node": "1号无人艇"
+        },
         "action": "command",
         "args": {
           "delay_ms": 150,
@@ -592,12 +607,20 @@
           "peer_node": "1号无人艇"
         },
         "category": "fault",
+        "group_kind": "parallel_group",
         "name": "受控扰动: 注入网卡延迟与丢包",
         "node_name": "中继浮标节点",
         "operations": [
           {
             "_col": 7,
-            "_line": 63,
+            "_line": 64,
+            "_tpl_args": {
+              "delay_ms": 150,
+              "duration_ms": "${WEAKNET_DUR}",
+              "jitter_ms": 30,
+              "loss_pct": 10.0,
+              "peer_node": "1号无人艇"
+            },
             "action": "exec",
             "args": {
               "delay_ms": 150,
@@ -610,6 +633,7 @@
             "path": "/root/中继浮标节点/测试站组件/网络链路控制/注入网卡延迟与丢包"
           }
         ],
+        "parent_step_id": "P_WEAKNET",
         "path": "/root/中继浮标节点/测试站组件/网络链路控制/注入网卡延迟与丢包",
         "step_id": "F1",
         "target_mode": "role",
@@ -632,7 +656,14 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 65,
+        "_line": 66,
+        "_tpl_args": {
+          "delay_ms": 150,
+          "duration_ms": "${WEAKNET_DUR}",
+          "jitter_ms": 30,
+          "loss_pct": 10.0,
+          "peer_node": "岸基指挥节点"
+        },
         "action": "command",
         "args": {
           "delay_ms": 150,
@@ -642,12 +673,20 @@
           "peer_node": "岸基指挥节点"
         },
         "category": "fault",
+        "group_kind": "parallel_group",
         "name": "受控扰动: 注入网卡延迟与丢包",
         "node_name": "1号无人艇",
         "operations": [
           {
             "_col": 7,
-            "_line": 66,
+            "_line": 67,
+            "_tpl_args": {
+              "delay_ms": 150,
+              "duration_ms": "${WEAKNET_DUR}",
+              "jitter_ms": 30,
+              "loss_pct": 10.0,
+              "peer_node": "岸基指挥节点"
+            },
             "action": "exec",
             "args": {
               "delay_ms": 150,
@@ -660,6 +699,7 @@
             "path": "/root/1号无人艇/测试站组件/网络链路控制/注入网卡延迟与丢包"
           }
         ],
+        "parent_step_id": "P_WEAKNET",
         "path": "/root/1号无人艇/测试站组件/网络链路控制/注入网卡延迟与丢包",
         "step_id": "F2",
         "target_mode": "role",
@@ -670,77 +710,50 @@
       "y": 976.0
     },
     {
-      "id": "A1",
-      "kind": "assertion",
-      "label": "断言 /中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 1",
+      "id": "E_WAIT_ACTIVE",
+      "kind": "wait",
+      "label": "等待 (/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 1 && /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1)",
       "node_name": "中继浮标节点",
-      "parent_parallel_id": "P_CHECK_ACTIVE",
-      "parent_parallel_meta": {
-        "_auto_id": false
-      },
-      "parent_parallel_name": "并发块 P_CHECK_ACTIVE",
       "spec": {
         "_auto_id": false,
-        "_col": 5,
+        "_col": 3,
         "_line": 71,
-        "assertion_id": "A1",
-        "condition_text": "/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 1",
-        "condition_tree": {
+        "_tpl_condition_tree": {
           "expected": 1,
           "kind": "compare",
           "op": "==",
-          "path": "/root/中继浮标节点/测试站组件/网络链路控制/当前激活故障数"
+          "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/当前激活故障数"
+        },
+        "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/当前激活故障数",
+        "action": "wait_until",
+        "condition_text": "/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 1 && /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/中继浮标节点/测试站组件/网络链路控制/当前激活故障数"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数"
+          }
         },
         "expected": 1,
-        "hold_ms": 0,
-        "mode": "immediate",
-        "name": "断言 /中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 1",
+        "name": "等待 (/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 1 && /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1)",
         "node_name": "中继浮标节点",
         "op": "==",
         "path": "/root/中继浮标节点/测试站组件/网络链路控制/当前激活故障数",
-        "step_id": "A1",
-        "type": "assertion",
-        "within_ms": 0
+        "step_id": "E_WAIT_ACTIVE",
+        "timeout_ms": 3000,
+        "type": "wait"
       },
       "stage": "弱网环境融合航迹保持",
-      "x": 310.0,
-      "y": 1068.0
-    },
-    {
-      "id": "A2",
-      "kind": "assertion",
-      "label": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
-      "node_name": "1号无人艇",
-      "parent_parallel_id": "P_CHECK_ACTIVE",
-      "parent_parallel_meta": {
-        "_auto_id": false
-      },
-      "parent_parallel_name": "并发块 P_CHECK_ACTIVE",
-      "spec": {
-        "_auto_id": false,
-        "_col": 5,
-        "_line": 72,
-        "assertion_id": "A2",
-        "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
-        "condition_tree": {
-          "expected": 1,
-          "kind": "compare",
-          "op": "==",
-          "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数"
-        },
-        "expected": 1,
-        "hold_ms": 0,
-        "mode": "immediate",
-        "name": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
-        "node_name": "1号无人艇",
-        "op": "==",
-        "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
-        "step_id": "A2",
-        "type": "assertion",
-        "within_ms": 0
-      },
-      "stage": "弱网环境融合航迹保持",
-      "x": 530.0,
+      "x": 420.0,
       "y": 1068.0
     },
     {
@@ -751,7 +764,8 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 75,
+        "_line": 73,
+        "_tpl_hold": "${HOLD_WINDOW}",
         "assertion_id": "E5",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹已建立 == 1 && /1号无人艇/被测软件/业务功能服务/多源航迹融合/融合置信度 >= 0.6",
         "condition_tree": {
@@ -783,7 +797,7 @@
       },
       "stage": "弱网环境融合航迹保持",
       "x": 420.0,
-      "y": 1160.0
+      "y": 1152.0
     },
     {
       "id": "E6",
@@ -793,7 +807,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 80,
+        "_line": 78,
         "assertion_id": "E6",
         "condition_text": "abs_diff(/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合东向坐标m, /仿真环境节点/测试站组件/客观真值态势/可疑目标船东向真值m) <= 40.0 && abs_diff(/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合北向坐标m, /仿真环境节点/测试站组件/客观真值态势/可疑目标船北向真值m) <= 40.0",
         "condition_tree": {
@@ -834,101 +848,84 @@
       },
       "stage": "弱网环境融合航迹保持",
       "x": 420.0,
-      "y": 1244.0
+      "y": 1236.0
     },
     {
-      "id": "R1",
-      "kind": "assertion",
-      "label": "断言 /中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 0 && /中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+      "id": "E_WAIT_RECOVER",
+      "kind": "wait",
+      "label": "等待 (/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\" && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\")",
       "node_name": "中继浮标节点",
-      "parent_parallel_id": "P_RECOVER",
-      "parent_parallel_meta": {
-        "_auto_id": false
-      },
-      "parent_parallel_name": "并发块 P_RECOVER",
       "spec": {
         "_auto_id": false,
-        "_col": 5,
-        "_line": 86,
-        "assertion_id": "R1",
-        "condition_text": "/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 0 && /中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
-        "condition_tree": {
+        "_col": 3,
+        "_line": 83,
+        "_tpl_condition_tree": {
           "kind": "logic",
           "left": {
             "expected": 0,
             "kind": "compare",
             "op": "==",
-            "path": "/root/中继浮标节点/测试站组件/网络链路控制/当前激活故障数"
+            "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/当前激活故障数"
           },
           "logic_op": "&&",
           "right": {
             "expected": "正常",
             "kind": "compare",
             "op": "==",
-            "path": "/root/中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态"
+            "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/网卡故障规则状态"
+          }
+        },
+        "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/当前激活故障数",
+        "action": "wait_until",
+        "condition_text": "/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\" && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+        "condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": 0,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/中继浮标节点/测试站组件/网络链路控制/当前激活故障数"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": 0,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "kind": "logic",
+            "left": {
+              "expected": "正常",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "正常",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/1号无人艇/测试站组件/网络链路控制/网卡故障规则状态"
+            }
           }
         },
         "expected": 0,
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 0 && /中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+        "name": "等待 (/中继浮标节点/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /中继浮标节点/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\" && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\")",
         "node_name": "中继浮标节点",
         "op": "==",
         "path": "/root/中继浮标节点/测试站组件/网络链路控制/当前激活故障数",
-        "step_id": "R1",
-        "type": "assertion",
-        "within_ms": 8000
+        "step_id": "E_WAIT_RECOVER",
+        "timeout_ms": 8000,
+        "type": "wait"
       },
       "stage": "弱网环境融合航迹保持",
-      "x": 310.0,
-      "y": 1328.0
-    },
-    {
-      "id": "R2",
-      "kind": "assertion",
-      "label": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
-      "node_name": "1号无人艇",
-      "parent_parallel_id": "P_RECOVER",
-      "parent_parallel_meta": {
-        "_auto_id": false
-      },
-      "parent_parallel_name": "并发块 P_RECOVER",
-      "spec": {
-        "_auto_id": false,
-        "_col": 5,
-        "_line": 90,
-        "assertion_id": "R2",
-        "condition_text": "/1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
-        "condition_tree": {
-          "kind": "logic",
-          "left": {
-            "expected": 0,
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数"
-          },
-          "logic_op": "&&",
-          "right": {
-            "expected": "正常",
-            "kind": "compare",
-            "op": "==",
-            "path": "/root/1号无人艇/测试站组件/网络链路控制/网卡故障规则状态"
-          }
-        },
-        "expected": 0,
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /1号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /1号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
-        "node_name": "1号无人艇",
-        "op": "==",
-        "path": "/root/1号无人艇/测试站组件/网络链路控制/当前激活故障数",
-        "step_id": "R2",
-        "type": "assertion",
-        "within_ms": 8000
-      },
-      "stage": "弱网环境融合航迹保持",
-      "x": 530.0,
-      "y": 1328.0
+      "x": 420.0,
+      "y": 1320.0
     },
     {
       "id": "STAGE_环境清理",
@@ -936,7 +933,7 @@
       "label": "阶段：环境清理",
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1420.0
+      "y": 1404.0
     },
     {
       "id": "C1__1",
@@ -950,48 +947,52 @@
         "expected_branch_count": 2,
         "list_template": {
           "_auto_id": false,
+          "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "action": "command",
           "args": {},
           "category": "command",
           "name": "执行: 清除全部故障",
-          "node_name": "${SELF_NODE}",
+          "node_name": "${WEAKNET_NODES}",
           "operations": [
             {
               "_col": 5,
-              "_line": 99,
+              "_line": 91,
+              "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
               "action": "exec",
               "args": {},
               "category": "command",
-              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+              "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障"
             }
           ],
-          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "step_id": "C1",
           "target_mode": "role",
           "type": "task"
         },
-        "raw_target": "[中继浮标节点, 1号无人艇]"
+        "raw_target": "${WEAKNET_NODES}"
       },
       "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
         "_auto_id": true,
         "_col": 3,
-        "_line": 98,
+        "_line": 90,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "中继浮标节点",
         "operations": [
           {
             "_col": 5,
-            "_line": 99,
+            "_line": 91,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "C1",
         "path": "/root/中继浮标节点/测试站组件/网络链路控制/清除全部故障",
         "step_id": "C1__1",
         "target_mode": "role",
@@ -999,7 +1000,7 @@
       },
       "stage": "环境清理",
       "x": 310.0,
-      "y": 1498.0
+      "y": 1482.0
     },
     {
       "id": "C1__2",
@@ -1013,48 +1014,52 @@
         "expected_branch_count": 2,
         "list_template": {
           "_auto_id": false,
+          "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "action": "command",
           "args": {},
           "category": "command",
           "name": "执行: 清除全部故障",
-          "node_name": "${SELF_NODE}",
+          "node_name": "${WEAKNET_NODES}",
           "operations": [
             {
               "_col": 5,
-              "_line": 99,
+              "_line": 91,
+              "_tpl_path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
               "action": "exec",
               "args": {},
               "category": "command",
-              "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障"
+              "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障"
             }
           ],
-          "path": "/root/${SELF_NODE}/测试站组件/网络链路控制/清除全部故障",
+          "path": "/root/${WEAKNET_NODES}/测试站组件/网络链路控制/清除全部故障",
           "step_id": "C1",
           "target_mode": "role",
           "type": "task"
         },
-        "raw_target": "[中继浮标节点, 1号无人艇]"
+        "raw_target": "${WEAKNET_NODES}"
       },
       "parent_parallel_name": "执行: 清除全部故障",
       "spec": {
         "_auto_id": true,
         "_col": 3,
-        "_line": 98,
+        "_line": 90,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
         "operations": [
           {
             "_col": 5,
-            "_line": 99,
+            "_line": 91,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "C1",
         "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "C1__2",
         "target_mode": "role",
@@ -1062,7 +1067,7 @@
       },
       "stage": "环境清理",
       "x": 530.0,
-      "y": 1498.0
+      "y": 1482.0
     },
     {
       "id": "C3",
@@ -1072,7 +1077,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 101,
+        "_line": 93,
         "action": "command",
         "args": {},
         "category": "command",
@@ -1081,7 +1086,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 102,
+            "_line": 94,
             "action": "exec",
             "args": {},
             "category": "command",
@@ -1095,10 +1100,18 @@
       },
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1590.0
+      "y": 1574.0
     }
   ],
   "parameters": [
+    {
+      "kind": "role",
+      "name": "WEAKNET_NODES",
+      "value": [
+        "中继浮标节点",
+        "1号无人艇"
+      ]
+    },
     {
       "kind": "param",
       "name": "FAST_RATE",
@@ -1111,12 +1124,14 @@
     },
     {
       "kind": "param",
-      "name": "WEAKNET_DUR_MS",
+      "name": "WEAKNET_DUR",
+      "raw_duration": "8s",
       "value": 8000
     },
     {
       "kind": "param",
-      "name": "HOLD_WINDOW_MS",
+      "name": "HOLD_WINDOW",
+      "raw_duration": "4s",
       "value": 4000
     }
   ],
@@ -1143,11 +1158,21 @@
     }
   ],
   "rebind_rules": [],
-  "roles": [],
+  "roles": [
+    {
+      "_col": 1,
+      "_line": 4,
+      "name": "WEAKNET_NODES",
+      "value": [
+        "中继浮标节点",
+        "1号无人艇"
+      ]
+    }
+  ],
   "sampling_rules": [
     {
       "_col": 3,
-      "_line": 33,
+      "_line": 34,
       "anchor_step_id": "",
       "cover_ms": 0,
       "cross_phase": false,
@@ -1179,7 +1204,7 @@
   "subscriptions_v2": [
     {
       "_col": 3,
-      "_line": 33,
+      "_line": 34,
       "anchor_step_id": "",
       "cover_ms": 0,
       "lead_ms": 0,

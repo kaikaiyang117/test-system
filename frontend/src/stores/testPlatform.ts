@@ -6,7 +6,6 @@ import type {
   ManagedNodeStatus,
   AssemblyPresetConfig,
   ClusterProfileMeta,
-  ExternalToolConfig,
   CompilerDiagnostic,
   FlowGraphSpec,
   ActiveRunState,
@@ -164,14 +163,12 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   const statusBanner = ref('正在连接中心编排控制端...')
 
   // Multi-Cluster Profile Workspace & Config Drawer State
+  const workspaceEntered = ref<boolean>(false)
   const profiles = ref<ClusterProfileMeta[]>([])
-  const activeProfileId = ref<string>('maritime-crms-8node')
-  const defaultProfileId = ref<string>('maritime-crms-8node')
+  const activeProfileId = ref<string>('')
+  const defaultProfileId = ref<string>('')
   const activeProfile = computed<ClusterProfileMeta | null>(
     () => profiles.value.find(p => p.id === activeProfileId.value) || null
-  )
-  const activeExternalTools = computed<ExternalToolConfig[]>(
-    () => (Array.isArray(activeProfile.value?.external_tools) ? activeProfile.value!.external_tools : [])
   )
   const clusterConfigDrawerOpen = ref(false)
   const clusterConfigDrawerMode = ref<'edit' | 'create'>('edit')
@@ -554,6 +551,9 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
   ): FlowGraphSpec {
     return {
       case_name: raw?.case_name || fallbackCaseName,
+      ...(raw?._compiled_params && typeof raw._compiled_params === 'object'
+        ? { _compiled_params: raw._compiled_params }
+        : {}),
       ...(Array.isArray(raw?.roles) ? { roles: raw.roles } : {}),
       parameters: Array.isArray(raw?.parameters) ? raw.parameters : [],
       ...(Array.isArray(raw?.phase_order) ? { phase_order: raw.phase_order } : {}),
@@ -663,16 +663,6 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
       Array.from(breakpoints.value)
     )
     if (res?.run_id) {
-      if (window.electronAPI?.launchExternalTool) {
-        for (const tool of activeExternalTools.value) {
-          const kw = (tool.auto_open_keyword || '').trim()
-          if (kw && dslText.value.includes(kw)) {
-            window.electronAPI
-              .launchExternalTool({ profileId: activeProfileId.value, toolId: tool.id })
-              .catch(() => {})
-          }
-        }
-      }
       ensureLiveRunContext(res.run_id, true)
       livePlanRevisions.value = []
       const orderedPhases = flowPhaseOrder.value
@@ -1125,6 +1115,66 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     }
   }
 
+  function ensurePollLoop() {
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = setInterval(async () => {
+      await refreshClusterStatus()
+      if (!workspaceEntered.value) {
+        if (centerOnline.value) {
+          await loadProfiles()
+        }
+        return
+      }
+      if (Object.keys(clusterConfig.value).length === 0) {
+        await loadClusterConfig()
+      }
+      if (!activeRun.value.running) {
+        await Promise.all([loadResourceTree(false), loadGlobalTree()])
+      }
+    }, 5000)
+  }
+
+  async function refreshLauncherState() {
+    await Promise.all([loadProfiles(), refreshClusterStatus()])
+  }
+
+  async function initializeLauncher() {
+    await refreshLauncherState()
+    ensurePollLoop()
+  }
+
+  async function enterWorkspace(
+    profileId: string,
+    opts?: { jumpToMonitor?: boolean; startLocalNodes?: boolean }
+  ) {
+    const pid = (profileId || '').trim()
+    if (!pid) throw new Error('请选择有效的目标集群配置档')
+
+    if (pid !== activeProfileId.value && !activeRun.value.running) {
+      const res = await api.activateProfile(centerHost.value, pid)
+      if (res?.active_profile_id) {
+        activeProfileId.value = res.active_profile_id
+      }
+    }
+
+    if (opts?.startLocalNodes && window.electronAPI?.clusterStart) {
+      await window.electronAPI.clusterStart({ profileId: pid })
+      await new Promise((r) => setTimeout(r, 1200))
+    }
+
+    connectWebSocket()
+    await reloadWorkspaceForActiveProfile()
+    activeTab.value = opts?.jumpToMonitor ? 'monitor' : 'topology'
+    showRightTree.value = !opts?.jumpToMonitor
+    workspaceEntered.value = true
+    ensurePollLoop()
+  }
+
+  async function leaveWorkspace() {
+    workspaceEntered.value = false
+    await refreshLauncherState()
+  }
+
   async function initializePlatform() {
     await Promise.all([loadProfiles(), refreshClusterStatus(), loadClusterConfig()])
     connectWebSocket()
@@ -1137,16 +1187,7 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     if (currentTestcaseId.value) {
       await loadTestcase(currentTestcaseId.value).catch(() => {})
     }
-    if (pollTimer) clearInterval(pollTimer)
-    pollTimer = setInterval(async () => {
-      await refreshClusterStatus()
-      if (Object.keys(clusterConfig.value).length === 0) {
-        await loadClusterConfig()
-      }
-      if (!activeRun.value.running) {
-        await Promise.all([loadResourceTree(false), loadGlobalTree()])
-      }
-    }, 5000)
+    ensurePollLoop()
   }
 
   function disposePlatform() {
@@ -1175,11 +1216,11 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     activeTab,
     showRightTree,
     statusBanner,
+    workspaceEntered,
     profiles,
     activeProfileId,
     defaultProfileId,
     activeProfile,
-    activeExternalTools,
     clusterConfigDrawerOpen,
     clusterConfigDrawerMode,
     clusterConfigDrawerTargetId,
@@ -1230,6 +1271,10 @@ export const useTestPlatformStore = defineStore('testPlatform', () => {
     reportTestItemOutcomes,
     reportTableWindowSummary,
     selectedRunDetail,
+    refreshLauncherState,
+    initializeLauncher,
+    enterWorkspace,
+    leaveWorkspace,
     initializePlatform,
     disposePlatform,
     refreshClusterStatus,

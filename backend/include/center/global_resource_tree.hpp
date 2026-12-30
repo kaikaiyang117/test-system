@@ -21,6 +21,8 @@ struct ManagedNodeEntry {
     std::string ip;
     bool online = false;
     int64_t last_heartbeat_ms = 0;
+    int64_t last_tree_update_epoch_ms = 0;
+    int64_t last_tree_source_epoch_ms = 0;
     std::string remote_endpoint;
     nlohmann::json subtree = nlohmann::json::object();  // Frontend TreeNode JSON for /root/<节点名>
     nlohmann::json host_metrics = nlohmann::json::object();
@@ -91,6 +93,8 @@ public:
 
     bool hasNodeConfigured(const std::string& node_name) const;
     bool isNodeOnline(const std::string& node_name) const;
+    int64_t getNodeLastTreeUpdateEpochMs(const std::string& node_name) const;
+    int64_t getNodeLastTreeSourceEpochMs(const std::string& node_name) const;
 
     nlohmann::json getNodesStatusJson() const;
     nlohmann::json getNodeTreeJson(const std::string& node_name) const;
@@ -111,7 +115,7 @@ public:
 
 private:
     mutable std::shared_mutex mtx_;
-    std::string active_profile_id_ = "maritime-crms-8node";
+    std::string active_profile_id_;
     nlohmann::json raw_cluster_cfg_ = nlohmann::json::object();
     std::vector<std::string> ordered_names_;
     std::unordered_map<std::string, ManagedNodeEntry> nodes_;

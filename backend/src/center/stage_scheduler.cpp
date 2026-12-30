@@ -1,4 +1,5 @@
 #include "center/stage_scheduler.hpp"
+#include "common/resource_tree.hpp"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -624,6 +625,20 @@ int64_t computeControllableDurationMsLocal(const nlohmann::json& item) {
     if (action == "wait" || (itype == "wait" && action != "wait_until")) {
         return std::max<int64_t>(0, item.value("duration_ms", int64_t{0}));
     }
+    auto estReplayOp = [](const nlohmann::json& obj) -> int64_t {
+        const std::string p = obj.value("path", "");
+        if (p.find("/加载并同步回放本地数据包") != std::string::npos &&
+            obj.contains("args") && obj["args"].is_object()) {
+            const auto& a = obj["args"];
+            if (a.contains("max_frames") && a["max_frames"].is_number() &&
+                a.contains("interval_ms") && a["interval_ms"].is_number()) {
+                const int64_t mf = a["max_frames"].get<int64_t>();
+                const int64_t iv = a["interval_ms"].get<int64_t>();
+                if (mf > 1 && iv > 0) return (mf - 1) * iv;
+            }
+        }
+        return 0;
+    };
     if (item.contains("operations") && item["operations"].is_array()) {
         int64_t sum = 0;
         for (const auto& op : item["operations"]) {
@@ -632,11 +647,13 @@ int64_t computeControllableDurationMsLocal(const nlohmann::json& item) {
                 sum += std::max<int64_t>(0, op.value("duration_ms", int64_t{0}));
             } else if (op.contains("est_duration_ms") && op["est_duration_ms"].is_number()) {
                 sum += std::max<int64_t>(0, op["est_duration_ms"].get<int64_t>());
+            } else {
+                sum += estReplayOp(op);
             }
         }
         return sum;
     }
-    return 0;
+    return estReplayOp(item);
 }
 
 nlohmann::json normalizePredispatchStepLog(const std::string& run_id,
@@ -659,6 +676,9 @@ nlohmann::json normalizePredispatchStepLog(const std::string& run_id,
     if (out["node_name"].get<std::string>().empty()) out["node_name"] = node_name;
     out["action"] = eff_action;
     out["category"] = step_spec.value("category", eff_action);
+    out["parent_step_id"] = step_spec.value("parent_step_id", "");
+    out["group_kind"] = step_spec.value("group_kind", "");
+    out["optional_flag"] = step_spec.value("optional", false);
     if (!out.contains("path") || !out["path"].is_string() || out["path"].get<std::string>().empty()) {
         out["path"] = step_spec.value("path", "");
     }
@@ -675,6 +695,9 @@ nlohmann::json normalizePredispatchStepLog(const std::string& run_id,
         }
     }
     out["output"]["from_predispatch"] = out["output"].value("from_predispatch", true);
+    out["output"]["parent_step_id"] = step_spec.value("parent_step_id", "");
+    out["output"]["group_kind"] = step_spec.value("group_kind", "");
+    out["output"]["optional"] = step_spec.value("optional", false);
 
     if (out["output"].contains("source_start_epoch_ms") &&
         out["output"]["source_start_epoch_ms"].is_number_integer()) {
@@ -789,6 +812,7 @@ StageScheduler::StageScheduler(TaskDispatcher& dispatcher,
                                                 const nlohmann::json& act) -> bool {
         return executeRetrieveAssignItem(rid, stg, act, false);
     });
+    assertion_eval_.setStore(&store_);
 }
 
 StageScheduler::~StageScheduler() {
@@ -849,11 +873,55 @@ nlohmann::json StageScheduler::startRun(const nlohmann::json& spec,
     {
         std::lock_guard<std::mutex> lk(run_ctx_mtx_);
         run_ctx_ = RunExecutionContext{};
+        step_anchors_.clear();
+        task_groups_.clear();
+        child_to_parent_group_.clear();
         preset_item_outcomes_.clear();
         active_run_id_ = run_id;
         run_dispatch_mode_ = dispatch_mode;
         active_spec_ = spec;
         active_stage_for_watcher_.clear();
+
+        std::function<void(const nlohmann::json&, bool)> indexGroupsFromItems =
+            [&](const nlohmann::json& arr, bool inherited_opt) {
+                if (!arr.is_array()) return;
+                for (const auto& it : arr) {
+                    if (!it.is_object()) continue;
+                    const std::string itype = it.value("type", "step");
+                    const std::string sid = it.value("step_id", "");
+                    const bool is_opt = inherited_opt || it.value("optional", false);
+                    if (itype == "parallel" && !sid.empty() &&
+                        it.contains("branches") && it["branches"].is_array()) {
+                        TaskGroupRuntimeMeta gm;
+                        gm.group_id = sid;
+                        gm.group_kind = it.value("expanded_from_list", false)
+                            ? "multi_host_task"
+                            : "parallel_group";
+                        for (const auto& br : it["branches"]) {
+                            if (!br.is_object()) continue;
+                            const std::string bid = br.value("step_id", "");
+                            if (bid.empty()) continue;
+                            const std::string btype = br.value("type", "step");
+                            const std::string bact = br.value("action", "command");
+                            if (btype == "assertion" || bact == "assert") continue;
+                            const bool br_opt = is_opt || br.value("optional", false);
+                            if (br_opt) gm.optional_children.push_back(bid);
+                            else gm.mandatory_children.push_back(bid);
+                            child_to_parent_group_[bid] = sid;
+                        }
+                        task_groups_[sid] = std::move(gm);
+                        indexGroupsFromItems(it["branches"], is_opt);
+                    } else if (itype == "if_branch") {
+                        if (it.contains("then_items")) indexGroupsFromItems(it["then_items"], is_opt);
+                        if (it.contains("else_items")) indexGroupsFromItems(it["else_items"], is_opt);
+                    }
+                }
+            };
+        if (spec.contains("stages") && spec["stages"].is_object()) {
+            for (auto sit = spec["stages"].begin(); sit != spec["stages"].end(); ++sit) {
+                indexGroupsFromItems(sit.value(), false);
+            }
+        }
     }
     {
         std::lock_guard<std::mutex> lk(predispatch_mtx_);
@@ -1143,33 +1211,38 @@ void StageScheduler::onPredispatchStepResult(const std::string& node_name, const
         store_.insertStepLog(norm_res);
 
         if (is_precond_skip) {
+            const bool is_opt_step = step_spec.value("optional", false);
             std::string item_name = step_spec.value("test_item", "");
-            if (item_name.empty()) {
-                item_name = payload.value("test_item", "");
+            if (item_name.empty()) item_name = payload.value("test_item", "");
+            if (item_name.empty()) item_name = shard_id;
+            if (is_opt_step) {
+                recordGateSkippedOptionalItem(step_spec);
             }
-            if (item_name.empty()) {
-                item_name = shard_id;
-            }
-            recordGateSkippedOptionalItem(step_spec);
             nlohmann::json precond_outcome = {
                 {"run_id", norm_res.value("run_id", active_rid)},
                 {"item_id", shard_id},
                 {"item_name", item_name},
-                {"optional_flag", step_spec.value("optional", false)},
+                {"optional_flag", is_opt_step},
                 {"exec_status", "CANCELLED_PRECOND_UNMET"},
                 {"stimulus_valid", false},
                 {"functional_pass", false},
                 {"timing_outcome", "ITEM_NOT_EXECUTED"},
                 {"t_in_src_ms", norm_res["output"].value("source_start_epoch_ms", int64_t{0})},
                 {"t_out_src_ms", norm_res["output"].value("source_end_epoch_ms", int64_t{0})},
-                {"detail", norm_res.value("message", "前置门控条件未满足，已跳过")}
+                {"detail", norm_res.value("message", "前置门控条件未满足")}
             };
             recordPresetItemOutcome(precond_outcome, true);
             store_.insertTestItemOutcome(precond_outcome);
-            updateStepState(shard_id, "skipped", norm_res.value("message", "前置门控条件未满足，已跳过"));
-            nlohmann::json non_fail_res = norm_res;
-            non_fail_res["ok"] = true;
-            recordStepOutcome(stage_name, step_spec, non_fail_res);
+            updateStepState(shard_id, is_opt_step ? "skipped" : "failed",
+                            norm_res.value("message", "前置门控条件未满足"));
+            nlohmann::json rec_res = norm_res;
+            if (is_opt_step) {
+                rec_res["ok"] = true;
+            } else {
+                rec_res["ok"] = false;
+                rec_res["precondition_failed"] = true;
+            }
+            recordStepOutcome(stage_name, step_spec, rec_res);
         } else {
             const bool ok = norm_res.value("ok", false);
             if (ok && step_spec.value("_adjusted_by_rebind", false)) {
@@ -2415,6 +2488,66 @@ bool StageScheduler::isAssertionNodeOffline(const nlohmann::json& assert_spec,
     return false;
 }
 
+AssertionReferenceAnchor StageScheduler::resolveAssertionAnchor(
+    const nlohmann::json& assert_spec) const {
+    AssertionReferenceAnchor out;
+    const std::string ref_id = assert_spec.value("after_step_id", "");
+    if (ref_id.empty()) return out;
+    out.has_explicit_after = true;
+    out.after_step_id = ref_id;
+    std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+
+    auto git = task_groups_.find(ref_id);
+    if (git != task_groups_.end()) {
+        const TaskGroupRuntimeMeta& gm = git->second;
+        out.step_found = true;
+        bool all_mand_ok = true;
+        for (const auto& cid : gm.mandatory_children) {
+            auto cit = step_anchors_.find(cid);
+            if (cit == step_anchors_.end() || !cit->second.step_found || !cit->second.step_ok) {
+                all_mand_ok = false;
+                break;
+            }
+        }
+        if (!all_mand_ok) {
+            out.step_ok = false;
+            return out;
+        }
+        const std::vector<std::string>& pool = !gm.mandatory_children.empty()
+            ? gm.mandatory_children
+            : gm.optional_children;
+        bool any_exec_ok = false;
+        AssertionReferenceAnchor latest_anc;
+        for (const auto& cid : pool) {
+            auto cit = step_anchors_.find(cid);
+            if (cit == step_anchors_.end() || !cit->second.step_ok) continue;
+            if (!any_exec_ok ||
+                cit->second.stimulus_effective_cal_ms > latest_anc.stimulus_effective_cal_ms) {
+                latest_anc = cit->second;
+                any_exec_ok = true;
+            }
+        }
+        if (!any_exec_ok) {
+            out.step_ok = false;
+            return out;
+        }
+        out = latest_anc;
+        out.has_explicit_after = true;
+        out.after_step_id = ref_id;
+        out.step_found = true;
+        out.step_ok = true;
+        return out;
+    }
+
+    auto it = step_anchors_.find(ref_id);
+    if (it != step_anchors_.end()) {
+        out = it->second;
+        out.has_explicit_after = true;
+        out.after_step_id = ref_id;
+    }
+    return out;
+}
+
 void StageScheduler::recordStepOutcome(const std::string& stage_name,
                                        const nlohmann::json& step_spec,
                                        const nlohmann::json& step_res) {
@@ -2422,12 +2555,102 @@ void StageScheduler::recordStepOutcome(const std::string& stage_name,
     const std::string sid = step_spec.value("step_id", step_res.value("step_id", ""));
     const std::string node_name = step_spec.value("node_name", step_res.value("node_name", ""));
 
-    if (ok && !sid.empty()) {
-        timeline_.recordStepCompleted(sid);
+    if (!sid.empty()) {
+        if (ok) timeline_.recordStepCompleted(sid);
     }
+
+    const int64_t rec_steady_ms = nowSteadyMs();
+    const int64_t rec_epoch_ms = nowEpochMs();
+    const nlohmann::json out_obj =
+        (step_res.contains("output") && step_res["output"].is_object())
+            ? step_res["output"]
+            : nlohmann::json::object();
+    const bool is_skipped = out_obj.value("skipped", false) || out_obj.value("gate_blocked", false);
+    const bool gk_rej = isNodeGatekeeperRejected(step_res);
+
+    int64_t planned_ep = out_obj.value("target_epoch_ms", step_res.value("target_epoch_ms", int64_t{0}));
+    int64_t start_ep = out_obj.value("source_start_epoch_ms", step_res.value("start_epoch_ms", int64_t{0}));
+    int64_t eff_src_ep = 0;
+    std::string approx_mode = "node_local_end_bounded";
+    for (const char* drv_key : {"stimulus_effective_epoch_ms", "effect_epoch_ms",
+                                "fault_applied_epoch_ms", "sim_effect_epoch_ms"}) {
+        if (out_obj.contains(drv_key) && out_obj[drv_key].is_number_integer() &&
+            out_obj[drv_key].get<int64_t>() > 0) {
+            eff_src_ep = out_obj[drv_key].get<int64_t>();
+            approx_mode = "driver_effect_ts";
+            break;
+        }
+    }
+    if (eff_src_ep <= 0) {
+        if (out_obj.contains("source_end_epoch_ms") && out_obj["source_end_epoch_ms"].is_number_integer() &&
+            out_obj["source_end_epoch_ms"].get<int64_t>() > 0) {
+            eff_src_ep = out_obj["source_end_epoch_ms"].get<int64_t>();
+            approx_mode = "node_local_end_bounded";
+        } else if (step_res.contains("source_end_epoch_ms") && step_res["source_end_epoch_ms"].is_number_integer() &&
+                   step_res["source_end_epoch_ms"].get<int64_t>() > 0) {
+            eff_src_ep = step_res["source_end_epoch_ms"].get<int64_t>();
+            approx_mode = "node_local_end_bounded";
+        } else {
+            eff_src_ep = step_res.value("end_epoch_ms", rec_epoch_ms);
+            approx_mode = "center_rpc_interval_bounded";
+        }
+    }
+    const double node_off = !node_name.empty()
+        ? dispatcher_.globalTree().getNodeClockOffsetMs(node_name)
+        : 0.0;
+    const int64_t cal_center_ep = (approx_mode == "center_rpc_interval_bounded")
+        ? eff_src_ep
+        : (eff_src_ep - static_cast<int64_t>(std::llround(node_off)));
+    const int64_t lag_from_now = std::max<int64_t>(0, rec_epoch_ms - cal_center_ep);
+    const int64_t eff_steady_ms = rec_steady_ms - lag_from_now;
 
     const bool offline = !ok && isStepNodeOffline(node_name, step_res);
     std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+    if (!sid.empty()) {
+        // Preserve original stimulus timestamp across runtime dynamic replans once effective
+        auto existing = step_anchors_.find(sid);
+        if (existing == step_anchors_.end() || !existing->second.step_ok) {
+            AssertionReferenceAnchor anc;
+            anc.step_found = true;
+            anc.step_ok = ok && !is_skipped && !gk_rej;
+            anc.node_name = node_name;
+            anc.planned_trigger_epoch_ms = planned_ep;
+            anc.exec_start_epoch_ms = start_ep;
+            anc.stimulus_effective_src_ms = anc.step_ok ? eff_src_ep : 0;
+            anc.stimulus_effective_cal_ms = anc.step_ok ? cal_center_ep : 0;
+            anc.stimulus_steady_ms = anc.step_ok ? eff_steady_ms : 0;
+            anc.approx_mode = approx_mode;
+            step_anchors_[sid] = anc;
+        }
+
+        std::string parent_gid = step_spec.value("parent_step_id", "");
+        if (parent_gid.empty()) {
+            auto pit = child_to_parent_group_.find(sid);
+            if (pit != child_to_parent_group_.end()) parent_gid = pit->second;
+        }
+        bool parent_all_done = false;
+        if (!parent_gid.empty()) {
+            auto git = task_groups_.find(parent_gid);
+            if (git != task_groups_.end()) {
+                parent_all_done = true;
+                for (const auto& cid : git->second.mandatory_children) {
+                    if (step_anchors_.find(cid) == step_anchors_.end()) {
+                        parent_all_done = false;
+                        break;
+                    }
+                }
+            }
+        }
+        {
+            std::lock_guard<std::mutex> tlk(table_sub_mtx_);
+            for (auto& ts : active_table_subs_) {
+                if (ts.anchor_step_id == sid ||
+                    (!parent_gid.empty() && parent_all_done && ts.anchor_step_id == parent_gid)) {
+                    ts.anchor_completed = true;
+                }
+            }
+        }
+    }
     ++run_ctx_.total_steps;
     if (ok) {
         ++run_ctx_.passed_steps;
@@ -2441,6 +2664,12 @@ void StageScheduler::recordStepOutcome(const std::string& stage_name,
             run_ctx_.exec_node_offline = true;
         } else if (isNodeGatekeeperRejected(step_res)) {
             run_ctx_.exec_gatekeeper_rejected = true;
+        } else if (step_spec.value("type", "") == "wait" ||
+                   step_spec.value("action", "") == "wait" ||
+                   step_spec.value("action", "") == "wait_until" ||
+                   step_res.value("action", "") == "wait" ||
+                   step_res.value("action", "") == "wait_until") {
+            run_ctx_.exec_wait_or_env_failed = true;
         } else {
             run_ctx_.exec_hard_step_failed = true;
         }
@@ -2456,6 +2685,12 @@ void StageScheduler::recordAssertionOutcome(const std::string& stage_name,
     const bool ok = assert_res.value("passed", false);
     const bool late_rec = assert_res.value("late_recovered", false);
     const std::string sid = assert_spec.value("step_id", assert_res.value("assertion_id", ""));
+    if (!sid.empty()) {
+        std::lock_guard<std::mutex> tlk(table_sub_mtx_);
+        for (auto& ts : active_table_subs_) {
+            ts.dependent_assertion_ids.erase(sid);
+        }
+    }
 
     if (ok && !sid.empty()) {
         timeline_.recordStepCompleted(sid);
@@ -2469,6 +2704,7 @@ void StageScheduler::recordAssertionOutcome(const std::string& stage_name,
         return;
     }
 
+    const std::string aoutc = assert_res.value("outcome", "");
     if (stage_name == "环境准备") {
         ++run_ctx_.setup_failures;
     } else if (isBusinessStage(stage_name)) {
@@ -2476,8 +2712,12 @@ void StageScheduler::recordAssertionOutcome(const std::string& stage_name,
             run_ctx_.exec_node_offline = true;
         }
         ++run_ctx_.exec_failed_assertions;
-        if (late_rec) {
+        if (late_rec || aoutc == "FAIL_TIMEOUT_LATE") {
             ++run_ctx_.exec_late_recovered_assertions;
+        } else if (aoutc == "INSUFFICIENT_OBSERVATION") {
+            ++run_ctx_.exec_insufficient_obs_assertions;
+        } else if (aoutc == "STIMULUS_NOT_EFFECTIVE") {
+            ++run_ctx_.exec_stimulus_not_effective_assertions;
         }
     }
     if (stage_name != "环境清理" && run_ctx_.failure_msg.empty()) {
@@ -2622,7 +2862,9 @@ void StageScheduler::ensureTableSubMonitorRunning() {
                     should_stop = true;
                 } else if (cand.copy.stop_condition_tree.is_object() &&
                            !cand.copy.stop_condition_tree.empty() &&
-                           now_ms >= cand.copy.anchor_steady_ms) {
+                           now_ms >= cand.copy.anchor_steady_ms &&
+                           cand.copy.anchor_completed &&
+                           cand.copy.dependent_assertion_ids.empty()) {
                     std::string det;
                     if (assertion_eval_.evaluateConditionNow(
                             {{"condition_tree", cand.copy.stop_condition_tree}}, det, true)) {
@@ -2698,8 +2940,55 @@ bool StageScheduler::startStageTableSubscriptions(const std::string& run_id,
         st.cover_ms = std::max<int64_t>(0, sub.value("cover_ms", int64_t{0}));
         st.poll_interval_ms = std::max(20, sub.value("poll_interval_ms", 100));
         st.is_cross_phase = is_cross_phase || sub.value("cross_phase", false) || (stage_name == "*");
+        st.anchor_completed = st.anchor_step_id.empty();
         if (sub.contains("stop_condition_tree") && sub["stop_condition_tree"].is_object()) {
             st.stop_condition_tree = sub["stop_condition_tree"];
+        }
+        std::set<std::string> history_queries;
+        // Populate dependent evidence assertion IDs so `until` never stops before dependent assertions complete
+        {
+            std::set<std::string> sub_tpaths;
+            for (const auto& [_, tp] : targets) sub_tpaths.insert(ResourceTree::canonicalizeGlobalPath(tp));
+            nlohmann::json spec_snap;
+            {
+                std::lock_guard<std::mutex> lk(run_ctx_mtx_);
+                spec_snap = active_spec_;
+            }
+            std::function<void(const nlohmann::json&)> scanItems = [&](const nlohmann::json& arr) {
+                if (!arr.is_array()) return;
+                for (const auto& itm : arr) {
+                    if (!itm.is_object()) continue;
+                    const std::string it = itm.value("type", "step");
+                    if (it == "parallel" && itm.contains("branches")) scanItems(itm["branches"]);
+                    else if (it == "if_branch") {
+                        if (itm.contains("then_items")) scanItems(itm["then_items"]);
+                        if (itm.contains("else_items")) scanItems(itm["else_items"]);
+                    } else if (it == "assertion") {
+                        if (!itm.value("after_step_id", "").empty()) {
+                            AssertionEvaluator::collectReferencedPaths(itm, history_queries);
+                        }
+                        const std::string aid = itm.value("step_id", itm.value("assertion_id", ""));
+                        const std::string ctext = itm.dump();
+                        for (const auto& stp : sub_tpaths) {
+                            const std::string short_p = (stp.rfind("/root/", 0) == 0) ? stp.substr(5) : stp;
+                            if ((!stp.empty() && ctext.find(stp) != std::string::npos) ||
+                                (!short_p.empty() && ctext.find(short_p) != std::string::npos)) {
+                                if (!aid.empty()) st.dependent_assertion_ids.insert(aid);
+                                break;
+                            }
+                        }
+                    }
+                }
+            };
+            if (spec_snap.is_object() && spec_snap.contains("stages") && spec_snap["stages"].is_object()) {
+                if (st.is_cross_phase) {
+                    for (auto sit = spec_snap["stages"].begin(); sit != spec_snap["stages"].end(); ++sit) {
+                        if (sit.key() != "环境准备" && sit.key() != "环境清理") scanItems(sit.value());
+                    }
+                } else if (spec_snap["stages"].contains(stage_name)) {
+                    scanItems(spec_snap["stages"][stage_name]);
+                }
+            }
         }
 
         bool ctrl_ok = true;
@@ -2707,10 +2996,17 @@ bool StageScheduler::startStageTableSubscriptions(const std::string& run_id,
         bool node_offline = false;
 
         for (const auto& [nn, tpath] : targets) {
+            const auto base = ResourceTree::canonicalizeGlobalPath(tpath);
+            std::vector<std::string> queries;
+            for (const auto& q : history_queries) {
+                if (q == base + ".#rowCount" || q.rfind(base + "[", 0) == 0) queries.push_back(q);
+            }
             auto ack = dispatcher_.controlNodeTableWindow(nn, {
                 {"run_id", run_id},
                 {"sub_id", sub_id},
                 {"snapshot_seq", snap_seq},
+                {"stage", stage_name},
+                {"queries", queries},
                 {"table_path", tpath},
                 {"enable", true},
                 {"from_cursor", sub.value("from_cursor", int64_t{-1})},
@@ -3651,6 +3947,20 @@ bool StageScheduler::executeRetrieveAssignItem(const std::string& run_id,
     const std::string spath = item.value("path", "");
     const bool is_role = item.value("is_role", false);
     const std::string target_mode = item.value("target_mode", "role");
+
+    if (!is_role) {
+        const std::string emsg = "retrieve 运行期拒绝覆盖非角色静态参数 [" + tvar + "]";
+        nlohmann::json flog = {
+            {"run_id", run_id}, {"stage", stage_name}, {"step_id", sid},
+            {"name", item.value("name", sid)}, {"node_name", "中心控制端"},
+            {"action", "retrieve"}, {"path", spath}, {"ok", false}, {"message", emsg},
+            {"start_epoch_ms", nowEpochMs()}, {"end_epoch_ms", nowEpochMs()}, {"duration_ms", 0.0}
+        };
+        store_.insertStepLog(flog);
+        updateStepState(sid, "failed", emsg);
+        recordStepOutcome(stage_name, item, flog);
+        return false;
+    }
 
     updateStepState(sid, "running", "正在读取实时资源路径并更新变量/角色绑定");
     const int64_t t0 = nowEpochMs();
@@ -4734,7 +5044,10 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                             std::lock_guard<std::mutex> lk(rebind_state_mtx_);
                             adjusted_executed_step_ids_.insert(bid);
                         }
-                        auto ares = assertion_eval_.evaluate(run_id, stage_name, br, cancel_flag_);
+                        const auto br_anc = resolveAssertionAnchor(br);
+                        auto ares = assertion_eval_.evaluate(
+                            run_id, stage_name, br, cancel_flag_,
+                            br_anc.has_explicit_after ? &br_anc : nullptr);
                         store_.insertAssertionResult(ares);
                         ws_server_.broadcastEvent("assertion_result", ares);
                         if (!is_teardown && br_adjusted && stage_name == "测试执行") {
@@ -4928,7 +5241,35 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
                 adjusted_executed_step_ids_.insert(sid);
             }
             updateStepState(sid, "running");
-            auto ares = assertion_eval_.evaluate(run_id, stage_name, item, cancel_flag_);
+            nlohmann::json eval_item = item;
+            if (!eval_item.contains("expected_sample_period_ms")) {
+                std::set<std::string> apaths;
+                AssertionEvaluator::collectReferencedPaths(eval_item, apaths);
+                int64_t max_sub_iv = 0;
+                nlohmann::json srules_snap;
+                {
+                    std::lock_guard<std::mutex> rlk(rebind_state_mtx_);
+                    srules_snap = stage_sampling_rules_;
+                }
+                if (srules_snap.is_array()) {
+                    for (const auto& sr : srules_snap) {
+                        if (!sr.is_object()) continue;
+                        const std::string srstg = sr.value("stage", "");
+                        if (srstg != stage_name && srstg != "*") continue;
+                        const int64_t iv = sr.value("interval_ms", int64_t{0});
+                        for (const auto& p : sr.value("paths", nlohmann::json::array())) {
+                            if (p.is_string() && apaths.count(ResourceTree::canonicalizeGlobalPath(p.get<std::string>())) > 0) {
+                                max_sub_iv = std::max(max_sub_iv, iv);
+                            }
+                        }
+                    }
+                }
+                if (max_sub_iv > 0) eval_item["expected_sample_period_ms"] = max_sub_iv;
+            }
+            const auto item_anc = resolveAssertionAnchor(eval_item);
+            auto ares = assertion_eval_.evaluate(
+                run_id, stage_name, eval_item, cancel_flag_,
+                item_anc.has_explicit_after ? &item_anc : nullptr);
             store_.insertAssertionResult(ares);
             ws_server_.broadcastEvent("assertion_result", ares);
             if (!is_teardown && was_adjusted_by_rebind && isBusinessStage(stage_name)) {
@@ -5011,6 +5352,43 @@ bool StageScheduler::executeItemsRecursive(const std::string& run_id,
         updateStepState(sid, "running");
         auto sres = dispatcher_.dispatchNodeStep(run_id, stage_name, resolveStepNodeName(item), item);
         preserveGatekeeperFlagsInOutput(sres);
+        const bool local_guard_skipped =
+            sres.value("gate_blocked", false) ||
+            (sres.contains("output") && sres["output"].is_object() && sres["output"].value("gate_blocked", false));
+        if (local_guard_skipped) {
+            const bool is_opt_item = item.value("optional", false);
+            if (!is_opt_item) {
+                sres["ok"] = false;
+                sres["precondition_failed"] = true;
+                sres["output"]["precondition_failed"] = true;
+            }
+            store_.insertStepLog(sres);
+            if (is_opt_item) {
+                recordGateSkippedOptionalItem(item);
+            }
+            std::string item_name = item.value("test_item", "");
+            if (item_name.empty()) item_name = sid;
+            nlohmann::json precond_outcome = {
+                {"run_id", run_id},
+                {"item_id", sid},
+                {"item_name", item_name},
+                {"optional_flag", is_opt_item},
+                {"exec_status", "CANCELLED_PRECOND_UNMET"},
+                {"stimulus_valid", false},
+                {"functional_pass", false},
+                {"timing_outcome", "ITEM_NOT_EXECUTED"},
+                {"detail", sres.value("message", "节点本地 guard 门控未满足")}
+            };
+            recordPresetItemOutcome(precond_outcome, true);
+            store_.insertTestItemOutcome(precond_outcome);
+            updateStepState(sid, is_opt_item ? "skipped" : "failed", sres.value("message", ""));
+            recordStepOutcome(stage_name, item, sres);
+            if (!is_opt_item) {
+                block_ok = false;
+                if (stage_name == "环境准备") break;
+            }
+            continue;
+        }
         bool ok = sres.value("ok", false);
         if (!is_teardown && was_adjusted_by_rebind && ok &&
             !sres["output"].value("skipped", false)) {
@@ -5372,14 +5750,32 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
         verdict = "FAIL";
         verdict_category = "TEST_SYSTEM_EXCEPTION";
         verdict_code = "NODE_OFFLINE";
-    } else if (!exec_ok || ctx_snap.exec_hard_step_failed || ctx_snap.exec_gatekeeper_rejected ||
-               ctx_snap.exec_failed_assertions > 0) {
+    } else if (!exec_ok || ctx_snap.exec_hard_step_failed || ctx_snap.exec_wait_or_env_failed ||
+               ctx_snap.exec_gatekeeper_rejected || ctx_snap.exec_failed_assertions > 0) {
         verdict = "FAIL";
         if (!ctx_snap.exec_hard_step_failed &&
+            ctx_snap.exec_failed_assertions == 0 &&
+            ctx_snap.exec_wait_or_env_failed) {
+            verdict = "ENV_ERROR";
+            verdict_category = "TEST_SYSTEM_EXCEPTION";
+            verdict_code = "ENV_SETUP_FAILED";
+        } else if (!ctx_snap.exec_hard_step_failed &&
             ctx_snap.exec_failed_assertions == 0 &&
             ctx_snap.exec_gatekeeper_rejected) {
             verdict_category = "TEST_SYSTEM_EXCEPTION";
             verdict_code = "STIMULUS_NOT_EFFECTIVE";
+        } else if (!ctx_snap.exec_hard_step_failed &&
+                   ctx_snap.exec_failed_assertions > 0 &&
+                   ctx_snap.exec_stimulus_not_effective_assertions == ctx_snap.exec_failed_assertions) {
+            verdict = "ENV_ERROR";
+            verdict_category = "TEST_SYSTEM_EXCEPTION";
+            verdict_code = "STIMULUS_NOT_EFFECTIVE";
+        } else if (!ctx_snap.exec_hard_step_failed &&
+                   ctx_snap.exec_failed_assertions > 0 &&
+                   ctx_snap.exec_insufficient_obs_assertions == ctx_snap.exec_failed_assertions) {
+            verdict = "ENV_ERROR";
+            verdict_category = "TEST_SYSTEM_EXCEPTION";
+            verdict_code = "INSUFFICIENT_OBSERVATION";
         } else {
             verdict_category = "SUT_VERDICT";
             if (!ctx_snap.exec_hard_step_failed &&
@@ -5413,7 +5809,9 @@ void StageScheduler::executeRunThread(std::string run_id, nlohmann::json spec, s
     } else if (verdict_code == "NODE_OFFLINE") {
         summary = "受控节点离线异常 [NODE_OFFLINE]: " + failure_msg;
     } else if (verdict_code == "STIMULUS_NOT_EFFECTIVE") {
-        summary = "施测指令被节点本地门禁拦截 [STIMULUS_NOT_EFFECTIVE]: " + failure_msg;
+        summary = "测试激励未成功生效 [STIMULUS_NOT_EFFECTIVE]: " + failure_msg;
+    } else if (verdict_code == "INSUFFICIENT_OBSERVATION") {
+        summary = "测试观测证据不足 [INSUFFICIENT_OBSERVATION]: " + failure_msg;
     } else if (verdict_code == "FAIL_TIMEOUT_LATE") {
         summary = "业务超时后晚恢复 [FAIL_TIMEOUT_LATE]: " + failure_msg;
     } else {

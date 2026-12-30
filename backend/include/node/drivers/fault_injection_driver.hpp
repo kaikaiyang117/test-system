@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <nlohmann/json.hpp>
@@ -14,6 +16,7 @@ public:
     FaultInjectionDriver(nlohmann::json node_config,
                          ResourceTree& tree,
                          FaultRecoveryTimer& recovery_timer);
+    ~FaultInjectionDriver();
 
     void initialize();
     void refreshFaultStatus();
@@ -29,10 +32,10 @@ private:
     std::string buildHostNicNetemCmd(const std::string& nic,
                                      const std::string& netem_spec,
                                      const std::string& peer_ip) const;
-    void clearNetem() const;
-    void ensureContainerUnpaused() const;
+    bool clearNetem(std::string* err_out = nullptr) const;
+    bool ensureContainerUnpaused(std::string* err_out = nullptr) const;
     int64_t resolveTargetProcessPid() const;
-    void ensureProcessResumed() const;
+    bool ensureProcessResumed(std::string* err_out = nullptr) const;
 
     nlohmann::json cfg_;
     std::string resolvePeerIp(const nlohmann::json& args, std::string* err_out = nullptr) const;
@@ -55,6 +58,9 @@ private:
     std::string unit_name_;
     std::string pid_file_;
     std::string process_match_;
+
+    mutable std::mutex netem_mtx_;
+    mutable std::atomic<bool> netem_clear_failed_{false};
 
     ResourceTree& tree_;
     FaultRecoveryTimer& recovery_timer_;

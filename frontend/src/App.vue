@@ -1,39 +1,42 @@
 <template>
   <div class="app-shell">
-    <WorkbenchTopBar />
+    <ClusterLauncherView v-if="!store.workspaceEntered" />
 
-    <div ref="shellBodyRef" class="app-workspace">
-      <WorkbenchNavRail />
+    <template v-else>
+      <WorkbenchTopBar />
 
-      <main class="workspace-center">
-        <ClusterTopologyView v-if="store.activeTab === 'topology'" />
-        <FlowScriptEditorView
-          v-else-if="store.activeTab === 'editor' || store.activeTab === 'monitor'"
+      <div ref="shellBodyRef" class="app-workspace">
+        <WorkbenchNavRail />
+
+        <main class="workspace-center">
+          <ClusterTopologyView v-if="store.activeTab === 'topology'" />
+          <FlowScriptEditorView
+            v-else-if="store.activeTab === 'editor' || store.activeTab === 'monitor'"
+          />
+          <TestReportCurveView v-else-if="store.activeTab === 'reports'" />
+        </main>
+
+        <PaneSplitter
+          v-show="store.showRightTree"
+          direction="vertical"
+          title="左右拖拽调节右侧全局节点双目录资源检视器宽度（双击恢复默认）"
+          @drag-start="onRightSplitStart"
+          @drag-move="onRightSplitMove"
+          @reset="resetRightDockWidth"
         />
-        <TestReportCurveView v-else-if="store.activeTab === 'reports'" />
-      </main>
 
-      <PaneSplitter
-        v-show="store.showRightTree"
-        direction="vertical"
-        title="左右拖拽调节右侧全局节点双目录资源检视器宽度（双击恢复默认）"
-        @drag-start="onRightSplitStart"
-        @drag-move="onRightSplitMove"
-        @reset="resetRightDockWidth"
-      />
-
-      <div
-        v-show="store.showRightTree"
-        class="global-right-dock"
-        :style="{ width: effectiveRightDockWidth + 'px' }"
-      >
-        <NodeResourceManualPanel />
+        <div
+          v-show="store.showRightTree"
+          class="global-right-dock"
+          :style="{ width: effectiveRightDockWidth + 'px' }"
+        >
+          <NodeResourceManualPanel />
+        </div>
       </div>
-    </div>
+    </template>
 
     <ConfirmDialogModal />
     <ToastOverlay />
-    <ShortcutsHelpModal />
     <ClusterConfigDrawer />
   </div>
 </template>
@@ -43,15 +46,11 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import { resolveVerdictDisplay } from '@/utils/reportExporter'
 import { sanitizeDisplayText } from '@/utils/displayFormatters'
-import {
-  pushToast,
-  openShortcutsHelp,
-  confirmState,
-  shortcutsHelpVisible
-} from '@/utils/uxFeedback'
+import { pushToast } from '@/utils/uxFeedback'
 import { clampSize, useElementSize, usePersistedPaneSize } from '@/utils/resizableLayout'
 import WorkbenchTopBar from '@/components/layout/WorkbenchTopBar.vue'
 import WorkbenchNavRail from '@/components/layout/WorkbenchNavRail.vue'
+import ClusterLauncherView from '@/components/views/ClusterLauncherView.vue'
 import ClusterTopologyView from '@/components/views/ClusterTopologyView.vue'
 import FlowScriptEditorView from '@/components/views/FlowScriptEditorView.vue'
 import TestReportCurveView from '@/components/views/TestReportCurveView.vue'
@@ -59,7 +58,6 @@ import NodeResourceManualPanel from '@/components/tree/NodeResourceManualPanel.v
 import PaneSplitter from '@/components/common/PaneSplitter.vue'
 import ConfirmDialogModal from '@/components/common/ConfirmDialogModal.vue'
 import ToastOverlay from '@/components/common/ToastOverlay.vue'
-import ShortcutsHelpModal from '@/components/common/ShortcutsHelpModal.vue'
 import ClusterConfigDrawer from '@/components/common/ClusterConfigDrawer.vue'
 
 const DEFAULT_DOC_TITLE = '无人群分布式软件业务测试编排系统'
@@ -155,35 +153,6 @@ watch(
   }
 )
 
-function isEditableElement(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null
-  if (!el) return false
-  const tag = (el.tagName || '').toUpperCase()
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  return Boolean(el.isContentEditable)
-}
-
-function handleGlobalKeydown(ev: KeyboardEvent) {
-  if (confirmState.value.visible) return
-  if (ev.key === 'F1') {
-    ev.preventDefault()
-    if (!shortcutsHelpVisible.value) {
-      openShortcutsHelp()
-    }
-    return
-  }
-  if (
-    ev.key === '?' &&
-    !ev.ctrlKey &&
-    !ev.metaKey &&
-    !ev.altKey &&
-    !isEditableElement(ev.target)
-  ) {
-    ev.preventDefault()
-    openShortcutsHelp()
-  }
-}
-
 function handleBeforeUnload(ev: BeforeUnloadEvent) {
   if (store.editorDirty) {
     ev.preventDefault()
@@ -192,14 +161,12 @@ function handleBeforeUnload(ev: BeforeUnloadEvent) {
 }
 
 onMounted(() => {
-  store.initializePlatform()
-  window.addEventListener('keydown', handleGlobalKeydown)
+  store.initializeLauncher()
   window.addEventListener('beforeunload', handleBeforeUnload)
 })
 
 onUnmounted(() => {
   clearTitleAlert()
-  window.removeEventListener('keydown', handleGlobalKeydown)
   window.removeEventListener('beforeunload', handleBeforeUnload)
   store.disposePlatform()
 })

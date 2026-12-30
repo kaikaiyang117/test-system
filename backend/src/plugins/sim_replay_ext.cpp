@@ -493,10 +493,14 @@ private:
                     auto it = pending_rpcs_.find(cid);
                     if (it != pending_rpcs_.end()) {
                         const std::string st = safeStr(payload, "status", "");
+                        nlohmann::json out_payload = payload;
+                        const bool is_ok = payload.value("ok", st == "accepted" || st == "ok" || st == "completed");
+                        // Receipt of an active acknowledgement is not the simulator's effect time.
+                        if (is_ok) out_payload["driver_ack_epoch_ms"] = nowEpochMs();
                         it->second.ready = true;
-                        it->second.ok = payload.value("ok", st == "accepted" || st == "ok");
-                        it->second.message = safeStr(payload, "reason", it->second.ok ? "执行成功" : "执行失败");
-                        it->second.payload = payload;
+                        it->second.ok = is_ok;
+                        it->second.message = safeStr(payload, "reason", is_ok ? "执行成功" : "执行失败");
+                        it->second.payload = std::move(out_payload);
                         rpc_cv_.notify_all();
                     }
                 }

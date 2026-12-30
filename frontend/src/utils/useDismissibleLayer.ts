@@ -1,5 +1,5 @@
 import { watch, onUnmounted, nextTick, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
-import { confirmState, shortcutsHelpVisible } from './uxFeedback'
+import { confirmState } from './uxFeedback'
 
 interface LayerEntry {
   id: number
@@ -13,8 +13,8 @@ let globalListenerInstalled = false
 
 function handleGlobalEscape(ev: KeyboardEvent) {
   if (ev.key !== 'Escape' || ev.defaultPrevented) return
-  // ConfirmDialogModal and ShortcutsHelpModal handle Escape at higher priority
-  if (confirmState.value.visible || shortcutsHelpVisible.value) return
+  // ConfirmDialogModal handles Escape at higher priority
+  if (confirmState.value.visible) return
   if (activeLayers.length === 0) return
 
   const top = activeLayers[activeLayers.length - 1]
@@ -62,7 +62,7 @@ export function useDismissibleLayer(
 
   function handleOutsideMouseDown(ev: MouseEvent) {
     if (!toValue(isOpen)) return
-    if (confirmState.value.visible || shortcutsHelpVisible.value) return
+    if (confirmState.value.visible) return
     // Only dismiss if this layer is currently topmost
     if (activeLayers.length > 0 && activeLayers[activeLayers.length - 1].id !== layerId) return
     const container = options.outsideContainerRef?.value

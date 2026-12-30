@@ -2,8 +2,8 @@
 case "集群基线健康检查"
 
 role  FAULT_NODE        = "1号无人艇"
-param FAULT_DURATION_MS = 2500
-param RECOVER_LIMIT_MS  = 4500
+param FAULT_DURATION = 2500ms
+param RECOVER_LIMIT  = 4500ms
 
 setup {
   subscribe from {
@@ -17,10 +17,7 @@ setup {
     /仿真环境节点/测试站组件/宿主运行状态/主机CPU占用率
   } period 400ms
 
-  task S1 on 1号无人艇 {
-    exec /测试站组件/网络链路控制/清除全部故障
-  }
-  task S2 on 2号无人艇 {
+  task S_CLEAR on [1号无人艇, 2号无人艇] {
     exec /测试站组件/网络链路控制/清除全部故障
   }
 }
@@ -59,11 +56,11 @@ phase "集群基线状态核查" {
   }
 
   task E3 on ${FAULT_NODE} {
-    exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 90, jitter_ms: 15, loss_pct: 5.0, peer_node: "2号无人艇", duration_ms: ${FAULT_DURATION_MS} }
+    exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 90, jitter_ms: 15, loss_pct: 5.0, peer_node: "2号无人艇", duration_ms: ${FAULT_DURATION} }
   }
 
   assert E4 (/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数 == 1)
-  assert E5 (/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数 == 0 && /${FAULT_NODE}/测试站组件/网络链路控制/网卡故障规则状态 == "正常") within ${RECOVER_LIMIT_MS}ms
+  assert E5 (/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数 == 0 && /${FAULT_NODE}/测试站组件/网络链路控制/网卡故障规则状态 == "正常") after E3, within ${RECOVER_LIMIT}
   assert E6 (/${FAULT_NODE}/测试站组件/网络链路控制/当前激活故障数 == 0) hold 1s
 }
 

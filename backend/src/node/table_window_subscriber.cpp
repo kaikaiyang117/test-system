@@ -32,15 +32,20 @@ bool TableWindowSubscriber::collectSubscriptionDeltaLocked(ActiveSubscription& s
                                                            PendingDeltaBatch& out_batch) {
     uint64_t latest_cursor = sub.last_cursor;
     auto new_rows = tree_.getDataTableRowsSinceCursor(sub.table_path, sub.last_cursor, &latest_cursor);
-    if (new_rows.empty()) {
-        return false;
+    // An empty delta says nothing about the table contents. Sample only queries
+    // needed by anchored assertions, including empty tables and missing cells.
+    for (const auto& query : sub.queries) {
+        auto val = tree_.readValueByQuery(query);
+        out_batch.samples.push_back({
+            {"run_id", sub.run_id}, {"stage", sub.stage}, {"node_name", node_name_},
+            {"metric_path", query}, {"timestamp_ms", nowEpochMs()},
+            {"value_text", val ? val->dump() : "null"},
+            {"numeric_value", val && val->is_number() ? *val : nlohmann::json(nullptr)}
+        });
     }
-    const uint64_t last_seen = new_rows.back().value("cursor", latest_cursor);
-    if (last_seen > sub.last_cursor) {
-        sub.last_cursor = last_seen;
-    } else if (latest_cursor > sub.last_cursor) {
-        sub.last_cursor = latest_cursor;
-    }
+    if (new_rows.empty() && out_batch.samples.empty()) return false;
+    if (!new_rows.empty()) sub.last_cursor = new_rows.back().value("cursor", latest_cursor);
+    out_batch.stage = sub.stage;
     out_batch.run_id = sub.run_id;
     out_batch.sub_id = sub.sub_id;
     out_batch.snapshot_seq = sub.snapshot_seq;
@@ -52,6 +57,11 @@ bool TableWindowSubscriber::collectSubscriptionDeltaLocked(ActiveSubscription& s
 void TableWindowSubscriber::sendDeltaBatches(const std::vector<PendingDeltaBatch>& batches) {
     if (batches.empty() || !tcp_client_.isConnected()) return;
     for (const auto& b : batches) {
+        if (!b.samples.empty()) {
+            tcp_client_.sendUplink(proto::MSG_SAMPLE_BATCH, {
+                {"run_id", b.run_id}, {"stage", b.stage}, {"node_name", node_name_}, {"samples", b.samples}
+            });
+        }
         const std::size_t total = b.rows.size();
         for (std::size_t offset = 0; offset < total; offset += kMaxRowsPerFrame) {
             const std::size_t count = std::min(kMaxRowsPerFrame, total - offset);
@@ -115,6 +125,8 @@ nlohmann::json TableWindowSubscriber::handleControl(const nlohmann::json& payloa
             sub.sub_id = sub_id;
             sub.snapshot_seq = snapshot_seq;
             sub.table_path = table_path;
+            sub.stage = payload.value("stage", "");
+            sub.queries = payload.value("queries", std::vector<std::string>{});
             sub.last_cursor = start_cursor;
             sub.poll_interval_ms = poll_interval_ms;
             sub.next_poll_steady_ms = nowSteadyMs();

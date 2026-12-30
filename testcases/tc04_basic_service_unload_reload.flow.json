@@ -1,4 +1,11 @@
 {
+  "_compiled_params": {
+    "ESCORT_SVC_NAME": "UsvManeuverEscortService",
+    "ESCORT_SVC_SPEC": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so",
+    "FAST_RATE": 12.0,
+    "FAULT_PHASE_RATE": 6.0,
+    "TARGET_NODE": "2号无人艇"
+  },
   "case_name": "业务服务在线热重启测试",
   "edges": [
     {
@@ -171,14 +178,14 @@
     },
     {
       "id": "S3",
-      "kind": "assertion",
-      "label": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+      "kind": "wait",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
       "node_name": "仿真环境节点",
       "spec": {
         "_auto_id": false,
         "_col": 3,
         "_line": 16,
-        "assertion_id": "S3",
+        "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
         "condition_tree": {
           "kind": "logic",
@@ -197,15 +204,13 @@
           }
         },
         "expected": "running",
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
         "node_name": "仿真环境节点",
         "op": "==",
         "path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态",
         "step_id": "S3",
-        "type": "assertion",
-        "within_ms": 8000
+        "timeout_ms": 8000,
+        "type": "wait"
       },
       "stage": "环境准备",
       "x": 420.0,
@@ -220,6 +225,9 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 21,
+        "_tpl_args": {
+          "rate": "${FAST_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 12.0
@@ -231,6 +239,9 @@
           {
             "_col": 5,
             "_line": 22,
+            "_tpl_args": {
+              "rate": "${FAST_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 12.0
@@ -265,6 +276,23 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 40,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 2,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/活跃服务数"
+          }
+        },
+        "_tpl_path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表",
         "assertion_id": "E1",
         "condition_text": "/2号无人艇/被测软件/基础支撑软件/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /2号无人艇/被测软件/基础支撑软件/活跃服务数 == 2",
         "condition_tree": {
@@ -410,6 +438,9 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 53,
+        "_tpl_args": {
+          "rate": "${FAULT_PHASE_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 6.0
@@ -421,6 +452,9 @@
           {
             "_col": 5,
             "_line": 54,
+            "_tpl_args": {
+              "rate": "${FAULT_PHASE_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 6.0
@@ -447,6 +481,11 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 57,
+        "_tpl_args": {
+          "service_name": "${ESCORT_SVC_NAME}"
+        },
+        "_tpl_node_ref": "${TARGET_NODE}",
+        "_tpl_path": "/root/${TARGET_NODE}/测试站组件/软件运行控制/停止基础服务",
         "action": "command",
         "args": {
           "service_name": "UsvManeuverEscortService"
@@ -458,6 +497,10 @@
           {
             "_col": 5,
             "_line": 58,
+            "_tpl_args": {
+              "service_name": "${ESCORT_SVC_NAME}"
+            },
+            "_tpl_path": "/root/${TARGET_NODE}/测试站组件/软件运行控制/停止基础服务",
             "action": "exec",
             "args": {
               "service_name": "UsvManeuverEscortService"
@@ -484,6 +527,34 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 61,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": "UsvRadarEoTrackService",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": 1,
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/活跃服务数"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/业务服务在线"
+          }
+        },
+        "_tpl_path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表",
+        "after_step_id": "E6",
         "assertion_id": "E7",
         "condition_text": "/2号无人艇/被测软件/基础支撑软件/已加载服务列表 == \"UsvRadarEoTrackService\" && /2号无人艇/被测软件/基础支撑软件/活跃服务数 == 1 && /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1",
         "condition_tree": {
@@ -536,6 +607,7 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 67,
+        "after_step_id": "E6",
         "assertion_id": "E8",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障原因 == \"service_stopped_or_lost\"",
         "condition_tree": {
@@ -578,6 +650,7 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 72,
+        "after_step_id": "E6",
         "assertion_id": "E9",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/编队协同控制/替补接替已就位 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1",
         "condition_tree": {
@@ -620,6 +693,11 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 77,
+        "_tpl_args": {
+          "service_spec": "${ESCORT_SVC_SPEC}"
+        },
+        "_tpl_node_ref": "${TARGET_NODE}",
+        "_tpl_path": "/root/${TARGET_NODE}/测试站组件/软件运行控制/启动基础服务",
         "action": "command",
         "args": {
           "service_spec": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"
@@ -631,6 +709,10 @@
           {
             "_col": 5,
             "_line": 78,
+            "_tpl_args": {
+              "service_spec": "${ESCORT_SVC_SPEC}"
+            },
+            "_tpl_path": "/root/${TARGET_NODE}/测试站组件/软件运行控制/启动基础服务",
             "action": "exec",
             "args": {
               "service_spec": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"
@@ -658,6 +740,12 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 81,
+        "_tpl_condition_tree": {
+          "expected": 2,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/活跃服务数"
+        },
         "condition_text": "/2号无人艇/被测软件/基础支撑软件/活跃服务数 == 2",
         "condition_tree": {
           "expected": 2,
@@ -688,6 +776,23 @@
         "_auto_id": false,
         "_col": 5,
         "_line": 82,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 1,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/业务服务在线"
+          }
+        },
+        "_tpl_path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表",
         "assertion_id": "T_VERIFY_SVC",
         "condition_text": "/2号无人艇/被测软件/基础支撑软件/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /2号无人艇/被测软件/基础支撑软件/业务服务在线 == 1",
         "condition_tree": {
@@ -776,6 +881,23 @@
         "_auto_id": false,
         "_col": 5,
         "_line": 91,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "expected": "UsvManeuverEscortService,UsvRadarEoTrackService",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表"
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": 2,
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/活跃服务数"
+          }
+        },
+        "_tpl_path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表",
         "assertion_id": "F_RETRY_WAIT",
         "condition_text": "/2号无人艇/被测软件/基础支撑软件/已加载服务列表 == \"UsvManeuverEscortService,UsvRadarEoTrackService\" && /2号无人艇/被测软件/基础支撑软件/活跃服务数 == 2",
         "condition_tree": {
@@ -837,6 +959,12 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 99,
+        "_tpl_condition_tree": {
+          "expected": 2,
+          "kind": "compare",
+          "op": "<",
+          "path": "/root/${TARGET_NODE}/被测软件/基础支撑软件/活跃服务数"
+        },
         "condition_text": "/2号无人艇/被测软件/基础支撑软件/活跃服务数 < 2",
         "condition_tree": {
           "expected": 2,
@@ -867,6 +995,11 @@
         "_auto_id": false,
         "_col": 5,
         "_line": 100,
+        "_tpl_args": {
+          "service_spec": "${ESCORT_SVC_SPEC}"
+        },
+        "_tpl_node_ref": "${TARGET_NODE}",
+        "_tpl_path": "/root/${TARGET_NODE}/测试站组件/软件运行控制/启动基础服务",
         "action": "command",
         "args": {
           "service_spec": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"
@@ -878,6 +1011,10 @@
           {
             "_col": 7,
             "_line": 101,
+            "_tpl_args": {
+              "service_spec": "${ESCORT_SVC_SPEC}"
+            },
+            "_tpl_path": "/root/${TARGET_NODE}/测试站组件/软件运行控制/启动基础服务",
             "action": "exec",
             "args": {
               "service_spec": "UsvManeuverEscortService=/opt/crms-dut/lib/libUsvManeuverEscortService.so"

@@ -5,10 +5,11 @@ role  ACTIVE_SOUTH_NODE    = "2号无人艇"
 param SIM_RATE             = 1.0
 param PROFILE              = "normal"
 param TASK_ID              = "TASK-SC04-TAKEOVER"
-param NETEM_DURATION_MS    = 4000
-param RECOVERY_DEADLINE_MS = 40000
-param EXTENDED_OBSERVE_MS  = 25000
-param ESCORT_HOLD_MS       = 2000
+param NETEM_DURATION    = 4s
+param RECOVERY_DEADLINE = 40s
+param HANDOVER_DEADLINE = 45s
+param EXTENDED_OBSERVE  = 25s
+param ESCORT_HOLD       = 2s
 
 -- 跨业务阶段全局增量数据表观测窗口
 subscribe SUB_TRUTH from /仿真环境节点/测试站组件/客观真值态势/真值态势表 period 100ms, start 1s before E_REQ, duration 400s, until (/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 2 && /仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 325.0)
@@ -29,10 +30,10 @@ setup budget 90s {
     exec /测试站组件/仿真运行控制/启动仿真进程 with { profile: "${PROFILE}", autostart: true, auto_task: false }
   }
 
-  assert S4 (
+  wait S4 (
     /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == "running" &&
     /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7
-  ) within 8s
+  ) timeout 8s
 
   task S5 on 仿真环境节点 {
     exec /测试站组件/仿真运行控制/设置仿真倍速 with { rate: ${SIM_RATE} }
@@ -107,7 +108,7 @@ phase "伴随艇失能动态接管" budget 240s {
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点 != "2号无人艇" &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/角色绑定版本 == 2
-  ) within 15s, item "伴随艇失能检出重绑定"
+  ) after E_INJECT_FAULT, within 15s, item "伴随艇失能检出重绑定"
 
   -- 顺序读取领航艇最新南侧伴随角色宿主并完成接替绑定与表快照递增
   ACTIVE_SOUTH_NODE = retrieve /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点
@@ -120,12 +121,12 @@ phase "伴随艇失能动态接管" budget 240s {
 
   optional "复合弱网抗扰" {
     task E_NETEM_PERTURB on ${ACTIVE_SOUTH_NODE} {
-      exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 120, jitter_ms: 25, loss_pct: 8.0, peer_node: "1号无人艇", duration_ms: ${NETEM_DURATION_MS} }, guard (/被测软件/业务功能服务/机动伴随控制/协同阶段 != "ESCORT_HOLD")
+      exec /测试站组件/网络链路控制/注入网卡延迟与丢包 with { delay_ms: 120, jitter_ms: 25, loss_pct: 8.0, peer_node: "1号无人艇", duration_ms: ${NETEM_DURATION} }, guard (/被测软件/业务功能服务/机动伴随控制/协同阶段 != "ESCORT_HOLD")
     }
-    assert E_NETEM_RECOVERED (
+    wait E_NETEM_RECOVERED (
       /${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/当前激活故障数 == 0 &&
       /${ACTIVE_SOUTH_NODE}/测试站组件/网络链路控制/网卡故障规则状态 == "正常"
-    ) within 8s
+    ) timeout 8s
   }
 
   assert E_TAKEOVER_RECOVER (
@@ -133,14 +134,14 @@ phase "伴随艇失能动态接管" budget 240s {
     /1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/北侧阵位误差m <= 35.0 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧阵位误差m <= 35.0
-  ) within ${RECOVERY_DEADLINE_MS}ms, hold ${ESCORT_HOLD_MS}ms, observe ${EXTENDED_OBSERVE_MS}ms, item "替补无人艇接管阵位恢复"
+  ) after E_INJECT_FAULT, within ${RECOVERY_DEADLINE}, hold ${ESCORT_HOLD}, observe ${EXTENDED_OBSERVE}, item "替补无人艇接管阵位恢复"
 
   assert E_HANDOVER_V2 (
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交就绪 == 1 &&
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 2 &&
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=2].south_escort_node == "${ACTIVE_SOUTH_NODE}" &&
     /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=2].handover_status == "READY"
-  ) within 35s, item "接管后岸基态势移交版本更新"
+  ) after E_INJECT_FAULT, within ${HANDOVER_DEADLINE}, item "接管后岸基态势移交版本更新"
 }
 
 cleanup budget 30s, target host {

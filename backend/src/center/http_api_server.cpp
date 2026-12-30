@@ -9,6 +9,7 @@
 #include "node/drivers/http_port_driver.hpp"
 #include "common/time_utils.hpp"
 #include "compiler/script_compiler.hpp"
+#include "compiler/semantic_checker.hpp"
 #include "compiler/stn_planner.hpp"
 
 namespace fs = std::filesystem;
@@ -477,26 +478,47 @@ void HttpApiServer::registerRoutes() {
         }
 
         CompileResult compiled;
+        const bool from_raw_spec =
+            !(body.contains("dsl_text") && body["dsl_text"].is_string()) &&
+            !(body.contains("flow_graph") && body["flow_graph"].is_object()) &&
+            ((body.contains("spec") && body["spec"].is_object()) ||
+             (body.contains("compiled_spec") && body["compiled_spec"].is_object()));
+
         if (body.contains("dsl_text") && body["dsl_text"].is_string()) {
             compiled = ScriptCompiler::compileDsl(body["dsl_text"].get<std::string>(), &global_tree_);
         } else if (body.contains("flow_graph") && body["flow_graph"].is_object()) {
             compiled = ScriptCompiler::flowGraphToDsl(body["flow_graph"], &global_tree_);
-        } else if ((body.contains("spec") && body["spec"].is_object()) ||
-                   (body.contains("compiled_spec") && body["compiled_spec"].is_object())) {
+        } else if (from_raw_spec) {
             compiled.spec = body.contains("spec") ? body["spec"] : body["compiled_spec"];
             compiled.dsl_text = body.value("dsl_source", "");
+            if (!SemanticChecker::validate(compiled.spec, &global_tree_, compiled.diagnostics, true)) {
+                compiled.ok = false;
+            }
             auto stn_res = StnPlanner::solveSpec(compiled.spec, &global_tree_);
             compiled.stn_plan = stn_res.plan_json;
-            compiled.diagnostics = stn_res.diagnostics;
-            compiled.ok = stn_res.feasible;
             for (const auto& d : stn_res.diagnostics) {
+                compiled.diagnostics.push_back(d);
                 if (d.is_object() && d.value("severity", "") == "error") {
                     compiled.ok = false;
                 }
             }
+            if (!stn_res.feasible) compiled.ok = false;
         } else {
             sendJson(res, {{"ok", false}, {"error", "需提供 dsl_text、flow_graph 或 spec"}}, 400);
             return;
+        }
+
+        // Enforce unified pretest online & static resource check when compileDsl / flowGraphToDsl ran in edit mode
+        if (!from_raw_spec && compiled.ok) {
+            std::vector<nlohmann::json> pretest_diags;
+            if (!SemanticChecker::validate(compiled.spec, &global_tree_, pretest_diags, true)) {
+                compiled.ok = false;
+                for (const auto& d : pretest_diags) {
+                    if (d.is_object() && d.value("severity", "") == "error") {
+                        compiled.diagnostics.push_back(d);
+                    }
+                }
+            }
         }
 
         if (!compiled.ok) {

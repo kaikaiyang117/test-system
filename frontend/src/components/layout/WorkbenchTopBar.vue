@@ -3,19 +3,7 @@
     <!-- Left: Minimal Brand + Neutral Cluster Selector + Subtle Node Status -->
     <div class="tb-left">
       <div class="brand-compact">
-        <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
-            <circle cx="12" cy="12" r="2.8" />
-            <circle cx="5.5" cy="6.5" r="1.8" />
-            <circle cx="18.5" cy="6.5" r="1.8" />
-            <circle cx="5.5" cy="17.5" r="1.8" />
-            <circle cx="18.5" cy="17.5" r="1.8" />
-            <line x1="9.8" y1="10.2" x2="6.9" y2="7.7" />
-            <line x1="14.2" y1="10.2" x2="17.1" y2="7.7" />
-            <line x1="9.8" y1="13.8" x2="6.9" y2="16.3" />
-            <line x1="14.2" y1="13.8" x2="17.1" y2="16.3" />
-          </svg>
-        </div>
+        <BrandLogo :size="24" />
         <span class="brand-title">测试工作台</span>
       </div>
 
@@ -62,6 +50,14 @@
             <button type="button" class="pdp-action-btn is-create" @click="openConfigDrawer('create')">
               + 新建集群配置…
             </button>
+            <button
+              type="button"
+              class="pdp-action-btn"
+              :disabled="Boolean(store.activeRun.running)"
+              @click="handleReturnToLauncher"
+            >
+              ← 返回启动页
+            </button>
           </div>
         </div>
       </div>
@@ -92,6 +88,18 @@
             />
             <button type="button" class="tb-btn small" @click="applyHost">连接</button>
           </div>
+          <template v-if="hasElectronClusterCtrl">
+            <div class="hp-divider"></div>
+            <button
+              type="button"
+              class="hp-service-btn"
+              @click="handleRestartCluster"
+              :disabled="clusterBusy"
+            >
+              <span class="hp-svc-dot" :class="{ busy: clusterBusy }"></span>
+              <span>{{ clusterBusy ? '正在启动/重启…' : '启动 / 重启本机测试节点' }}</span>
+            </button>
+          </template>
         </div>
       </div>
     </div>
@@ -210,29 +218,6 @@
 
     <!-- Right: Restrained Ghost Buttons -->
     <div class="tb-right">
-      <template v-if="hasElectronExternalTool">
-        <button
-          v-for="tool in store.activeExternalTools"
-          :key="tool.id"
-          type="button"
-          class="tb-ghost-btn"
-          @click="handleLaunchExternalTool(tool.id, tool.label)"
-          :disabled="busyToolId === tool.id"
-        >
-          {{ busyToolId === tool.id ? '启动中…' : tool.label }}
-        </button>
-      </template>
-
-      <button
-        v-if="hasElectronClusterCtrl"
-        type="button"
-        class="tb-ghost-btn"
-        @click="handleRestartCluster"
-        :disabled="clusterBusy"
-      >
-        {{ clusterBusy ? '重启中…' : '重启节点服务' }}
-      </button>
-
       <button
         type="button"
         class="tb-ghost-btn"
@@ -242,14 +227,6 @@
         节点资源
       </button>
 
-      <button
-        type="button"
-        class="tb-ghost-btn help-guide-btn"
-        @click="openShortcutsHelp()"
-        title="快捷键说明 (F1)"
-      >
-        <UiIcon name="help" :size="14" /> <span class="help-btn-text">帮助</span>
-      </button>
     </div>
   </header>
 </template>
@@ -259,9 +236,10 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useTestPlatformStore } from '@/stores/testPlatform'
 import { resolveVerdictDisplay } from '@/utils/reportExporter'
 import { sanitizeDisplayText, formatConciseCaseTitle } from '@/utils/displayFormatters'
-import { openShortcutsHelp, pushToast, requestConfirm } from '@/utils/uxFeedback'
+import { pushToast, requestConfirm } from '@/utils/uxFeedback'
 import { useDismissibleLayer } from '@/utils/useDismissibleLayer'
 import UiIcon from '@/components/common/UiIcon.vue'
+import BrandLogo from '@/components/common/BrandLogo.vue'
 import type { ClusterProfileMeta } from '@/types/platform'
 
 const store = useTestPlatformStore()
@@ -269,7 +247,6 @@ const hostInput = ref(store.centerHost)
 const hostPopOpen = ref(false)
 const hostPopRef = ref<HTMLElement | null>(null)
 const clusterBusy = ref(false)
-const busyToolId = ref('')
 const profileBusy = ref(false)
 const profileMenuOpen = ref(false)
 const profileMenuRef = ref<HTMLElement | null>(null)
@@ -305,9 +282,6 @@ useDismissibleLayer(hostPopOpen, {
 })
 
 const hasElectronClusterCtrl = computed(() => Boolean(window.electronAPI?.clusterStart))
-const hasElectronExternalTool = computed(
-  () => Boolean(window.electronAPI?.launchExternalTool || window.electronAPI?.openSimGui)
-)
 
 const activeProfileLabel = computed(() => {
   if (store.activeProfile?.name) return store.activeProfile.name
@@ -372,6 +346,12 @@ useDismissibleLayer(profileMenuOpen, {
   outsideContainerRef: profileMenuRef,
   restoreFocus: false
 })
+
+async function handleReturnToLauncher() {
+  profileMenuOpen.value = false
+  if (store.activeRun.running) return
+  await store.leaveWorkspace()
+}
 
 function openConfigDrawer(mode: 'edit' | 'create') {
   profileMenuOpen.value = false
@@ -494,42 +474,20 @@ async function handleRestartCluster() {
   }
 }
 
-async function handleLaunchExternalTool(toolId: string, label: string) {
-  busyToolId.value = toolId
-  try {
-    let res: { ok: boolean; output: string } | undefined
-    if (window.electronAPI?.launchExternalTool) {
-      res = await window.electronAPI.launchExternalTool({
-        profileId: store.activeProfileId,
-        toolId
-      })
-    } else if (toolId === 'sim-3d-viewer' && window.electronAPI?.openSimGui) {
-      res = await window.electronAPI.openSimGui()
-    }
-    if (res) {
-      pushToast({
-        title: res.ok ? `${label}已打开` : `打开${label}失败`,
-        detail: res.output,
-        tone: res.ok ? 'success' : 'error'
-      })
-    }
-  } finally {
-    busyToolId.value = ''
-  }
-}
 </script>
 
 <style scoped>
 .wb-topbar {
-  height: 44px;
-  min-height: 44px;
+  height: var(--topbar-h, 48px);
+  min-height: var(--topbar-h, 48px);
   background: #FFFFFF;
-  border-bottom: 1px solid #E2E8F0;
+  border-bottom: 1px solid var(--border, #E2E8F0);
+  box-shadow: var(--shadow-xs);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
-  gap: 12px;
+  padding: 0 16px;
+  gap: 14px;
   flex-shrink: 0;
   z-index: var(--z-topbar, 140);
 }
@@ -539,7 +497,7 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
 .tb-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -763,8 +721,8 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  width: 220px;
-  padding: 10px;
+  width: 248px;
+  padding: 12px;
   background: #FFFFFF;
   border: 1px solid #E2E8F0;
   border-radius: 8px;
@@ -784,6 +742,51 @@ async function handleLaunchExternalTool(toolId: string, label: string) {
 .hp-row {
   display: flex;
   gap: 6px;
+}
+
+.hp-divider {
+  height: 1px;
+  background: #F1F5F9;
+  margin: 4px 0 2px;
+}
+
+.hp-service-btn {
+  width: 100%;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid #E2E8F0;
+  border-radius: 6px;
+  background: #F8FAFC;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hp-service-btn:hover:not(:disabled) {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1D4ED8;
+}
+
+.hp-service-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hp-svc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16A34A;
+}
+
+.hp-svc-dot.busy {
+  background: #D97706;
 }
 
 .host-input {

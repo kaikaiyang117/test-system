@@ -39,6 +39,8 @@ private:
         std::string sub_id;
         int snapshot_seq = 1;
         std::string table_path;
+        std::string stage;
+        std::vector<std::string> queries;
         uint64_t last_cursor = 0;
         int poll_interval_ms = 100;
         int64_t next_poll_steady_ms = 0;
@@ -49,6 +51,8 @@ private:
         std::string sub_id;
         int snapshot_seq = 1;
         std::string table_path;
+        nlohmann::json samples = nlohmann::json::array();
+        std::string stage;
         std::vector<nlohmann::json> rows;
     };
 

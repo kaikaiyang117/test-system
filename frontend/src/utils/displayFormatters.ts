@@ -765,7 +765,7 @@ export function loadBenchmarkConfig(
     if (trimmedProfile) {
       raw = window.localStorage.getItem(`${BENCHMARK_STORAGE_KEY}.${trimmedProfile}`)
     }
-    if (raw === null && (!trimmedProfile || trimmedProfile === 'maritime-crms-8node')) {
+    if (raw === null && !trimmedProfile) {
       raw = window.localStorage.getItem(BENCHMARK_STORAGE_KEY)
     }
     if (!raw) return { ...defaults }
@@ -931,41 +931,18 @@ export function isFormalBusinessRun(
 }
 
 
-const CONCISE_CASE_MAP: Record<string, { code: string; title: string }> = {
-  tc01_cluster_baseline_health: { code: 'TC-01', title: '集群基线健康检查' },
-  tc02_full_coop_mission_normal: { code: 'TC-02', title: '协同围控常规流程测试' },
-  tc03_usv2_disconnect_backup_takeover: { code: 'TC-03', title: '伴随艇掉线替补接管测试' },
-  tc04_basic_service_unload_reload: { code: 'TC-04', title: '业务服务在线热重启测试' },
-  tc05_weak_network_delay_loss: { code: 'TC-05', title: '弱网环境航迹保持测试' },
-  tc06_timeline_event_driven_guard: { code: 'TC-06', title: '时序窗口事件触发测试' },
-  sc01_cluster_lifecycle_and_migration: { code: 'SC-01', title: '融合服务跨节点迁移验证' },
-  sc02_offline_replay_cross_deployment: { code: 'SC-02', title: '多源离线报文回放验证' },
-  sc03_closed_loop_full_coop_1x: { code: 'SC-03', title: '等速闭环协同围控验证' },
-  sc04_runtime_fault_takeover_and_compound_netem: { code: 'SC-04', title: '复合弱网动态接管验证' }
-}
-
 export function extractCaseCodeAndTitle(
   rawName?: string | null,
   caseId?: string | null
 ): { code: string; title: string; isScenario: boolean } {
   const cid = (caseId || '').trim().replace(/\.tdsl$/i, '')
-  if (cid && CONCISE_CASE_MAP[cid]) {
-    const hit = CONCISE_CASE_MAP[cid]
-    return { code: hit.code, title: hit.title, isScenario: hit.code.startsWith('SC') }
-  }
-  const name = sanitizeDisplayText(rawName || '').trim()
-  for (const v of Object.values(CONCISE_CASE_MAP)) {
-    if (name === v.title || name === `${v.code} ${v.title}`) {
-      return { code: v.code, title: v.title, isScenario: v.code.startsWith('SC') }
-    }
-  }
-  const m = cid.match(/^([a-zA-Z]{2,4})(\d{1,3})/)
-  const code = m ? `${m[1].toUpperCase()}-${m[2].padStart(2, '0')}` : ''
-  const shortTitle = name ? (name.length > 16 ? name.slice(0, 16) + '…' : name) : (cid || '未命名脚本')
-  return { code, title: shortTitle, isScenario: code.startsWith('SC') }
+  const cleaned = sanitizeDisplayText(rawName || '')
+    .trim()
+    .replace(/^(?:SC|TC)-?\d{1,3}\s+/i, '')
+  const title = cleaned || cid || '未命名脚本'
+  return { code: '', title, isScenario: false }
 }
 
 export function formatConciseCaseTitle(rawName?: string | null, caseId?: string | null): string {
-  const { code, title } = extractCaseCodeAndTitle(rawName, caseId)
-  return code ? `${code} ${title}` : title
+  return extractCaseCodeAndTitle(rawName, caseId).title
 }

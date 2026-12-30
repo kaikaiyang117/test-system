@@ -59,7 +59,7 @@
 | --- | --- | --- |
 | `tc01` | `tc01_cluster_baseline_health.tdsl` | 八节点基线在线核查、五张业务 `DataTable` 挂载校验、连续跨阶段容器级 cgroup CPU/内存 `subscribe from` 观测与短期网卡故障超时自动恢复 |
 | `tc02` | `tc02_full_coop_mission_normal.tdsl` | 七节点无故障协同搜探、多源航迹融合、多旋翼光电查证、双侧伴随围控多业务 `phase` 流程与融合定位 RMSE 定量评估 |
-| `tc03` | `tc03_usv2_disconnect_backup_takeover.tdsl` | 双侧围控期间 `2号无人艇` 网卡断连失能、`1号无人艇` 故障检出、`3号无人艇` 自主替补接管恢复耗时统计与规则自动清除 |
+| `tc03` | `tc03_usv2_disconnect_backup_takeover.tdsl` | 双侧围控期间 `2号无人艇` 网卡断连失能、`1号无人艇` 故障检出、`3号无人艇` 自主替补接管恢复耗时统计与规则自动清除。重置后先确认移交表已清空，故障注入前确认本次任务的版本 1 移交记录。仿真时钟上限 630s，E7、E8 仍以 F2 生效计时，E9 仍从进入断言时计时 |
 | `tc04` | `tc04_basic_service_unload_reload.tdsl` | CRMS `BasicService` 模块级动态卸载、跨节点容错接管、在线热重载恢复及跨节点 `if / else` 条件分支判定 |
 | `tc05` | `tc05_weak_network_delay_loss.tdsl` | 中继浮标与领航无人艇 `parallel` 注入高延迟抖动与丢包弱网扰动，通过 `hold` 稳态驻留断言验证融合航迹持续稳定不中断 |
 | `tc06` | `tc06_timeline_event_driven_guard.tdsl` | 综合示范 `role`/`param` 参数化配置、多容器 cgroup CPU/内存 `400ms` 周期订阅、`window [min, max] after <step>` 时序约束、`when` 后台事件触发响应与 `within ... hold ... observe ...` 复合分层断言 |
@@ -67,6 +67,16 @@
 | `sc02` | `sc02_offline_replay_cross_deployment.tdsl` | 离线数据回放跨节点处理：四台探测主机以 `sync <= 200ms` 按 `1.0 s` 周期同步回放标准局部航迹包 (`datasets/sc02_standard_4probe_tracks.jsonl`)，仅切换顶层 `role`/`param` 零改写完成艇端 (V1) 与岸基 (V2) 双部署解算一致性 (`abs_diff <= 0.001 m`) 与处理时延对比 |
 | `sc03` | `sc03_closed_loop_full_coop_1x.tdsl` | `1:1` 等速闭环五业务阶段协同：提前 `1.0 s` 三控制点建链 `subscribe from`、`20.0 s` 搜寻请求触发、职责确认、多源航迹融合、多旋翼光电查证、双侧伴随四项空间误差收敛 `within 25s, hold 2s` 与岸基态势移交 |
 | `sc04` | `sc04_runtime_fault_takeover_and_compound_netem.tdsl` | 运行期故障注入容错与复合抗扰：`300.0 s` 南侧伴随艇失能、`retrieve` 顺序拉取替补接替节点并触发在线 STN 重规划与分层就绪核验、`optional` 过渡期 `4.0 s` 复合弱网抗扰配对与本地 `guard` 实时门控、阵位恢复与 `binding_version=2` 移交核验 |
+
+### 3.1 批量任务与历史断言
+
+- 同一批量任务展开后，每台主机只能出现一次。需要同一主机并发执行不同任务时，使用显式 `parallel` 和独立的任务标识。
+- `after`、`window ... after` 和 `start ... before` 应引用任务组标识。列表自动展开的分支编号随成员顺序变化，不能作为时间锚点。需要单独引用时请显式声明任务。
+- 流程图中修改单个分支的参数或时间窗口会保留分支差异。单操作任务的顶层字段和 `operations[0]` 若存在无法判定来源的冲突，转换会报错。调整某个任务的主机范围不会改写其他断言或订阅使用的角色定义。
+- 带 `after` 的限时断言需要回看历史时，请在时间窗口内订阅相关属性和数据表。节点在订阅轮询时记录所需的表查询值，行下标从 0 开始，条件筛选取首个匹配行，越界或未命中时无值。只有实际观测到的空表才满足 `.#rowCount == 0`。缺少历史证据且在线观测无法补足时，判为 `INSUFFICIENT_OBSERVATION`。同一路径的历史时间戳按写入顺序发生倒退时，也按观测不足处理。表增量仍单独留存。中心和节点需配套更新，旧记录不会补出查询采样。
+- 仿真网关的成功回执接收时间记为 `driver_ack_epoch_ms`。只有驱动提供明确的生效时间才使用 `driver_effect_ts`。缺失时按节点执行结束时间或中心调用区间估算，并保留对应的近似标记。
+
+运行 `python3 scripts/verify_dsl_audit_semantics.py` 可在独立端口和临时数据库中检查编译、流程图往返与断言判定。脚本使用 `backend/build` 目录下的构建产物。
 
 ## 4. 编译与运行说明
 

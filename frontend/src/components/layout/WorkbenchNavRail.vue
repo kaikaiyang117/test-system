@@ -105,13 +105,13 @@ function openReports() {
 
 <style scoped>
 .wb-nav-rail {
-  width: 56px;
+  width: 60px;
   background: #F8FAFC;
-  border-right: 1px solid #E2E8F0;
+  border-right: 1px solid var(--border, #E2E8F0);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 8px 6px;
+  padding: 10px 7px;
   flex-shrink: 0;
   z-index: 30;
   user-select: none;
@@ -135,9 +135,9 @@ function openReports() {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  height: 46px;
-  border-radius: 6px;
+  gap: 4px;
+  height: 48px;
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: #64748B;

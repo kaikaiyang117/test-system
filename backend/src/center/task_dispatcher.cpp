@@ -96,6 +96,9 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
             {"path", step_path},
             {"ok", false},
             {"message", "受控节点离线，无法下发步骤: " + node_name},
+            {"parent_step_id", step.value("parent_step_id", "")},
+            {"group_kind", step.value("group_kind", "")},
+            {"optional_flag", step.value("optional", false)},
             {"start_epoch_ms", t0},
             {"end_epoch_ms", nowEpochMs()},
             {"duration_ms", 0.0}
@@ -156,6 +159,10 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
             {"path", step_path},
             {"ok", false},
             {"message", "受控节点执行步骤响应超时: " + node_name},
+            {"parent_step_id", step.value("parent_step_id", "")},
+            {"group_kind", step.value("group_kind", "")},
+            {"optional_flag", step.value("optional", false)},
+            {"plan_revision", static_cast<int>(rev)},
             {"start_epoch_ms", t0},
             {"end_epoch_ms", nowEpochMs()},
             {"duration_ms", static_cast<double>(nowEpochMs() - t0)}
@@ -169,7 +176,19 @@ nlohmann::json TaskDispatcher::dispatchNodeStep(const std::string& run_id,
 
     (*resp)["action"] = eff_action;
     (*resp)["category"] = step.value("category", "command");
+    (*resp)["parent_step_id"] = step.value("parent_step_id", "");
+    (*resp)["group_kind"] = step.value("group_kind", "");
+    (*resp)["optional_flag"] = step.value("optional", false);
+    (*resp)["plan_revision"] = static_cast<int>(rev);
     if (!resp->contains("path")) (*resp)["path"] = step_path;
+    if ((*resp).contains("output") && (*resp)["output"].is_object()) {
+        (*resp)["output"]["parent_step_id"] = step.value("parent_step_id", "");
+        (*resp)["output"]["group_kind"] = step.value("group_kind", "");
+        (*resp)["output"]["optional"] = step.value("optional", false);
+        if (!(*resp)["output"].contains("plan_revision")) {
+            (*resp)["output"]["plan_revision"] = static_cast<int>(rev);
+        }
+    }
     return *resp;
 }
 
@@ -459,9 +478,9 @@ void TaskDispatcher::cancelAllRunningTasks(bool recover_faults) {
     }
 }
 
-void TaskDispatcher::refreshNodeSnapshot(const std::string& node_name) {
-    if (!global_tree_.isNodeOnline(node_name)) return;
-    // Execute a 0ms local wait step to trigger immediate driver pollRefresh + subtree sync!
+bool TaskDispatcher::refreshNodeSnapshot(const std::string& node_name, int64_t* out_source_epoch_ms) {
+    if (!global_tree_.isNodeOnline(node_name)) return false;
+    // Execute a 0ms local wait step to trigger immediate driver pollRefresh + subtree sync
     nlohmann::json sync_step = {
         {"step_id", "sync"},
         {"name", "状态刷新"},
@@ -472,8 +491,26 @@ void TaskDispatcher::refreshNodeSnapshot(const std::string& node_name) {
         node_name, proto::MSG_EXEC_STEPS,
         {{"run_id", ""}, {"stage", "sync"}, {"plan_revision", 0}, {"step", sync_step}}, 3000);
     if (resp && resp->contains("updated_subtree") && (*resp)["updated_subtree"].is_object()) {
-        global_tree_.onNodeHeartbeat(node_name, {{"tree", (*resp)["updated_subtree"]}});
+        int64_t src_ts = nowEpochMs();
+        if (resp->contains("source_end_epoch_ms") && (*resp)["source_end_epoch_ms"].is_number_integer()) {
+            src_ts = (*resp)["source_end_epoch_ms"].get<int64_t>();
+        } else if (resp->contains("output") && (*resp)["output"].is_object() &&
+                   (*resp)["output"].contains("source_end_epoch_ms") &&
+                   (*resp)["output"]["source_end_epoch_ms"].is_number_integer()) {
+            src_ts = (*resp)["output"]["source_end_epoch_ms"].get<int64_t>();
+        } else if (resp->contains("end_epoch_ms") && (*resp)["end_epoch_ms"].is_number_integer()) {
+            src_ts = (*resp)["end_epoch_ms"].get<int64_t>();
+        } else if (resp->contains("timestamp_ms") && (*resp)["timestamp_ms"].is_number_integer()) {
+            src_ts = (*resp)["timestamp_ms"].get<int64_t>();
+        }
+        global_tree_.onNodeHeartbeat(node_name, {
+            {"tree", (*resp)["updated_subtree"]},
+            {"timestamp_ms", src_ts}
+        });
+        if (out_source_epoch_ms) *out_source_epoch_ms = src_ts;
+        return true;
     }
+    return false;
 }
 
 }  // namespace thesis

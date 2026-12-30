@@ -233,7 +233,15 @@ def verify_testcases_compilation(client: CenterClient) -> Dict[str, str]:
 
         code_rt, rt = client.post("/api/compiler/to-dsl", {"flow_graph": comp["flow_graph"]})
         assert code_rt == 200 and rt.get("ok") is True, f"用例 {cid} 流程图逆向生成 DSL 失败: {rt}"
-        assert strip_locations(comp["spec"]) == strip_locations(rt["spec"]), (
+        def executable_spec(result):
+            spec = strip_locations(result["spec"])
+            for subscriptions in spec["table_subscriptions"].values():
+                for subscription in subscriptions:
+                    subscription.pop("line", None)
+                    subscription.pop("column", None)
+            return spec
+
+        assert executable_spec(comp) == executable_spec(rt), (
             f"用例 {cid} DSL -> FlowGraph -> DSL 可执行结构不一致!"
         )
         dsl_by_id[cid] = detail["dsl_text"]
@@ -259,6 +267,19 @@ def run_and_verify_case(client: CenterClient, cid: str, dsl_text: str) -> Dict[s
     print(f"  -> {cid} 完成 ({wall_s}s): verdict={snap['verdict']} | {snap.get('summary', '')}")
 
     detail = client.get(f"/api/runs/detail?run_id={run_id}")
+    if cid == "tc03_usv2_disconnect_backup_takeover":
+        table_path = "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表"
+        query = urllib.parse.urlencode({"run_id": run_id, "table_path": table_path})
+        handover_rows = client.get(f"/api/runs/table-window-rows?{query}")["rows"]
+        print(f"  -> run_id={run_id} 岸基移交表增量记录数={len(handover_rows)}")
+        print("  -> 岸基移交表入库记录:", json.dumps(handover_rows, ensure_ascii=False))
+        if snap["verdict"] == "PASS":
+            assert any(
+                str(entry["row"].get("binding_version")) == "2"
+                and entry["row"].get("south_escort_node") == "3号无人艇"
+                and entry["row"].get("handover_status") == "READY"
+                for entry in handover_rows
+            ), f"{run_id} 缺少版本 2 的岸基移交记录"
     if snap["verdict"] != "PASS":
         print("  [失败诊断 - step_logs]:", json.dumps(detail.get("step_logs", []), ensure_ascii=False, indent=2))
         print(

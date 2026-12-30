@@ -13,6 +13,7 @@ mkdir -p "${RUNTIME_DIR}"
 
 REQUESTED_PROFILE=""
 FORCE_RESTART_CENTER=0
+CENTER_ONLY=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --profile|-p)
@@ -29,6 +30,10 @@ while [ $# -gt 0 ]; do
             ;;
         --restart-center)
             FORCE_RESTART_CENTER=1
+            shift
+            ;;
+        --center-only)
+            CENTER_ONLY=1
             shift
             ;;
         *)
@@ -54,9 +59,10 @@ req_id = sys.argv[3].strip()
 
 if profiles_path.is_file():
     doc = json.loads(profiles_path.read_text(encoding="utf-8"))
-    target_id = req_id or doc.get("default_profile_id", "maritime-crms-8node")
+    profs = doc.get("profiles", [])
+    target_id = req_id or doc.get("default_profile_id", "") or (profs[0].get("id", "") if profs else "")
     matched = None
-    for item in doc.get("profiles", []):
+    for item in profs:
         if item.get("id") == target_id:
             matched = item
             break
@@ -72,7 +78,7 @@ if profiles_path.is_file():
     print(str(nd_abs))
     print(matched.get("name", target_id))
 else:
-    target_id = req_id or "maritime-crms-8node"
+    target_id = req_id or "default-cluster"
     print(target_id)
     print(str(root_dir / "configs" / "cluster_nodes.json"))
     print(str(root_dir / "configs" / "nodes"))
@@ -84,6 +90,50 @@ PROFILE_ID="${PROFILE_META[0]}"
 CLUSTER_CFG_ABS="${PROFILE_META[1]}"
 NODES_DIR_ABS="${PROFILE_META[2]}"
 PROFILE_NAME="${PROFILE_META[3]}"
+
+if [ "${CENTER_ONLY}" -eq 1 ]; then
+    if [ "${FORCE_RESTART_CENTER}" -eq 0 ] && pgrep -f "${ROOT_DIR}/backend/build/test_center" >/dev/null 2>&1; then
+        echo "[start_cluster] 中心控制节点 test_center 已在运行 (--center-only 模式，不自动启动受控节点)。"
+        exit 0
+    fi
+    pkill -TERM -f "${ROOT_DIR}/backend/build/test_center" 2>/dev/null || true
+    for _ in $(seq 1 30); do
+        if ! pgrep -f "${ROOT_DIR}/backend/build/test_center" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.15
+    done
+    rm -f "${RUNTIME_DIR}/test_center.log"
+    echo "[start_cluster] 启动中心控制节点 test_center (--center-only，待启动界面选择集群后再拉起节点)..."
+    nohup "${BUILD_DIR}/test_center" --config "${CENTER_JSON}" --profile "${PROFILE_ID}" 9>&- >> "${RUNTIME_DIR}/test_center.log" 2>&1 &
+    CENTER_PID=$!
+    echo "${CENTER_PID}" > "${RUNTIME_DIR}/test_center.pid"
+    python3 - "${CENTER_JSON}" "${CENTER_PID}" <<'PY'
+import json, os, sys, time, urllib.request
+cfg = json.load(open(sys.argv[1], encoding="utf-8"))
+pid = int(sys.argv[2])
+http_port = int(cfg.get("http_port", 10088))
+url = f"http://127.0.0.1:{http_port}/api/health"
+deadline = time.monotonic() + 8.0
+while time.monotonic() < deadline:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        sys.stderr.write("[start_cluster] test_center 启动后提前退出，请检查 runtime/test_center.log\n")
+        sys.exit(1)
+    try:
+        with urllib.request.urlopen(url, timeout=1.0) as r:
+            if r.status == 200:
+                sys.exit(0)
+    except Exception:
+        pass
+    time.sleep(0.15)
+sys.stderr.write("[start_cluster] 等待 test_center HTTP 就绪超时\n")
+sys.exit(1)
+PY
+    echo "[start_cluster] 中心控制节点已就绪 (HTTP=10088)，请在客户端启动页选择或新建集群配置。"
+    exit 0
+fi
 
 # 2. 先清理旧的 test_node 进程与上一套 profile 遗留的本地模拟 worker 进程（严禁触碰任何 Docker 容器）
 pkill -TERM -f "${ROOT_DIR}/backend/build/test_node" 2>/dev/null || true

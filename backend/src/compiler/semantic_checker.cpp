@@ -1,4 +1,5 @@
 #include "compiler/semantic_checker.hpp"
+#include <set>
 #include <algorithm>
 #include <cstdint>
 #include <functional>
@@ -114,10 +115,177 @@ bool extractNumericMs(const nlohmann::json& v, double& out) {
 
 bool SemanticChecker::validate(const nlohmann::json& spec,
                                const GlobalResourceTree* global_tree,
-                               std::vector<nlohmann::json>& diagnostics) {
+                               std::vector<nlohmann::json>& diagnostics,
+                               bool require_online_nodes) {
+    // Non-empty business workflow check (applies even when raw spec JSON is submitted directly)
+    {
+        std::size_t total_items = 0;
+        if (spec.is_object() && spec.contains("stages") && spec["stages"].is_object()) {
+            for (auto it = spec["stages"].begin(); it != spec["stages"].end(); ++it) {
+                if (it.value().is_array()) total_items += it.value().size();
+            }
+        }
+        std::size_t total_subs = 0;
+        if (spec.is_object() && spec.contains("table_subscriptions") && spec["table_subscriptions"].is_object()) {
+            for (auto it = spec["table_subscriptions"].begin(); it != spec["table_subscriptions"].end(); ++it) {
+                if (it.value().is_array()) total_subs += it.value().size();
+            }
+        }
+        const std::size_t total_sr =
+            (spec.is_object() && spec.contains("sampling_rules") && spec["sampling_rules"].is_array())
+                ? spec["sampling_rules"].size() : 0;
+        const std::size_t total_ew =
+            (spec.is_object() && spec.contains("event_watchers") && spec["event_watchers"].is_array())
+                ? spec["event_watchers"].size() : 0;
+        if (!spec.is_object() || (total_items == 0 && total_subs == 0 && total_sr == 0 && total_ew == 0)) {
+            diagnostics.push_back({
+                {"line", 1},
+                {"column", 1},
+                {"severity", "error"},
+                {"message", "测试计划为空：未包含任何有效的测试阶段或操作步骤"}
+            });
+            return false;
+        }
+    }
     bool ok = true;
+    int optional_scope_depth = 0;
     std::unordered_map<std::string, int> seen_step_ids;
+    std::unordered_set<std::string> optional_step_ids;
     std::unordered_set<std::string> warned_offline_nodes;
+
+    struct StepDeclMeta {
+        std::string step_id;
+        std::string kind;          // "task" | "parallel" | "assertion" | "wait" | "retrieve_assign" | "if_branch" | "subscription" | "watcher"
+        std::string stage;
+        int line = 1;
+        int col = 1;
+        bool is_optional = false;
+        bool has_controllable_stimulus = false;
+        bool has_mandatory_stimulus = false;
+        bool in_conditional_branch = false;
+        bool in_async_watcher = false;
+        std::string enclosing_parallel_id;
+    };
+    std::unordered_map<std::string, StepDeclMeta> all_declared_steps;
+    // Index actual list expansions. A user-declared ID containing "__" is legal.
+    std::unordered_map<std::string, std::string> generated_members;
+    std::unordered_set<std::string> dominating_step_ids;
+    std::string current_stage_name;
+    bool in_conditional_scope = false;
+    bool in_watcher_scope = false;
+    std::string current_parallel_scope_id;
+
+    std::function<bool(const nlohmann::json&, bool&)> itemHasControllableStimulus =
+        [&](const nlohmann::json& it, bool& out_has_mandatory) -> bool {
+            if (!it.is_object()) return false;
+            const std::string t = it.value("type", "step");
+            const std::string a = it.value("action", "command");
+            const bool opt = it.value("optional", false);
+            if (t == "parallel" && it.contains("branches") && it["branches"].is_array()) {
+                bool any_c = false;
+                for (const auto& br : it["branches"]) {
+                    bool br_mand = false;
+                    if (itemHasControllableStimulus(br, br_mand)) {
+                        any_c = true;
+                        if (br_mand && !opt) out_has_mandatory = true;
+                    }
+                }
+                return any_c;
+            }
+            if (t != "task" && t != "step") return false;
+            if (a == "wait" || a == "wait_until" || a == "assert" || a == "retrieve" || a == "branch") {
+                return false;
+            }
+            if (it.contains("operations") && it["operations"].is_array() && !it["operations"].empty()) {
+                bool any_exec = false;
+                for (const auto& op : it["operations"]) {
+                    if (op.is_object() && op.value("action", "exec") != "wait") {
+                        any_exec = true;
+                        break;
+                    }
+                }
+                if (!any_exec) return false;
+            }
+            if (!opt) out_has_mandatory = true;
+            return true;
+        };
+
+    // Pre-pass: index all declared step IDs across stages so undefined vs forward vs illegal-type is exact
+    std::function<void(const nlohmann::json&, const std::string&, bool, bool, const std::string&, int)> preIndexItem =
+        [&](const nlohmann::json& it, const std::string& stg, bool cond_sc, bool watch_sc, const std::string& par_sc, int opt_d) {
+            if (!it.is_object()) return;
+            const std::string sid = it.value("step_id", "");
+            const std::string itype = it.value("type", "step");
+            const std::string act = it.value("action", "command");
+            const bool is_opt = (opt_d > 0) || it.value("optional", false);
+            const int next_opt = is_opt ? (opt_d + 1) : opt_d;
+            if (!sid.empty() && all_declared_steps.find(sid) == all_declared_steps.end()) {
+                StepDeclMeta m;
+                m.step_id = sid;
+                if (itype == "wait" || act == "wait" || act == "wait_until") m.kind = "wait";
+                else if (itype == "assertion" || act == "assert") m.kind = "assertion";
+                else if (itype == "parallel") m.kind = "parallel";
+                else if (itype == "if_branch") m.kind = "if_branch";
+                else if (itype == "retrieve_assign" || act == "retrieve") m.kind = "retrieve_assign";
+                else m.kind = "task";
+                m.stage = stg;
+                m.line = it.value("_line", 1);
+                m.col = it.value("_col", 1);
+                m.is_optional = is_opt;
+                bool has_mand = false;
+                m.has_controllable_stimulus = itemHasControllableStimulus(it, has_mand);
+                m.has_mandatory_stimulus = has_mand && !is_opt;
+                m.in_conditional_branch = cond_sc;
+                m.in_async_watcher = watch_sc;
+                m.enclosing_parallel_id = par_sc;
+                all_declared_steps[sid] = std::move(m);
+            }
+            if (itype == "parallel" && it.contains("branches") && it["branches"].is_array()) {
+                for (const auto& br : it["branches"]) {
+                    if (!br.is_object()) continue;
+                    if (it.value("expanded_from_list", false) || br.contains("_expanded_from_task") ||
+                        br.value("group_kind", "") == "multi_host_task") {
+                        generated_members[br.value("step_id", "")] = sid;
+                    }
+                    preIndexItem(br, stg, cond_sc, watch_sc, sid, next_opt);
+                }
+            } else if (itype == "if_branch") {
+                if (it.contains("then_items") && it["then_items"].is_array()) {
+                    for (const auto& ch : it["then_items"]) preIndexItem(ch, stg, true, watch_sc, par_sc, next_opt);
+                }
+                if (it.contains("else_items") && it["else_items"].is_array()) {
+                    for (const auto& ch : it["else_items"]) preIndexItem(ch, stg, true, watch_sc, par_sc, next_opt);
+                }
+            }
+        };
+    if (spec.contains("stages") && spec["stages"].is_object()) {
+        for (auto it = spec["stages"].begin(); it != spec["stages"].end(); ++it) {
+            if (it.value().is_array()) {
+                for (const auto& item : it.value()) preIndexItem(item, it.key(), false, false, "", 0);
+            }
+        }
+    }
+    if (spec.contains("event_watchers") && spec["event_watchers"].is_array()) {
+        for (const auto& ew : spec["event_watchers"]) {
+            if (!ew.is_object()) continue;
+            const std::string wid = ew.value("watcher_id", "");
+            if (!wid.empty() && all_declared_steps.find(wid) == all_declared_steps.end()) {
+                StepDeclMeta wm;
+                wm.step_id = wid;
+                wm.kind = "watcher";
+                wm.stage = ew.value("stage", "");
+                wm.line = ew.value("_line", 1);
+                wm.col = ew.value("_col", 1);
+                wm.in_async_watcher = true;
+                all_declared_steps[wid] = std::move(wm);
+            }
+            if (ew.contains("actions") && ew["actions"].is_array()) {
+                for (const auto& act : ew["actions"]) {
+                    preIndexItem(act, ew.value("stage", ""), false, true, "", 0);
+                }
+            }
+        }
+    }
 
     auto addDiag = [&](int line, int col, const std::string& severity, const std::string& msg) {
         diagnostics.push_back({
@@ -141,7 +309,12 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         }
     };
 
-    auto checkNodeRef = [&](int line, int col, const std::string& node_name, const std::string& ctx_label) -> bool {
+    std::unordered_set<std::string> errored_offline_nodes;
+    auto checkNodeRef = [&](int line,
+                            int col,
+                            const std::string& node_name,
+                            const std::string& ctx_label,
+                            bool is_mandatory_active = true) -> bool {
         if (node_name.empty()) {
             addDiag(line, col, "error", ctx_label + " 未指定受控节点名称");
             return false;
@@ -156,7 +329,12 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                 return false;
             }
             if (!global_tree->isNodeOnline(node_name)) {
-                if (warned_offline_nodes.insert(node_name).second) {
+                if (require_online_nodes && is_mandatory_active) {
+                    if (errored_offline_nodes.insert(node_name).second) {
+                        addDiag(line, col, "error",
+                                "开测前环境核验未通过：必选目标主机 [" + node_name + "] 当前未在线注册");
+                    }
+                } else if (warned_offline_nodes.insert(node_name).second) {
                     addDiag(line, col, "warning",
                             "受控节点当前处于离线状态: [" + node_name + "]");
                 }
@@ -167,9 +345,10 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
 
     auto getOnlineSubtreeIfReady = [&](const std::string& owner_node) -> nlohmann::json {
         if (!global_tree || owner_node.empty()) return nlohmann::json::object();
-        if (!global_tree->hasNodeConfigured(owner_node) || !global_tree->isNodeOnline(owner_node)) {
+        if (!global_tree->hasNodeConfigured(owner_node)) {
             return nlohmann::json::object();
         }
+        // Use either live online subtree or offline static descriptor skeleton for full static path/type verification
         auto tree = global_tree->getNodeTreeJson(owner_node);
         if (!tree.contains("children") || !tree["children"].is_array() || tree["children"].empty()) {
             return nlohmann::json::object();
@@ -199,7 +378,7 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         if (allow_dynamic_owner && owner.find("${") != std::string::npos) {
             return;
         }
-        if (!checkNodeRef(line, col, owner, ctx_label + "路径")) {
+        if (!checkNodeRef(line, col, owner, ctx_label + "路径", optional_scope_depth == 0)) {
             return;
         }
         nlohmann::json subtree = getOnlineSubtreeIfReady(owner);
@@ -302,7 +481,7 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                     "任务 [" + step_id + "] 目标节点 [" + step_node + "] 与指令所属节点 [" + owner + "] 不一致");
             return;
         }
-        if (!checkNodeRef(line, col, owner.empty() ? step_node : owner, "任务 [" + step_id + "] ")) {
+        if (!checkNodeRef(line, col, owner.empty() ? step_node : owner, "任务 [" + step_id + "] ", optional_scope_depth == 0)) {
             return;
         }
 
@@ -342,6 +521,77 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                 return;
             } else {
                 cmd_side_effect = target->value("sideEffect", "");
+                // Validate command parameter names, types, and basic numeric ranges against paramDefs
+                if (args.is_object() && target->contains("paramDefs") && (*target)["paramDefs"].is_array()) {
+                    std::unordered_map<std::string, std::string> declared_params;
+                    for (const auto& pd : (*target)["paramDefs"]) {
+                        if (pd.is_object() && !pd.value("name", "").empty()) {
+                            declared_params[pd.value("name", "")] = pd.value("type", "String");
+                        }
+                    }
+                    for (auto ait = args.begin(); ait != args.end(); ++ait) {
+                        const std::string& ak = ait.key();
+                        if (!ak.empty() && ak.front() == '_') continue;  // allow internal test flags like _plan_revision_override
+                        auto pit = declared_params.find(ak);
+                        if (pit == declared_params.end()) {
+                            addDiag(line, col, "error",
+                                    "任务 [" + step_id + "] 指令 [" + canon_path + "] 不存在参数 [" + ak + "]");
+                            continue;
+                        }
+                        const auto& av = ait.value();
+                        if (av.is_string() && av.get<std::string>().find("${") != std::string::npos) {
+                            continue;  // Runtime rebound role placeholder
+                        }
+                        const std::string& ptype = pit->second;
+                        if (ptype == "Int") {
+                            bool ok_int = av.is_number_integer() || av.is_number_unsigned();
+                            if (!ok_int && av.is_number_float()) {
+                                double d = av.get<double>();
+                                ok_int = (std::fabs(d - std::round(d)) < 1e-9);
+                            }
+                            if (!ok_int) {
+                                addDiag(line, col, "error",
+                                        "任务 [" + step_id + "] 指令参数 [" + ak + "] 类型错误：要求整数(Int)");
+                            } else {
+                                const int64_t iv = static_cast<int64_t>(std::llround(av.get<double>()));
+                                if (ak == "port" && (iv < 1 || iv > 65535)) {
+                                    addDiag(line, col, "error",
+                                            "任务 [" + step_id + "] 指令参数 [port] 越界，须在 [1, 65535] 范围内");
+                                } else if ((ak == "timeout_ms" || ak == "wait_timeout_ms") && iv <= 0) {
+                                    addDiag(line, col, "error",
+                                            "任务 [" + step_id + "] 指令参数 [" + ak + "] 必须大于 0");
+                                } else if ((ak == "interval_ms" || ak == "max_frames" || ak == "delay_ms" || ak == "jitter_ms") && iv < 0) {
+                                    addDiag(line, col, "error",
+                                            "任务 [" + step_id + "] 指令参数 [" + ak + "] 不能为负数");
+                                }
+                            }
+                        } else if (ptype == "Double") {
+                            if (!av.is_number()) {
+                                addDiag(line, col, "error",
+                                        "任务 [" + step_id + "] 指令参数 [" + ak + "] 类型错误：要求数值(Double)");
+                            } else {
+                                const double dv = av.get<double>();
+                                if (ak == "rate" && (dv <= 0.0 || dv > 100.0)) {
+                                    addDiag(line, col, "error",
+                                            "任务 [" + step_id + "] 仿真倍速参数 [rate] 越界，须在 (0, 100] 范围内");
+                                } else if (ak == "loss_pct" && (dv < 0.0 || dv > 100.0)) {
+                                    addDiag(line, col, "error",
+                                            "任务 [" + step_id + "] 丢包率参数 [loss_pct] 越界，须在 [0, 100] 范围内");
+                                }
+                            }
+                        } else if (ptype == "Bool") {
+                            if (!av.is_boolean()) {
+                                addDiag(line, col, "error",
+                                        "任务 [" + step_id + "] 指令参数 [" + ak + "] 类型错误：要求布尔值(Bool)");
+                            }
+                        } else if (ptype == "String") {
+                            if (!av.is_string()) {
+                                addDiag(line, col, "error",
+                                        "任务 [" + step_id + "] 指令参数 [" + ak + "] 类型错误：要求字符串(String)");
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -357,6 +607,15 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         }
     };
 
+    auto checkAnchor = [&](const std::string& ref, int line, int col) {
+        if (ref.empty()) return;
+        const auto it = generated_members.find(ref);
+        if (it != generated_members.end()) {
+            addDiag(line, col, "error", "不能引用批量任务自动生成的分支 [" + ref +
+                    "] 作为时间锚点，请引用任务组 [" + it->second + "] 或使用显式命名的 parallel 分支");
+        }
+    };
+
     auto checkTimeWindowClause = [&](const nlohmann::json& item, int line, int col, const std::string& sid) {
         if (!item.contains("time_window") || !item["time_window"].is_object()) return;
         const auto& tw = item["time_window"];
@@ -366,6 +625,14 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
             addDiag(line, col, "error",
                     "任务 [" + sid + "] 时间窗口 [" + std::to_string(lo) + "ms, " +
                     std::to_string(hi) + "ms] 上下界不合法");
+        }
+        const std::string ref_id = tw.value("after_step_id", "");
+        checkAnchor(ref_id, line, col);
+        const bool is_opt = (optional_scope_depth > 0) || item.value("optional", false);
+        if (!is_opt && !ref_id.empty() && optional_step_ids.count(ref_id) > 0) {
+            addDiag(line, col, "error",
+                    "必选步骤 [" + sid + "] 的时间窗口不得依赖可选步骤 [" + ref_id +
+                    "]，因可选步骤在运行期可能被跳过或裁剪");
         }
     };
 
@@ -377,15 +644,17 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
             const int col = r.value("_col", 1);
             const std::string rname = r.value("name", "");
             if (r.contains("value")) {
+                // Role header declarations themselves only warn if an unused role node is offline;
+                // actual mandatory active steps/assertions/subscriptions enforce online presence in pretest mode.
                 if (r["value"].is_string()) {
-                    checkNodeRef(ln, col, r["value"].get<std::string>(), "角色声明 [" + rname + "] ");
+                    checkNodeRef(ln, col, r["value"].get<std::string>(), "角色声明 [" + rname + "] ", false);
                 } else if (r["value"].is_array()) {
                     if (r["value"].empty()) {
                         addDiag(ln, col, "error", "角色列表 [" + rname + "] 不能为空");
                     }
                     for (const auto& el : r["value"]) {
                         if (el.is_string()) {
-                            checkNodeRef(ln, col, el.get<std::string>(), "角色列表 [" + rname + "] ");
+                            checkNodeRef(ln, col, el.get<std::string>(), "角色列表 [" + rname + "] ", false);
                         }
                     }
                 }
@@ -408,6 +677,8 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         for (const auto& sr : spec["sampling_rules"]) {
             const int line = sr.value("_line", 1);
             const int col = sr.value("_col", 1);
+            checkAnchor(sr.value("anchor_step_id", ""), line, col);
+            checkTimeWindowClause(sr, line, col, sr.value("sub_id", "属性订阅"));
             const int iv = sr.value("interval_ms", 500);
             if (iv < 50 || iv > 60000) {
                 addDiag(line, col, "error",
@@ -427,11 +698,16 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
         if (!item.is_object()) return;
         const int line = item.value("_line", 1);
         const int col = item.value("_col", 1);
+        struct OptGuard { int& d; bool a; OptGuard(int& d_, bool a_):d(d_),a(a_){if(a)++d;} ~OptGuard(){if(a)--d;} } opt_g(optional_scope_depth, item.value("optional", false));
         const std::string sid = item.value("step_id", "");
         const std::string itype = item.value("type", "step");
 
         registerStepId(sid, line, col);
+        if (optional_scope_depth > 0 || item.value("optional", false)) {
+            if (!sid.empty()) optional_step_ids.insert(sid);
+        }
         checkTimeWindowClause(item, line, col, sid);
+        checkAnchor(item.value("after_step_id", ""), line, col);
 
         if (item.contains("side_effect") && item["side_effect"].is_string()) {
             const std::string se = item["side_effect"].get<std::string>();
@@ -452,8 +728,32 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                 addDiag(line, col, "warning", "并发块 [" + sid + "] 内未包含任何并行任务分支");
                 return;
             }
+            const auto dom_before_par = dominating_step_ids;
+            const std::string prev_par_id = current_parallel_scope_id;
+            current_parallel_scope_id = sid;
+            std::vector<std::string> branch_ids;
+            std::set<std::pair<std::string, std::string>> batch_hosts;
             for (const auto& br : item["branches"]) {
+                if (br.is_object() && generated_members.count(br.value("step_id", ""))) {
+                    const auto batch_id = br.value("_expanded_from_task", sid);
+                    const auto host = br.value("node_name", "");
+                    if (!batch_hosts.emplace(batch_id, host).second) {
+                        addDiag(line, col, "error", "批量任务 [" + batch_id + "] 的目标主机 [" + host +
+                                "] 重复，请检查主机列表和角色展开结果");
+                    }
+                }
+                // Parallel branches run concurrently without mutual ordering: reset dominators to pre-parallel snapshot!
+                dominating_step_ids = dom_before_par;
                 checkItem(br);
+                if (br.is_object() && !br.value("step_id", "").empty()) {
+                    branch_ids.push_back(br.value("step_id", ""));
+                }
+            }
+            current_parallel_scope_id = prev_par_id;
+            dominating_step_ids = dom_before_par;
+            if (!in_watcher_scope) {
+                if (!sid.empty()) dominating_step_ids.insert(sid);
+                for (const auto& bid : branch_ids) dominating_step_ids.insert(bid);
             }
             return;
         }
@@ -462,12 +762,20 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
             if (item.contains("condition_tree") && item["condition_tree"].is_object()) {
                 checkConditionTreeExt(item["condition_tree"], line, col, "条件分支 [" + sid + "] ", false, "");
             }
+            const auto dom_before_if = dominating_step_ids;
+            const bool prev_cond = in_conditional_scope;
+            in_conditional_scope = true;
             if (item.contains("then_items") && item["then_items"].is_array()) {
+                dominating_step_ids = dom_before_if;
                 for (const auto& sub : item["then_items"]) checkItem(sub);
             }
             if (item.contains("else_items") && item["else_items"].is_array()) {
+                dominating_step_ids = dom_before_if;
                 for (const auto& sub : item["else_items"]) checkItem(sub);
             }
+            in_conditional_scope = prev_cond;
+            // Steps inside an if/else branch do NOT dominate steps after the if/else join!
+            dominating_step_ids = dom_before_if;
             return;
         }
 
@@ -489,6 +797,72 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                 item.value("hold_ms", int64_t{0}) < 0 ||
                 item.value("extended_observe_ms", int64_t{0}) < 0) {
                 addDiag(line, col, "error", "断言 [" + sid + "] 的时限/保持/观察期不可为负数");
+            }
+            const std::string after_sid = item.value("after_step_id", "");
+            if (!after_sid.empty()) {
+                const bool assert_is_opt = (optional_scope_depth > 0) || item.value("optional", false);
+                auto decl_it = all_declared_steps.find(after_sid);
+                if (after_sid == sid) {
+                    addDiag(line, col, "error",
+                            "断言 [" + sid + "] 引用了非法的 after 时间参考步骤 [" + after_sid +
+                            "]：原因=自引用；建议改为引用触发该业务响应的前序受控激励任务");
+                } else if (decl_it == all_declared_steps.end()) {
+                    addDiag(line, col, "error",
+                            "断言 [" + sid + "] 引用了未定义的 after 时间参考步骤 [" + after_sid +
+                            "]：原因=步骤标识不存在；建议检查拼写并引用前序已声明的受控激励 task 或 parallel 任务组");
+                } else if (seen_step_ids.find(after_sid) == seen_step_ids.end() &&
+                           current_parallel_scope_id != decl_it->second.enclosing_parallel_id) {
+                    addDiag(line, col, "error",
+                            "断言 [" + sid + "] 引用了后置步骤 [" + after_sid +
+                            "]（声明于第 " + std::to_string(decl_it->second.line) +
+                            " 行）：原因=前向引用，断言执行时参考事件尚未发生；建议将参考激励任务移至该断言之前");
+                } else {
+                    const StepDeclMeta& ref_m = decl_it->second;
+                    if (!current_parallel_scope_id.empty() &&
+                        (ref_m.enclosing_parallel_id == current_parallel_scope_id || after_sid == current_parallel_scope_id)) {
+                        addDiag(line, col, "error",
+                                "断言 [" + sid + "] 不能将同一 parallel 块 [" + current_parallel_scope_id +
+                                "] 内的无序并发分支 [" + after_sid +
+                                "] 作为 after 时间参考：原因=并发分支间无确定先后执行关系；建议将断言移至 parallel 块汇合点之后");
+                    } else if (dominating_step_ids.find(after_sid) == dominating_step_ids.end()) {
+                        if (ref_m.in_async_watcher) {
+                            addDiag(line, col, "error",
+                                    "断言 [" + sid + "] 不能引用异步 when 触发块内的步骤 [" + after_sid +
+                                    "]：原因=异步事件运行期可能未触发；建议引用必经主干路径上的受控激励任务");
+                        } else if (ref_m.in_conditional_branch) {
+                            addDiag(line, col, "error",
+                                    "断言 [" + sid + "] 不能引用条件分支 if/else 内部步骤 [" + after_sid +
+                                    "]：原因=条件分支未命中时该参考任务不会执行；建议将断言置于同一条件分支内部或改引外层必经任务");
+                        } else {
+                            addDiag(line, col, "error",
+                                    "断言 [" + sid + "] 的 after 时间参考步骤 [" + after_sid +
+                                    "] 不在当前断言的必经前驱路径上；建议引用顺序前序完成的受控激励任务");
+                        }
+                    } else if (ref_m.stage == "环境清理") {
+                        addDiag(line, col, "error",
+                                "断言 [" + sid + "] 不能引用环境清理阶段步骤 [" + after_sid + "] 作为业务响应参考");
+                    } else if (ref_m.kind == "assertion") {
+                        addDiag(line, col, "error",
+                                "断言 [" + sid + "] 不能引用另一业务断言 [" + after_sid +
+                                "] 作为 after 时间参考：原因=assert 属于观测核验而非测试激励事件；建议共享引用原始激励 task（如 after E_FAULT）");
+                    } else if (ref_m.kind == "wait") {
+                        addDiag(line, col, "error",
+                                "断言 [" + sid + "] 不能引用同步等待步骤 [" + after_sid +
+                                "] 作为 after 时间参考：原因=wait 属于流程同步屏障而非受控测试激励；建议改为引用施加激励的 task 步骤");
+                    } else if (ref_m.kind == "retrieve_assign" || ref_m.kind == "if_branch" || ref_m.kind == "watcher") {
+                        addDiag(line, col, "error",
+                                "断言 [" + sid + "] 不能引用非激励步骤 [" + after_sid +
+                                "]（类型=" + ref_m.kind + "）：建议引用实际执行 exec 受控操作的 task 或 parallel 任务组");
+                    } else if (!ref_m.has_controllable_stimulus) {
+                        addDiag(line, col, "error",
+                                "断言 [" + sid + "] 引用的步骤 [" + after_sid +
+                                "] 未包含任何受控激励操作（仅含等待或空操作）：建议引用包含 exec 指令的任务或并行任务组");
+                    } else if (!assert_is_opt && (ref_m.is_optional || optional_step_ids.count(after_sid) > 0 || !ref_m.has_mandatory_stimulus)) {
+                        addDiag(line, col, "error",
+                                "必选断言 [" + sid + "] 的 after 时间参考步骤不得引用可选步骤或全可选任务组 [" + after_sid +
+                                "]：原因=可选步骤在运行期可能被跳过或裁剪；建议引用必选激励任务或将断言一并放入 optional 块");
+                    }
+                }
             }
             return;
         }
@@ -519,7 +893,8 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
 
         // type == "task" (L2 NodeTask with L3 operations) or legacy single "step"
         const std::string step_node = item.value("node_name", "");
-        checkNodeRef(line, col, step_node, "节点测试任务 [" + sid + "] ");
+        const bool item_is_mandatory = !item.value("optional", false);
+        checkNodeRef(line, col, step_node, "节点测试任务 [" + sid + "] ", item_is_mandatory);
 
         if (item.contains("gate_condition_tree") && item["gate_condition_tree"].is_object() &&
             !item["gate_condition_tree"].empty()) {
@@ -548,12 +923,18 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                                           "节点任务 [" + sid + "] 操作本地 guard ", false, step_node);
                 }
             }
+            if (!in_watcher_scope && !sid.empty()) {
+                dominating_step_ids.insert(sid);
+            }
             return;
         }
 
         const std::string cmd_path = item.value("path", "");
         const nlohmann::json cmd_args = item.value("args", nlohmann::json::object());
         checkCallableCommand(line, col, step_node, cmd_path, cmd_args, sid);
+        if (!in_watcher_scope && !sid.empty()) {
+            dominating_step_ids.insert(sid);
+        }
     };
 
     // Determine ordered phase list
@@ -578,6 +959,10 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
 
     if (spec.contains("stages") && spec["stages"].is_object()) {
         for (const auto& stg : phase_order) {
+            current_stage_name = stg;
+            if (stg == "环境清理") {
+                dominating_step_ids.clear();
+            }
             if (spec["stages"].contains(stg) && spec["stages"][stg].is_array()) {
                 for (const auto& item : spec["stages"][stg]) {
                     checkItem(item);
@@ -610,6 +995,7 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                     addDiag(line, col, "error",
                             "数据表订阅 [" + sub_id + "] 的 start/duration/setup_budget 不可为负数");
                 }
+                checkAnchor(sub.value("anchor_step_id", ""), line, col);
                 checkTimeWindowClause(sub, line, col, sub_id);
 
                 const std::string tpath = sub.value("table_path", "");
@@ -637,7 +1023,12 @@ bool SemanticChecker::validate(const nlohmann::json& spec,
                 checkConditionTreeExt(ew["condition_tree"], line, col, "异步事件触发器 [" + wid + "] ", false, "");
             }
             if (ew.contains("actions") && ew["actions"].is_array()) {
+                const bool prev_w = in_watcher_scope;
+                const auto dom_snap = dominating_step_ids;
+                in_watcher_scope = true;
                 for (const auto& act : ew["actions"]) checkItem(act);
+                in_watcher_scope = prev_w;
+                dominating_step_ids = dom_snap;
             }
         }
     }

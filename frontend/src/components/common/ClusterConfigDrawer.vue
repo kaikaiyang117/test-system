@@ -76,26 +76,6 @@
           </div>
         </header>
 
-        <!-- Step Guide Banner in Create Mode -->
-        <div v-if="isCreateMode" class="cd-wizard-guide">
-          <span class="wg-label">接入流程</span>
-          <span class="wg-step" :class="{ current: activeSection === 'basic' }" @click="activeSection = 'basic'">
-            1. 填写集群名称
-          </span>
-          <span class="wg-sep">→</span>
-          <span class="wg-step" :class="{ current: activeSection === 'nodes' }" @click="activeSection = 'nodes'">
-            2. 添加受控节点并勾选功能模块
-          </span>
-          <span class="wg-sep">→</span>
-          <span
-            class="wg-step"
-            :class="{ current: activeSection === 'presets' || activeSection === 'metrics' }"
-            @click="activeSection = 'presets'"
-          >
-            3. 按需添加快捷环境操作或评估指标
-          </span>
-        </div>
-
         <!-- Section Sub-tabs -->
         <div class="cd-tabs">
           <button
@@ -145,7 +125,7 @@
                   <label>集群名称 <em class="req-mark">*</em></label>
                   <input
                     v-model.trim="profileDraft.name"
-                    placeholder="请输入被测集群名称，如 海战协同软件簇"
+                    placeholder="请输入被测集群名称，如 分布式协同集群"
                     @input="onProfileNameInput"
                   />
                 </div>
@@ -191,48 +171,6 @@
                     v-model.trim="profileDraft.testcase_dir"
                     placeholder="留空则使用默认脚本目录"
                   />
-                </div>
-              </div>
-            </div>
-
-            <!-- Optional External Helper Programs -->
-            <div class="section-card">
-              <div class="card-bar">
-                <div>
-                  <h3>外部辅助程序</h3>
-                  <p class="hint">可选。添加本地三维视窗或监控程序后，可在测试台顶栏一键启动。</p>
-                </div>
-                <button type="button" class="cd-btn small" @click="addExternalTool">+ 添加辅助程序</button>
-              </div>
-
-              <div v-for="(tool, idx) in externalToolsDraft" :key="idx" class="sub-item-box">
-                <div class="sub-item-hdr">
-                  <strong>辅助程序 #{{ idx + 1 }}{{ tool.label ? ` · ${tool.label}` : '' }}</strong>
-                  <button type="button" class="link-del" @click="externalToolsDraft.splice(idx, 1)">移除</button>
-                </div>
-                <div class="grid-2">
-                  <div class="field-row">
-                    <label>顶栏按钮名称</label>
-                    <input v-model.trim="tool.label" placeholder="例如 三维仿真视窗" />
-                  </div>
-                  <div class="field-row">
-                    <label>运行目录</label>
-                    <input v-model.trim="tool.cwd" placeholder="例如 ${SUT_ROOT}/desktop" />
-                  </div>
-                </div>
-                <div class="grid-3">
-                  <div class="field-row">
-                    <label>可执行程序</label>
-                    <input v-model.trim="tool.command" placeholder="例如 node 或 python3" />
-                  </div>
-                  <div class="field-row">
-                    <label>启动参数（多个参数用逗号分隔）</label>
-                    <input v-model="tool.argsText" placeholder="可选，如 scripts/launch.js" />
-                  </div>
-                  <div class="field-row">
-                    <label>自动打开触发词（可选）</label>
-                    <input v-model.trim="tool.auto_open_keyword" placeholder="留空则仅手动点击打开" />
-                  </div>
                 </div>
               </div>
             </div>
@@ -332,7 +270,6 @@
               </div>
 
               <div v-if="nodeJsonMode" class="json-editor-wrap">
-                <p class="hint">高级模式：直接查看或编辑当前节点的底层 JSON 配置。</p>
                 <textarea v-model="nodeRawJsonText" class="code-area" rows="20" spellcheck="false"></textarea>
                 <div class="bar-btns" style="margin-top: 8px">
                   <button type="button" class="cd-btn small primary" @click="applyNodeRawJson">应用 JSON 修改</button>
@@ -346,7 +283,7 @@
                   <div class="grid-2">
                     <div class="field-row">
                       <label>节点名称 <em class="req-mark">*</em></label>
-                      <input v-model.trim="currentNode.name" placeholder="请输入节点名称，如 岸基指挥节点" />
+                      <input v-model.trim="currentNode.name" placeholder="请输入节点名称，如 节点-01" />
                     </div>
                     <div class="field-row">
                       <div class="lbl-with-opt">
@@ -371,18 +308,18 @@
                   <div class="grid-3">
                     <div class="field-row">
                       <label>节点分类</label>
-                      <input v-model.trim="currentNode.category_label" placeholder="例如 岸基指挥、水面领航" />
+                      <input v-model.trim="currentNode.category_label" placeholder="例如 主控节点、边缘节点" />
                     </div>
                     <div class="field-row">
                       <label>职责说明</label>
-                      <input v-model.trim="currentNode.role" placeholder="例如 负责任务下发或航迹融合" />
+                      <input v-model.trim="currentNode.role" placeholder="例如 负责任务协调或数据处理" />
                     </div>
                     <div class="field-row">
                       <label>通信接入协议</label>
                       <select v-model="currentNodeProtocolSelect">
                         <option value="">仅主机基础监控（无业务协议插件）</option>
-                        <option value="libcrms_protocol_ext.so">海战协同软件协议 (CRMS)</option>
-                        <option value="libsim_replay_ext.so">独立三维仿真网关协议</option>
+                        <option value="libcrms_protocol_ext.so">协同软件扩展协议 (libcrms_protocol_ext.so)</option>
+                        <option value="libsim_replay_ext.so">外部环境网关协议 (libsim_replay_ext.so)</option>
                         <option value="libgeneric_adapter_ext.so">通用 HTTP / 外部桥接协议</option>
                         <option value="libjson_telemetry_ext.so">本地状态文件监控协议</option>
                         <option value="__custom__">自定义扩展插件...</option>
@@ -513,9 +450,6 @@
                           已启用 {{ (currentNode.sut_subtrees || []).length + (currentNode.station_subtrees || []).length }} 项
                         </span>
                       </h4>
-                      <p class="hint">
-                        主机 CPU、内存占用及基础网络故障控制已默认内置；请按该节点实际承担的业务勾选模块。
-                      </p>
                     </div>
                     <button type="button" class="cd-btn small" @click="reloadSubtreeCatalog">刷新模块</button>
                   </div>
@@ -556,7 +490,7 @@
                     <div class="stm-col station">
                       <div class="stm-col-hdr">
                         <strong>测试控制模块</strong>
-                        <span>下发业务指令、离线回放或仿真环境控制</span>
+                        <span>下发控制指令、数据回放或外部环境交互</span>
                       </div>
                       <div class="stm-list">
                         <label
@@ -597,7 +531,6 @@
                     </span>
                   </summary>
                   <div class="adv-collapse-body">
-                    <p class="hint">仅在不编写模块文件、直接从简单 JSON 接口提取零散字段时使用。</p>
                     <div class="card-bar">
                       <strong>附加状态字段 ({{ currentNode.watched_attributes.length }})</strong>
                       <button type="button" class="cd-btn small" @click="addWatchedAttr">+ 添加字段</button>
@@ -648,9 +581,6 @@
               <div class="card-bar">
                 <div>
                   <h3>快捷环境操作</h3>
-                  <p class="hint">
-                    在此定义的操作会出现在「集群」页右上角的「环境操作」菜单中，用于测试前一键重置或切换集群初始状态。
-                  </p>
                 </div>
                 <div class="bar-btns">
                   <button v-if="!presetsJsonMode" type="button" class="cd-btn small primary" @click="addPreset">
@@ -763,9 +693,6 @@
               <div class="card-bar">
                 <div>
                   <h3>测试评估指标</h3>
-                  <p class="hint">
-                    可选。配置测试运行结束后自动汇总的定量考核指标，计算结果会自动展示在测试报告中。
-                  </p>
                 </div>
                 <div class="bar-btns">
                   <button v-if="!metricsJsonMode" type="button" class="cd-btn small" @click="addSpatialMetricRule">
@@ -1076,61 +1003,6 @@ const STANDARD_PROTOCOLS = new Set([
   'libjson_telemetry_ext.so'
 ])
 
-const SUBTREE_FRIENDLY_META: Record<string, { title: string; summary: string }> = {
-  crms_foundation: {
-    title: '基础服务运行状态',
-    summary: '采集服务在线状态、已加载服务清单及节点订阅表'
-  },
-  shore_mission: {
-    title: '岸基任务指控',
-    summary: '采集任务下发计数、态势版本号及岸基汇总表'
-  },
-  fixedwing_recon: {
-    title: '广域侦察跟踪',
-    summary: '采集固定翼巡逻状态、探测目标数及空中航迹表'
-  },
-  multirotor_verify: {
-    title: '抵近光电查证',
-    summary: '采集多旋翼查证状态、目标确认结果及光电查证表'
-  },
-  buoy_relay: {
-    title: '海空通信中继',
-    summary: '采集浮标链路连通状态、转发计数及航迹中继表'
-  },
-  usv_radar_eo_track: {
-    title: '水面探测导航',
-    summary: '采集无人艇实时坐标、航速航向及水面局部航迹表'
-  },
-  usv_swarm_coord: {
-    title: '编队协同分配',
-    summary: '采集领航艇搜寻分发状态、围控就绪度及角色分配表'
-  },
-  usv_maneuver_escort: {
-    title: '机动伴随控制',
-    summary: '采集伴随阵位角色、协同阶段及阵位跟踪偏差'
-  },
-  track_fusion: {
-    title: '多源航迹融合',
-    summary: '采集融合目标坐标、建航状态、融合源数及融合航迹表'
-  },
-  station_crms_runtime: {
-    title: '基础服务启停控制',
-    summary: '提供服务在线加载、停止、互操作脚本触发及状态查询指令'
-  },
-  station_shore_commands: {
-    title: '协同任务指令注入',
-    summary: '向岸基节点注入协同搜寻任务请求'
-  },
-  station_sim_control: {
-    title: '仿真环境运行控制',
-    summary: '控制仿真启停、倍率调节、集群环境重置及想定故障触发'
-  },
-  station_sim_truth: {
-    title: '仿真基准真值采集',
-    summary: '采集仿真环境中的目标真实坐标及平台运动真值表'
-  }
-}
-
 const activeSection = ref<'basic' | 'nodes' | 'presets' | 'metrics'>('basic')
 const isCreateMode = ref(false)
 const createTemplate = ref<'blank' | 'clone'>('blank')
@@ -1151,15 +1023,6 @@ const profileDraft = ref({
   testcase_dir: ''
 })
 
-interface ExternalToolDraft {
-  id: string
-  label: string
-  cwd: string
-  command: string
-  argsText: string
-  auto_open_keyword: string
-}
-const externalToolsDraft = ref<ExternalToolDraft[]>([])
 const clusterHeaderExtra = ref<Record<string, any>>({})
 
 const nodesDraft = ref<Record<string, any>[]>([])
@@ -1225,7 +1088,6 @@ function subtreeKeyOf(item: any): string {
 
 function subtreeTitleOf(item: any): string {
   const sid = subtreeKeyOf(item)
-  if (SUBTREE_FRIENDLY_META[sid]) return SUBTREE_FRIENDLY_META[sid].title
   if (item?.title) return String(item.title)
   const dm = String(item?.default_mount || '')
     .replace(/^被测软件\/(?:业务功能服务\/)?/, '')
@@ -1236,7 +1098,6 @@ function subtreeTitleOf(item: any): string {
 
 function subtreeSummaryOf(item: any): string {
   const sid = subtreeKeyOf(item)
-  if (SUBTREE_FRIENDLY_META[sid]) return SUBTREE_FRIENDLY_META[sid].summary
   const desc = String(item?.description || '').trim()
   const title = subtreeTitleOf(item)
   if (desc && desc !== title) return desc
@@ -1616,7 +1477,6 @@ const canDeleteCurrentProfile = computed(() => {
   return (
     !isCreateMode.value &&
     Boolean(editingProfileId.value) &&
-    editingProfileId.value !== 'maritime-crms-8node' &&
     editingProfileId.value !== store.defaultProfileId &&
     editingProfileId.value !== store.activeProfileId
   )
@@ -1736,8 +1596,8 @@ function serializeDraftNode(draft: Record<string, any>, idx = 0): Record<string,
       container_name: cname,
       ...(out.runtime.aux_container?.trim() ? { aux_container: out.runtime.aux_container.trim() } : {})
     }
-    if (cname) out.crms_container = cname
-    if (out.runtime.aux_container) out.redis_container = out.runtime.aux_container
+    delete out.crms_container
+    delete out.redis_container
   } else if (mode === 'systemd') {
     out.runtime = {
       mode: 'systemd',
@@ -1877,15 +1737,6 @@ function hydrateFromDetail(detail: Record<string, any>) {
   }
   showAdvancedStorage.value = false
   manualIdEdited.value = true
-
-  externalToolsDraft.value = (Array.isArray(prof.external_tools) ? prof.external_tools : []).map((t: any, i: number) => ({
-    id: t?.id || `tool-${i + 1}`,
-    label: t?.label || '',
-    cwd: t?.cwd || '',
-    command: t?.command || '',
-    argsText: Array.isArray(t?.args) ? t.args.join(', ') : '',
-    auto_open_keyword: t?.auto_open_keyword || ''
-  }))
 
   clusterHeaderExtra.value = {
     center: cluster.center || { host: '127.0.0.1', http_port: 10088, ws_port: 10089, tcp_mgmt_port: 10087 },
@@ -2046,7 +1897,6 @@ async function startCreateWizard(tpl: 'blank' | 'clone') {
       nodes_dir: '',
       testcase_dir: ''
     }
-    externalToolsDraft.value = []
     nodesDraft.value = [
       normalizeNodeToDraft({
         name: '',
@@ -2148,17 +1998,6 @@ function addWatchedAttr() {
   })
 }
 
-function addExternalTool() {
-  const idx = externalToolsDraft.value.length + 1
-  externalToolsDraft.value.push({
-    id: `helper-tool-${idx}`,
-    label: '',
-    cwd: '',
-    command: '',
-    argsText: '',
-    auto_open_keyword: ''
-  })
-}
 
 function toggleNodeJsonMode() {
   if (!currentNode.value) return
@@ -2348,24 +2187,6 @@ async function handleSaveAll() {
   const effNodesDir = profileDraft.value.nodes_dir.trim() || `configs/profiles/${pid}/nodes`
   const effTcDir = profileDraft.value.testcase_dir.trim() || `configs/profiles/${pid}/testcases`
 
-  const serializedTools = externalToolsDraft.value
-    .filter((t) => t.command.trim())
-    .map((t, idx) => {
-      const cleanId =
-        t.id.trim().replace(/[^A-Za-z0-9_-]+/g, '-') || `helper-tool-${idx + 1}`
-      return {
-        id: cleanId,
-        label: t.label.trim() || `辅助程序 ${idx + 1}`,
-        cwd: t.cwd.trim() || '.',
-        command: t.command.trim(),
-        args: t.argsText
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        ...(t.auto_open_keyword.trim() ? { auto_open_keyword: t.auto_open_keyword.trim() } : {})
-      }
-    })
-
   const payload = {
     profile: {
       id: pid,
@@ -2374,7 +2195,6 @@ async function handleSaveAll() {
       cluster_config: effClusterCfg,
       nodes_dir: effNodesDir,
       testcase_dir: effTcDir,
-      external_tools: serializedTools
     },
     cluster: {
       version: '2.0.0',
@@ -2391,20 +2211,34 @@ async function handleSaveAll() {
     await api.saveProfile(store.centerHost, payload)
     await store.loadProfiles()
 
-    if (pid === store.activeProfileId) {
-      await Promise.all([
-        store.loadClusterConfig(),
-        store.refreshClusterStatus(),
-        store.loadTestcaseList(),
-        store.loadRunHistory()
-      ])
-    } else if (activateAfterSave.value && !store.activeRun.running) {
-      await store.switchProfile(pid)
+    const createdFromLauncher = !store.workspaceEntered && isCreateMode.value
+    if (createdFromLauncher && activateAfterSave.value && !store.activeRun.running) {
+      store.closeClusterConfigDrawer()
+      await store.enterWorkspace(pid, { startLocalNodes: false })
+      pushToast({
+        title: `已创建并进入「${payload.profile.name}」`,
+        detail: '可在左上角连接状态中按需启动本机节点服务，或等待远端主机注册上线。',
+        tone: 'success'
+      })
+      return
+    }
+
+    if (store.workspaceEntered) {
+      if (pid === store.activeProfileId) {
+        await Promise.all([
+          store.loadClusterConfig(),
+          store.refreshClusterStatus(),
+          store.loadTestcaseList(),
+          store.loadRunHistory()
+        ])
+      } else if (activateAfterSave.value && !store.activeRun.running) {
+        await store.switchProfile(pid)
+      }
     }
 
     pushToast({
       title: `已保存集群配置「${payload.profile.name}」`,
-      detail: pid === store.activeProfileId ? '最新配置已同步生效。' : '',
+      detail: store.workspaceEntered && pid === store.activeProfileId ? '最新配置已同步生效。' : '',
       tone: 'success'
     })
     store.closeClusterConfigDrawer()
@@ -2763,12 +2597,13 @@ function handleClose() {
 
 .section-card {
   background: #FFFFFF;
-  border: 1px solid #E2E8F0;
-  border-radius: 8px;
-  padding: 14px 16px;
+  border: 1px solid var(--border, #E2E8F0);
+  border-radius: 10px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .section-card.compact {
@@ -2922,9 +2757,10 @@ function handleClose() {
 .code-area {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 9px;
+  padding: 7px 10px;
   border: 1px solid #CBD5E1;
   border-radius: 6px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
   font-size: 12.5px;
   font-weight: 500;
   color: #0F172A;

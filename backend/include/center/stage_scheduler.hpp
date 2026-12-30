@@ -61,7 +61,10 @@ private:
         int setup_failures = 0;
         int exec_failed_assertions = 0;
         int exec_late_recovered_assertions = 0;
+        int exec_insufficient_obs_assertions = 0;
+        int exec_stimulus_not_effective_assertions = 0;
         bool exec_hard_step_failed = false;
+        bool exec_wait_or_env_failed = false;
         bool exec_gatekeeper_rejected = false;
         bool exec_node_offline = false;
         bool timeline_conflict = false;
@@ -99,6 +102,8 @@ private:
         int64_t ready_steady_ms = 0;
         int64_t anchor_steady_ms = 0;
         bool anchor_started = false;
+        bool anchor_completed = false;
+        std::set<std::string> dependent_assertion_ids;
         bool is_cross_phase = false;
         bool stopped = false;
     };
@@ -186,6 +191,8 @@ private:
                                 const nlohmann::json& assert_spec,
                                 const nlohmann::json& assert_res);
 
+    AssertionReferenceAnchor resolveAssertionAnchor(const nlohmann::json& assert_spec) const;
+
     bool isStepNodeOffline(const std::string& node_name, const nlohmann::json& step_res) const;
     bool isAssertionNodeOffline(const nlohmann::json& assert_spec, const nlohmann::json& assert_res) const;
     void setFailureMessageIfEmpty(const std::string& msg, bool overwrite = false);
@@ -236,6 +243,16 @@ private:
 
     mutable std::mutex run_ctx_mtx_;
     RunExecutionContext run_ctx_;
+    struct TaskGroupRuntimeMeta {
+        std::string group_id;
+        std::string group_kind;
+        std::vector<std::string> mandatory_children;
+        std::vector<std::string> optional_children;
+    };
+
+    std::unordered_map<std::string, AssertionReferenceAnchor> step_anchors_;
+    std::unordered_map<std::string, TaskGroupRuntimeMeta> task_groups_;
+    std::unordered_map<std::string, std::string> child_to_parent_group_;
     std::vector<nlohmann::json> preset_item_outcomes_;
     std::string active_run_id_;
     std::string run_dispatch_mode_ = "predispatch";

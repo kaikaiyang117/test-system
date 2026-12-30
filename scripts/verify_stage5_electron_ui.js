@@ -87,6 +87,18 @@ app.whenReady().then(async () => {
     console.log(`=== [Stage 5 UI - Step 1] 打开「1. 环境与资源装配」 ${FRONTEND_URL} 并核验 8 节点在线与内聚资源树 ===`)
     await win.loadURL(FRONTEND_URL)
 
+    await waitForCondition(
+      win,
+      `(() => {
+        const open = document.querySelector('.profile-card.is-loaded .pc-actions .btn-primary');
+        if (!open || open.disabled) return false;
+        open.click();
+        return true;
+      })()`,
+      12000,
+      '启动页已加载当前在线集群'
+    )
+
     const onlineCnt = await waitForCondition(
       win,
       `(() => {
@@ -103,47 +115,13 @@ app.whenReady().then(async () => {
       win,
       `(() => {
         const tabs = Array.from(document.querySelectorAll('.nav-tab')).map(t => t.textContent.replace(/\\s+/g, ' ').trim());
-        const expected = ['集群装配', '编排调试', '评定对比'];
+        const expected = ['集群', '编排', '报告'];
         return expected.every(lbl => tabs.some(t => t.includes(lbl))) ? tabs : null;
       })()`,
       6000,
       '顶栏四步递进导航标签渲染完成'
     )
-    console.log('  [OK] 顶栏四步闭环导航栏:', JSON.stringify(navTabsInfo))
-
-    // 校验顶栏「? 操作指南」按钮可正常打开与关闭 ShortcutsHelpModal 弹窗
-    const helpModalCheck = await win.webContents.executeJavaScript(`
-      (async () => {
-        const helpBtn = document.querySelector('.help-guide-btn') ||
-          Array.from(document.querySelectorAll('header button')).find(b => b.textContent.includes('操作指南'));
-        if (!helpBtn) return { ok: false, reason: '未找到顶栏 ? 操作指南 按钮' };
-        helpBtn.click();
-        await new Promise(r => setTimeout(r, 200));
-        const modalCard = document.querySelector('.shortcuts-modal-card');
-        const title = modalCard?.querySelector('#shortcuts-help-title')?.textContent.trim() || '';
-        const kbdCount = modalCard ? modalCard.querySelectorAll('kbd').length : 0;
-        const closeBtn = modalCard?.querySelector('.shortcuts-ok-btn') || modalCard?.querySelector('.hdr-close-x');
-        if (closeBtn) closeBtn.click();
-        let closed = false;
-        for (let i = 0; i < 20; i++) {
-          await new Promise(r => setTimeout(r, 80));
-          if (!document.querySelector('.shortcuts-modal-card')) {
-            closed = true;
-            break;
-          }
-        }
-        return {
-          ok: Boolean(modalCard) && title.includes('操作指南') && kbdCount >= 4 && closed,
-          title,
-          kbdCount,
-          closed
-        };
-      })()
-    `)
-    console.log('  [OK] 顶栏「? 操作指南」快捷键与工作流帮助弹窗开闭校验:', JSON.stringify(helpModalCheck))
-    if (!helpModalCheck.ok) {
-      throw new Error('顶栏 ? 操作指南 弹窗打开或关闭校验失败: ' + JSON.stringify(helpModalCheck))
-    }
+    console.log('  [OK] 工作台导航栏:', JSON.stringify(navTabsInfo))
 
     // 展开第 1 页右侧内聚节点资源树，核验 Attribute 行内值非 '?' 且正常展示真实数值/字符串
     const treeAttrCheck = await waitForCondition(
@@ -208,14 +186,14 @@ app.whenReady().then(async () => {
     // 校验双目录子树可视化挂载抽屉与节点连通性探测
     const subtreeDrawerCheck = await win.webContents.executeJavaScript(`
       (async () => {
-        const cfgBtn = Array.from(document.querySelectorAll('.asm-btn')).find(b => b.textContent.includes('集群与节点配置'));
+        const cfgBtn = Array.from(document.querySelectorAll('.asm-btn')).find(b => b.textContent.trim() === '节点配置');
         if (!cfgBtn) return { ok: false, reason: '未找到集群与节点配置按钮' };
         cfgBtn.click();
         for (let i = 0; i < 25; i++) {
           await new Promise(r => setTimeout(r, 100));
           if (document.querySelector('.cluster-drawer')) break;
         }
-        const nodesTab = Array.from(document.querySelectorAll('.cd-tab')).find(b => b.textContent.includes('受控节点清单'));
+        const nodesTab = Array.from(document.querySelectorAll('.cd-tab')).find(b => b.textContent.includes('节点列表'));
         if (nodesTab) nodesTab.click();
         for (let i = 0; i < 25; i++) {
           await new Promise(r => setTimeout(r, 100));
@@ -251,7 +229,7 @@ app.whenReady().then(async () => {
     await win.webContents.executeJavaScript(`
       (() => {
         const tabs = Array.from(document.querySelectorAll('.nav-tab'));
-        const edTab = tabs.find(b => b.textContent.includes('编排调试'));
+        const edTab = tabs.find(b => b.title === '脚本编排');
         if (!edTab) throw new Error('未找到「编排调试」导航标签');
         edTab.click();
       })()
@@ -261,11 +239,9 @@ app.whenReady().then(async () => {
     const caseOptions = await waitForCondition(
       win,
       `(() => {
-        const sel = document.querySelector('select.tb-select');
-        if (!sel || sel.options.length < 6) return null;
-        const vals = Array.from(sel.options).map(o => o.value);
+        const vals = Array.from(document.querySelectorAll('.case-flat-row'), row => row.title);
         const required = ['tc01', 'tc02', 'tc03', 'tc04', 'tc05', 'tc06'];
-        return required.every(p => vals.some(v => v.startsWith(p))) ? vals : null;
+        return required.every(p => vals.some(v => v.includes('(' + p))) ? vals : null;
       })()`,
       8000,
       'tc01 ~ tc06 六套标准测试用例下拉列表加载完成'
@@ -274,10 +250,9 @@ app.whenReady().then(async () => {
 
     await win.webContents.executeJavaScript(`
       (() => {
-        const sel = document.querySelector('select.tb-select');
-        const opt = Array.from(sel.options).find(o => o.value.includes('tc04')) || sel.options[0];
-        sel.value = opt.value;
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const row = Array.from(document.querySelectorAll('.case-flat-row')).find(row => row.title.includes('(tc04_'));
+        if (!row) throw new Error('用例列表未找到 tc04');
+        row.click();
       })()
     `)
 
@@ -304,11 +279,9 @@ app.whenReady().then(async () => {
     // 切换加载综合示范用例 tc06_timeline_event_driven_guard 并核验画布、参数面板与脚本同步渲染
     await win.webContents.executeJavaScript(`
       (() => {
-        const sel = document.querySelector('select.tb-select');
-        const opt = Array.from(sel.options).find(o => o.value.includes('tc06'));
-        if (!opt) throw new Error('下拉框未找到 tc06 用例');
-        sel.value = opt.value;
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const row = Array.from(document.querySelectorAll('.case-flat-row')).find(row => row.title.includes('(tc06_'));
+        if (!row) throw new Error('用例列表未找到 tc06');
+        row.click();
       })()
     `)
 
@@ -349,12 +322,17 @@ app.whenReady().then(async () => {
     // 点击「流程图 → 脚本」验证 syncFlowToDsl 无损保留 parameters、sampling_rules、event_watchers、time_window、extended_observe_ms
     const tc06RoundtripCheck = await win.webContents.executeJavaScript(`
       (async () => {
-        const btns = Array.from(document.querySelectorAll('.ed-btn'));
-        const f2dBtn = btns.find(b => b.textContent.includes('流程图 → 脚本'));
+        document.querySelector('[title="更多脚本操作"]')?.click();
+        await new Promise(r => setTimeout(r, 60));
+        const f2dBtn = document.querySelector('.more-menu-popover .mm-item');
         if (!f2dBtn) throw new Error('未找到 流程图 → 脚本 按钮');
         f2dBtn.click();
-        await new Promise(r => setTimeout(r, 600));
-        const dsl = document.querySelector('textarea.code-input')?.value || '';
+        let dsl = '';
+        for (let attempt = 0; attempt < 40; attempt++) {
+          await new Promise(r => setTimeout(r, 125));
+          dsl = document.querySelector('textarea.code-input')?.value || '';
+          if (dsl.includes('自动由可视化流程图生成')) break;
+        }
         return {
           hasParam: dsl.includes('param SIM_RATE'),
           hasSampling: dsl.includes('subscribe from') && dsl.includes('period 400ms'),
@@ -373,7 +351,7 @@ app.whenReady().then(async () => {
     // 切换到「跨节点计划预检」，验证 MultiNodeSwimlaneTimeline (mode="plan") 渲染参测节点泳道与步骤块
     await win.webContents.executeJavaScript(`
       (() => {
-        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('计划预检'));
+        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '时序预览');
         if (!btn) throw new Error('未找到「跨节点计划预检」视图切换按钮');
         btn.click();
       })()
@@ -402,39 +380,41 @@ app.whenReady().then(async () => {
     // 切回「流程图编排」继续后续交互校验
     await win.webContents.executeJavaScript(`
       (() => {
-        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('流程图编排'));
+        const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '流程图');
         if (btn) btn.click();
       })()
     `)
 
-    // 加载 tc02_full_coop_mission_normal（含 4 个同排并发节点 [S2_1]..[S2_4]），
+    // 加载 tc02_full_coop_mission_normal（含 4 个同排并发节点 [P_CLEAR__1]..[P_CLEAR__4]），
     // 严格核验同排并发节点零水平包围盒重叠 (rect[i].right <= rect[i+1].left)、零左边界裁切，
     // 以及画布空白处 2D 拖拽平移 (+120px, +80px) 与右下角浮动缩放/适应视图/居中复位工具栏
     await win.webContents.executeJavaScript(`
       (() => {
-        const sel = document.querySelector('select.tb-select');
-        const opt = Array.from(sel.options).find(o => o.value === 'tc02_full_coop_mission_normal' || o.value.startsWith('tc02'));
-        if (!opt) throw new Error('下拉框未找到 tc02_full_coop_mission_normal 用例');
-        sel.value = opt.value;
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const row = Array.from(document.querySelectorAll('.case-flat-row')).find(row => row.title.includes('(tc02_'));
+        if (!row) throw new Error('用例列表未找到 tc02');
+        row.click();
+        setTimeout(() => {
+          const discard = document.querySelector('.confirm-modal-card .action-btn');
+          if (discard?.textContent.includes('丢弃修改并切换')) discard.click();
+        }, 250);
       })()
     `)
     await waitForCondition(
       win,
       `(() => {
         const ta = document.querySelector('textarea.code-input');
-        const s2Nodes = ['S2_1', 'S2_2', 'S2_3', 'S2_4'].map(id =>
+        const s2Nodes = ['P_CLEAR__1', 'P_CLEAR__2', 'P_CLEAR__3', 'P_CLEAR__4'].map(id =>
           document.querySelector('svg.flow-svg g.flow-node-g[data-node-id="' + id + '"]') ||
           Array.from(document.querySelectorAll('svg.flow-svg g.flow-node-g')).find(g => g.textContent.includes('[' + id + ']'))
         );
         return Boolean(
           ta &&
-          ta.value.includes('七节点无故障协同搜探融合查证与双侧围控全流程验证') &&
+          ta.value.includes('协同围控常规流程测试') &&
           s2Nodes.every(Boolean)
         );
       })()`,
       8000,
-      'tc02_full_coop_mission_normal 脚本与 [S2_1]..[S2_4] 并发流程节点加载完成'
+      'tc02_full_coop_mission_normal 脚本与 [P_CLEAR__1]..[P_CLEAR__4] 并发流程节点加载完成'
     )
     await sleep(300)
 
@@ -452,7 +432,7 @@ app.whenReady().then(async () => {
         }
 
         const vpRect = viewport.getBoundingClientRect();
-        const ids = ['S2_1', 'S2_2', 'S2_3', 'S2_4'];
+        const ids = ['P_CLEAR__1', 'P_CLEAR__2', 'P_CLEAR__3', 'P_CLEAR__4'];
         const rects = ids.map(id => {
           const el =
             document.querySelector('svg.flow-svg g.flow-node-g[data-node-id="' + id + '"]') ||
@@ -470,7 +450,7 @@ app.whenReady().then(async () => {
           };
         });
         if (rects.some(r => !r || r.width <= 40 || r.height <= 16)) {
-          return { ok: false, reason: '[S2_1]..[S2_4] 存在未渲染或尺寸异常节点', rects };
+          return { ok: false, reason: '[P_CLEAR__1]..[P_CLEAR__4] 存在未渲染或尺寸异常节点', rects };
         }
 
         const pairGaps = [];
@@ -500,9 +480,9 @@ app.whenReady().then(async () => {
         };
       })()
     `)
-    console.log('  [OK] tc02 并发节点 [S2_1]..[S2_4] 零重叠与零左裁切布局实测:', JSON.stringify(tc02ParallelLayoutCheck))
+    console.log('  [OK] tc02 并发节点 [P_CLEAR__1]..[P_CLEAR__4] 零重叠与零左裁切布局实测:', JSON.stringify(tc02ParallelLayoutCheck))
     if (!tc02ParallelLayoutCheck.ok) {
-      throw new Error('tc02 并发节点 [S2_1]..[S2_4] 水平重叠或左视口裁切校验失败: ' + JSON.stringify(tc02ParallelLayoutCheck))
+      throw new Error('tc02 并发节点 [P_CLEAR__1]..[P_CLEAR__4] 水平重叠或左视口裁切校验失败: ' + JSON.stringify(tc02ParallelLayoutCheck))
     }
     await maybeCaptureScreenshot(win, 'step2_tc02_parallel_non_overlapping_panzoom.png')
 
@@ -512,7 +492,7 @@ app.whenReady().then(async () => {
         const viewport = document.querySelector('.flow-canvas-viewport');
         const svg = document.querySelector('svg.flow-svg');
         const probeNode =
-          document.querySelector('svg.flow-svg g.flow-node-g[data-node-id="S2_1"]') ||
+          document.querySelector('svg.flow-svg g.flow-node-g[data-node-id="P_CLEAR__1"]') ||
           document.querySelector('svg.flow-svg g.flow-node-g');
         const fitBtn = document.querySelector('.canvas-panzoom-toolbar .pz-btn.fit-view');
         const resetBtn = document.querySelector('.canvas-panzoom-toolbar .pz-btn.reset-pan');
@@ -565,7 +545,7 @@ app.whenReady().then(async () => {
         // 点击「适应视图」(.pz-btn.fit-view) 验证整图自适应进入视口且不越界
         fitBtn.click();
         await new Promise(r => setTimeout(r, 120));
-        const afterFitS2Rects = ['S2_1', 'S2_2', 'S2_3', 'S2_4'].map(id =>
+        const afterFitS2Rects = ['P_CLEAR__1', 'P_CLEAR__2', 'P_CLEAR__3', 'P_CLEAR__4'].map(id =>
           document.querySelector('svg.flow-svg g.flow-node-g[data-node-id="' + id + '"]').getBoundingClientRect()
         );
         const fitAllInsideViewport =
@@ -604,17 +584,16 @@ app.whenReady().then(async () => {
     console.log('\n=== [Stage 5 UI - Step 3] 验证 DslCodeEditor 行号、高亮及 /root/ 资源路径自动补全 ===')
     await win.webContents.executeJavaScript(`
       (() => {
-        const sel = document.querySelector('select.tb-select');
-        const opt = Array.from(sel.options).find(o => o.value.includes('tc01'));
-        sel.value = opt.value;
-        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const row = Array.from(document.querySelectorAll('.case-flat-row')).find(row => row.title.includes('(tc01_'));
+        if (!row) throw new Error('用例列表未找到 tc01');
+        row.click();
       })()
     `)
     await waitForCondition(
       win,
       `(() => {
         const ta = document.querySelector('textarea.code-input');
-        return ta && ta.value.includes('八节点集群基线连通性与故障超时恢复验证');
+        return ta && ta.value.includes('集群基线健康检查');
       })()`,
       8000,
       '切换回 tc01 脚本加载完成'
@@ -668,29 +647,29 @@ app.whenReady().then(async () => {
         const ta = document.querySelector('textarea.code-input');
         if (!ta) return { ok: false, reason: '未找到 textarea.code-input' };
         const cleanVal = ta.value;
-        const initialPill = document.querySelector('.dirty-status-pill')?.textContent.trim() || '';
+        const initialPill = Boolean(document.querySelector('.save-dirty-dot'));
 
         // 编辑脚本追加注释，验证「● 未保存」徽章与顶栏导航琥珀色圆点出现
         ta.value = cleanVal + '\\n# ux-dirty-probe';
         ta.dispatchEvent(new Event('input', { bubbles: true }));
         await new Promise(r => setTimeout(r, 150));
-        const dirtyPill = document.querySelector('.dirty-status-pill')?.textContent.trim() || '';
+        const dirtyPill = Boolean(document.querySelector('.save-dirty-dot'));
         const hasNavDirtyDot = Boolean(document.querySelector('.nav-tab .dirty-amber-dot'));
 
         // 恢复原脚本，验证恢复「✓ 已同步」且顶栏未保存圆点消失
         ta.value = cleanVal;
         ta.dispatchEvent(new Event('input', { bubbles: true }));
         await new Promise(r => setTimeout(r, 150));
-        const restoredPill = document.querySelector('.dirty-status-pill')?.textContent.trim() || '';
+        const restoredPill = Boolean(document.querySelector('.save-dirty-dot'));
         const navDotCleared = !document.querySelector('.nav-tab .dirty-amber-dot');
 
         return {
           ok:
             highlightedLine > 0 &&
             Boolean(highlightedGutter) &&
-            dirtyPill.includes('未保存') &&
+            !initialPill && dirtyPill &&
             hasNavDirtyDot &&
-            restoredPill.includes('已同步') &&
+            !restoredPill &&
             navDotCleared,
           highlightedLine,
           initialPill,
@@ -822,19 +801,6 @@ app.whenReady().then(async () => {
     }
 
     console.log('\n=== [Stage 5 UI - Step 5] 启动实机运行，验证一体化「编排调试」同屏实时泳道、代码断点行与底部实时曲线，以及「评定对比」 ===')
-    await win.webContents.executeJavaScript(`
-      (async () => {
-        const findRunBtn = () => Array.from(document.querySelectorAll('.tb-run-btn')).find(b => b.textContent.includes('连续执行'));
-        if (!findRunBtn() || findRunBtn().disabled) {
-          await fetch('http://127.0.0.1:10088/api/runs/cancel', { method: 'POST' }).catch(() => {});
-          await fetch('http://127.0.0.1:10088/api/debug/control', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'resume' })
-          }).catch(() => {});
-        }
-      })()
-    `)
     await waitForCondition(
       win,
       `(() => {
@@ -856,7 +822,7 @@ app.whenReady().then(async () => {
       win,
       `(() => {
         const activeTab = document.querySelector('.nav-tab.active');
-        if (!activeTab || !activeTab.textContent.includes('编排调试')) return null;
+        if (!activeTab || !activeTab.title === '脚本编排') return null;
 
         const liveCard = document.querySelector('.live-run-card');
         if (!liveCard) return null;
@@ -892,7 +858,7 @@ app.whenReady().then(async () => {
     await win.webContents.executeJavaScript(`
       (() => {
         const tabs = Array.from(document.querySelectorAll('.nav-tab'));
-        const repTab = tabs.find(b => b.textContent.includes('评定对比'));
+        const repTab = tabs.find(b => b.title === '测试报告');
         if (!repTab) throw new Error('未找到「评定对比」导航标签');
         repTab.click();
       })()
@@ -937,7 +903,7 @@ app.whenReady().then(async () => {
 
         // 校验「⚙ 基线阈值」可配置参考基线按钮及弹窗开闭，以及「导出曲线 (.png)」按钮渲染
         const baselineBtn = document.querySelector('.baseline-cfg-btn') ||
-          Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('基线阈值'));
+          Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('参考阈值'));
         let baselinePopoverOpened = false;
         if (baselineBtn) {
           baselineBtn.click();
@@ -947,7 +913,7 @@ app.whenReady().then(async () => {
           await new Promise(r => setTimeout(r, 120));
         }
         const curvePngBtn = document.querySelector('.chart-exp-btn') ||
-          Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('导出曲线') && b.textContent.includes('.png'));
+          Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '导出图片');
         const hasCurvePngBtn = Boolean(curvePngBtn && !curvePngBtn.disabled);
 
         // 校验三层递进判定卡片
@@ -966,7 +932,7 @@ app.whenReady().then(async () => {
         const verdictBig = document.querySelector('.big-verdict')?.textContent.trim() || '';
 
         const modeResults = {};
-        for (const modeLabel of ['原始数值', '0~1 归一化对比', '左右双纵轴']) {
+        for (const modeLabel of ['原始数值', '归一化', '双纵轴']) {
           const btn = Array.from(document.querySelectorAll('.seg-btn')).find(b => b.textContent.trim() === modeLabel);
           if (btn) {
             btn.click();
@@ -979,7 +945,7 @@ app.whenReady().then(async () => {
 
         // 切换到子标签 2「跨节点执行泳道复盘」验证复盘泳道 SVG 正常渲染
         const swimlaneTab = Array.from(document.querySelectorAll('.evidence-tab')).find(b =>
-          b.textContent.includes('跨节点执行泳道复盘')
+          b.textContent.trim() === '时间线回放'
         );
         let replaySwimlane = { rows: 0, blocks: 0 };
         if (swimlaneTab) {
@@ -993,7 +959,7 @@ app.whenReady().then(async () => {
             };
           }
           const curveTab = Array.from(document.querySelectorAll('.evidence-tab')).find(b =>
-            b.textContent.includes('核心业务与状态曲线')
+            b.textContent.trim() === '指标曲线'
           );
           if (curveTab) curveTab.click();
           await new Promise(r => setTimeout(r, 150));
@@ -1038,7 +1004,7 @@ app.whenReady().then(async () => {
         `默认勾选曲线条数未受控在 1~3 条范围内: checked=${reportCheck.defaultCheckedCount} / total=${reportCheck.totalSeriesInputs}`
       )
     }
-    if (!reportCheck.modeResults['左右双纵轴'] || reportCheck.modeResults['左右双纵轴'].curveCount < 1) {
+    if (['原始数值', '归一化', '双纵轴'].some(mode => !reportCheck.modeResults[mode]?.active || reportCheck.modeResults[mode].curveCount < 1)) {
       throw new Error('三模式纵轴切换渲染异常')
     }
     if (reportCheck.replaySwimlane.rows < 1 || reportCheck.replaySwimlane.blocks < 1) {
@@ -1047,12 +1013,13 @@ app.whenReady().then(async () => {
 
     console.log('\n=== [Stage 5 UI - Step 6] 点击导出按钮验证 <run_id>_report.md 与 UTF-8 BOM <run_id>_samples.csv 下载 ===')
     await win.webContents.executeJavaScript(`
-      (() => {
+      (async () => {
         const btns = Array.from(document.querySelectorAll('.exp-btn'));
         const mdBtn = btns.find(b => b.textContent.includes('.md'));
         const csvBtn = btns.find(b => b.textContent.includes('.csv'));
         if (!mdBtn || !csvBtn) throw new Error('未找到报告/CSV导出按钮');
         mdBtn.click();
+        await new Promise(r => setTimeout(r, 350));
         csvBtn.click();
       })()
     `)

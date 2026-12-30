@@ -598,6 +598,23 @@ int64_t computeControllableDurationMs(const nlohmann::json& item) {
     if (action == "wait" || (itype == "wait" && action != "wait_until")) {
         return std::max<int64_t>(0, item.value("duration_ms", int64_t{0}));
     }
+    auto estimateReplayOpDur = [](const nlohmann::json& obj) -> int64_t {
+        const std::string p = obj.value("path", "");
+        if (p.find("/加载并同步回放本地数据包") != std::string::npos &&
+            obj.contains("args") && obj["args"].is_object()) {
+            const auto& a = obj["args"];
+            if (a.contains("max_frames") && a["max_frames"].is_number() &&
+                a.contains("interval_ms") && a["interval_ms"].is_number()) {
+                const int64_t mf = a["max_frames"].get<int64_t>();
+                const int64_t iv = a["interval_ms"].get<int64_t>();
+                if (mf > 1 && iv > 0) {
+                    return (mf - 1) * iv;
+                }
+            }
+        }
+        return 0;
+    };
+
     if (item.contains("operations") && item["operations"].is_array()) {
         int64_t total = 0;
         for (const auto& op : item["operations"]) {
@@ -606,11 +623,13 @@ int64_t computeControllableDurationMs(const nlohmann::json& item) {
                 total += std::max<int64_t>(0, op.value("duration_ms", int64_t{0}));
             } else if (op.contains("est_duration_ms") && op["est_duration_ms"].is_number()) {
                 total += std::max<int64_t>(0, op["est_duration_ms"].get<int64_t>());
+            } else {
+                total += estimateReplayOpDur(op);
             }
         }
         return total;
     }
-    return 0;
+    return estimateReplayOpDur(item);
 }
 
 void collectAllDefinedIds(const nlohmann::json& items,
@@ -752,6 +771,53 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
             s_copy["cross_phase"] = true;
             effective_stage_subs[target_stg].push_back(std::move(s_copy));
             if (!sub_id.empty()) stage_defined_ids[target_stg].insert(sub_id);
+        }
+    }
+
+    // Also include named Attribute subscriptions from subscriptions_v2 not already in table_subscriptions
+    if (spec.contains("subscriptions_v2") && spec["subscriptions_v2"].is_array()) {
+        std::string default_business_stg = stage_order.empty() ? "测试执行" : stage_order.front();
+        for (const auto& stg : stage_order) {
+            if (stg != "环境准备" && stg != "环境清理") {
+                default_business_stg = stg;
+                break;
+            }
+        }
+        for (const auto& sv2 : spec["subscriptions_v2"]) {
+            if (!sv2.is_object()) continue;
+            const std::string sub_id = sv2.value("sub_id", "");
+            if (sub_id.empty() || global_defined_ids.count(sub_id) > 0) continue;
+            const std::string stg_decl = sv2.value("stage", "*");
+            std::string target_stg = (stg_decl == "*" || effective_stage_subs.find(stg_decl) == effective_stage_subs.end())
+                ? default_business_stg
+                : stg_decl;
+            const std::string anchor = sv2.value("anchor_step_id", "");
+            if (stg_decl == "*" && !anchor.empty()) {
+                for (const auto& stg : stage_order) {
+                    if (stage_defined_ids[stg].count(anchor) > 0) {
+                        target_stg = stg;
+                        break;
+                    }
+                }
+            }
+            nlohmann::json norm = sv2;
+            norm["poll_interval_ms"] = sv2.value("period_ms", 100);
+            norm["cross_phase"] = (stg_decl == "*");
+            nlohmann::json wpaths = nlohmann::json::array();
+            if (sv2.contains("raw_paths") && sv2["raw_paths"].is_array()) {
+                for (const auto& rp : sv2["raw_paths"]) {
+                    if (!rp.is_string()) continue;
+                    std::string rps = rp.get<std::string>();
+                    if (!rps.empty() && rps[0] == '/' && rps.rfind("/root/", 0) != 0) {
+                        rps = "/root" + rps;
+                    }
+                    wpaths.push_back(rps);
+                }
+            }
+            norm["watched_paths"] = std::move(wpaths);
+            effective_stage_subs[target_stg].push_back(std::move(norm));
+            stage_defined_ids[target_stg].insert(sub_id);
+            global_defined_ids.insert(sub_id);
         }
     }
 
@@ -1058,11 +1124,19 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
                     }
                 }
 
+                const bool has_stop_cond =
+                    s.contains("stop_condition_tree") && s["stop_condition_tree"].is_object() &&
+                    !s["stop_condition_tree"].empty();
                 if (cover_ms > 0 && vs_stop >= 0) {
-                    if (anchor_start_v >= 0) {
-                        g.addLowerBound(anchor_start_v, vs_stop, cover_ms, "订阅覆盖时长", sub_id, ln, col);
-                    } else if (vs_ready >= 0) {
-                        g.addLowerBound(vs_ready, vs_stop, cover_ms, "订阅覆盖时长", sub_id, ln, col);
+                    const int ref_v = (anchor_start_v >= 0) ? anchor_start_v : vs_ready;
+                    if (ref_v >= 0) {
+                        if (has_stop_cond) {
+                            // With `until`, `duration` acts as the upper-bound safety ceiling [0, cover_ms]
+                            g.addInterval(ref_v, vs_stop, 0, cover_ms, "订阅持续上限(until+duration)", sub_id, ln, col);
+                        } else {
+                            // Without `until`, `duration` defines the exact collection span from ref_v to stop
+                            g.addInterval(ref_v, vs_stop, cover_ms, cover_ms, "订阅声明持续区间", sub_id, ln, col);
+                        }
                     }
                 }
             }
@@ -1232,6 +1306,239 @@ StnSolveResult StnPlanner::solveSpec(const nlohmann::json& spec,
             }
 
             runSameHostLockScan(primary_graph, primary_out, primary_leaf_refs, emitted_lock_pairs);
+
+            // Scan `when` asynchronous watchers in this stage for potential concurrent write-lock overlap
+            if (spec.contains("event_watchers") && spec["event_watchers"].is_array()) {
+                for (const auto& ew : spec["event_watchers"]) {
+                    if (!ew.is_object() || ew.value("stage", "") != stg) continue;
+                    const std::string wid = ew.value("watcher_id", "WATCH");
+                    if (!ew.contains("actions") || !ew["actions"].is_array()) continue;
+                    for (const auto& wact : ew["actions"]) {
+                        if (!wact.is_object()) continue;
+                        ShardLockDescriptor wd = buildShardLockDescriptor(
+                            wact, wid, -1, 0, computeControllableDurationMs(wact), global_tree);
+                        if (wd.node_name.empty() || wd.prefixes.empty()) continue;
+                        for (const auto& lr : primary_leaf_refs) {
+                            ShardLockDescriptor md = buildShardLockDescriptor(
+                                lr.item, lr.parallel_group_id, lr.branch_index, 0, lr.dur_ms, global_tree);
+                            if (md.node_name != wd.node_name || md.prefixes.empty()) continue;
+                            if (!wd.is_write && !md.is_write) continue;
+                            bool hit = false;
+                            for (const auto& pa : wd.prefixes) {
+                                for (const auto& pb : md.prefixes) {
+                                    if (PathLockManager::pathsOverlap(pa, pb)) {
+                                        std::string wkey = "WHEN:" + stg + ":" + wid + ":" + wd.step_id + ":" + md.step_id;
+                                        if (emitted_lock_pairs.insert(wkey).second) {
+                                            const std::string sev = strict_lock_check ? "error" : "warning";
+                                            if (strict_lock_check) {
+                                                stg_feasible = false;
+                                                result.feasible = false;
+                                            }
+                                            result.diagnostics.push_back({
+                                                {"line", wd.line},
+                                                {"column", wd.col},
+                                                {"severity", sev},
+                                                {"code", "WHEN_CONCURRENT_LOCK_WARNING"},
+                                                {"stage", stg},
+                                                {"node_name", wd.node_name},
+                                                {"steps", {wd.step_id, md.step_id}},
+                                                {"message", "异步 when 触发动作与主干任务同机资源锁潜在并发冲突预警: 触发器 [" +
+                                                            wid + "] 动作 [" + wd.step_id + "] 与主干任务 [" + md.step_id +
+                                                            "] 在节点 [" + wd.node_name + "] 上访问重叠读写子树 [" + pa + "]"}
+                                            });
+                                        }
+                                        hit = true;
+                                        break;
+                                    }
+                                }
+                                if (hit) break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Verify observation coverage & lead-time constraints for evidence-collecting subscriptions
+            for (const auto& s : stage_subs) {
+                if (!s.is_object()) continue;
+                const std::string sub_id = s.value("sub_id", "");
+                if (sub_id.empty()) continue;
+                const int ln = s.value("_line", s.value("line", 1));
+                const int col = s.value("_col", s.value("column", 1));
+                const int64_t decl_cover_ms = s.value("cover_ms", int64_t{0});
+                const int64_t lead_ms = std::max<int64_t>(0, s.value("lead_ms", int64_t{0}));
+                const int64_t poll_ms = std::max<int64_t>(10, s.value("poll_interval_ms", 100));
+                const std::string anchor_id = s.value("anchor_step_id", "");
+                const bool is_cross_phase = s.value("cross_phase", false);
+
+                std::unordered_set<std::string> sub_table_paths;
+                const std::string base_tp = stripQuerySuffix(s.value("table_path", ""));
+                if (!base_tp.empty()) sub_table_paths.insert(base_tp);
+                if (s.contains("per_node_paths") && s["per_node_paths"].is_object()) {
+                    for (auto pit = s["per_node_paths"].begin(); pit != s["per_node_paths"].end(); ++pit) {
+                        if (pit.value().is_string()) {
+                            sub_table_paths.insert(stripQuerySuffix(pit.value().get<std::string>()));
+                        }
+                    }
+                }
+                if (s.contains("watched_paths") && s["watched_paths"].is_array()) {
+                    for (const auto& wp : s["watched_paths"]) {
+                        if (wp.is_string()) {
+                            sub_table_paths.insert(stripQuerySuffix(wp.get<std::string>()));
+                        }
+                    }
+                }
+
+                auto assertionDependsOnSub = [&](const nlohmann::json& aspec) -> bool {
+                    std::vector<std::string> apaths;
+                    if (aspec.contains("condition_tree") && aspec["condition_tree"].is_object()) {
+                        collectConditionPaths(aspec["condition_tree"], apaths);
+                    } else if (aspec.contains("path") && aspec["path"].is_string()) {
+                        apaths.push_back(stripQuerySuffix(aspec["path"].get<std::string>()));
+                    }
+                    for (const auto& ap : apaths) {
+                        if (sub_table_paths.count(ap) > 0) return true;
+                    }
+                    return false;
+                };
+
+                int ref_v = -1;
+                if (!anchor_id.empty()) {
+                    ref_v = primary_graph.hasVertex(anchor_id + ".start")
+                        ? primary_graph.vertexIndex(anchor_id + ".start")
+                        : primary_graph.vertexIndex(anchor_id);
+                }
+                if (ref_v < 0) ref_v = primary_graph.vertexIndex(sub_id + ".ready");
+                const int64_t t_ref_ms =
+                    (ref_v >= 0 && static_cast<std::size_t>(ref_v) < primary_out.earliest_ms.size())
+                        ? primary_out.earliest_ms[static_cast<std::size_t>(ref_v)]
+                        : 0;
+
+                // Collect dependent assertions in current phase (and subsequent phases if cross_phase)
+                struct EvidenceReq {
+                    std::string assert_id;
+                    std::string phase_name;
+                    int64_t req_cover_ms = 0;
+                    int64_t activity_offset_ms = 0;
+                    int64_t verify_window_ms = 0;
+                };
+                std::vector<EvidenceReq> evidence_reqs;
+
+                for (const auto& [aid, aspec] : stage_assertions[stg]) {
+                    if (!assertionDependsOnSub(aspec)) continue;
+                    const std::string amode = aspec.value("mode", "immediate");
+                    const int64_t w_ms = (amode == "within" || amode == "within_hold")
+                        ? std::max<int64_t>(0, aspec.value("within_ms", int64_t{0})) : 0;
+                    const int64_t h_ms = (amode == "hold" || amode == "within_hold")
+                        ? std::max<int64_t>(0, aspec.value("hold_ms", int64_t{0})) : 0;
+                    const int64_t o_ms = std::max<int64_t>(0, aspec.value("extended_observe_ms", int64_t{0}));
+                    const int64_t verify_win = w_ms + h_ms + o_ms;
+
+                    int a_ref_v = primary_graph.vertexIndex(aid + ".start");
+                    const std::string after_sid = aspec.value("after_step_id", "");
+                    if (!after_sid.empty() && primary_graph.hasVertex(after_sid + ".end")) {
+                        a_ref_v = primary_graph.vertexIndex(after_sid + ".end");
+                    }
+                    const int64_t t_a_ms =
+                        (a_ref_v >= 0 && static_cast<std::size_t>(a_ref_v) < primary_out.earliest_ms.size())
+                            ? primary_out.earliest_ms[static_cast<std::size_t>(a_ref_v)]
+                            : t_ref_ms;
+                    const int64_t act_offset = std::max<int64_t>(0, t_a_ms - t_ref_ms);
+                    evidence_reqs.push_back({aid, stg, act_offset + verify_win, act_offset, verify_win});
+                }
+
+                if (is_cross_phase) {
+                    // Check subsequent phases for cross-phase evidence assertions
+                    bool after_cur = false;
+                    int64_t cross_offset_ms = std::max<int64_t>(0, stg_min_dur - t_ref_ms);
+                    for (const auto& later_stg : stage_order) {
+                        if (later_stg == stg) {
+                            after_cur = true;
+                            continue;
+                        }
+                        if (!after_cur || later_stg == "环境清理") continue;
+                        int64_t later_ctrl_sum = 0;
+                        if (spec.contains("stages") && spec["stages"].contains(later_stg) &&
+                            spec["stages"][later_stg].is_array()) {
+                            for (const auto& litem : spec["stages"][later_stg]) {
+                                if (!litem.is_object()) continue;
+                                const std::string lid = litem.value("step_id", "");
+                                if (litem.value("type", "") == "assertion" && assertionDependsOnSub(litem)) {
+                                    const std::string amode = litem.value("mode", "immediate");
+                                    const int64_t w_ms = (amode == "within" || amode == "within_hold")
+                                        ? std::max<int64_t>(0, litem.value("within_ms", int64_t{0})) : 0;
+                                    const int64_t h_ms = (amode == "hold" || amode == "within_hold")
+                                        ? std::max<int64_t>(0, litem.value("hold_ms", int64_t{0})) : 0;
+                                    const int64_t o_ms = std::max<int64_t>(0, litem.value("extended_observe_ms", int64_t{0}));
+                                    const int64_t vwin = w_ms + h_ms + o_ms;
+                                    const int64_t tot_off = cross_offset_ms + later_ctrl_sum;
+                                    evidence_reqs.push_back({lid, later_stg, tot_off + vwin, tot_off, vwin});
+                                }
+                                std::function<int64_t(const nlohmann::json&)> estMinSpan =
+                                    [&](const nlohmann::json& node_it) -> int64_t {
+                                        if (!node_it.is_object()) return 0;
+                                        if (node_it.value("type", "") == "parallel" &&
+                                            node_it.contains("branches") && node_it["branches"].is_array()) {
+                                            int64_t mx = 0;
+                                            for (const auto& br : node_it["branches"]) {
+                                                mx = std::max(mx, estMinSpan(br));
+                                            }
+                                            return mx;
+                                        }
+                                        return computeControllableDurationMs(node_it);
+                                    };
+                                later_ctrl_sum += estMinSpan(litem);
+                            }
+                        }
+                        cross_offset_ms += later_ctrl_sum;
+                    }
+                }
+
+                if (!evidence_reqs.empty()) {
+                    if (!anchor_id.empty() && lead_ms < poll_ms) {
+                        stg_feasible = false;
+                        result.feasible = false;
+                        result.diagnostics.push_back({
+                            {"line", std::max(1, ln)},
+                            {"column", std::max(1, col)},
+                            {"severity", "error"},
+                            {"code", "STN_OBS_LEAD_INSUFFICIENT"},
+                            {"stage", stg},
+                            {"sub_id", sub_id},
+                            {"message", "证据采集订阅 [" + sub_id + "] 观测就绪提前量 start " +
+                                        std::to_string(lead_ms) + "ms 小于采样周期 period " +
+                                        std::to_string(poll_ms) + "ms，无法保证激励 [" + anchor_id +
+                                        "] 生效前完成基线采样"}
+                        });
+                    }
+                    if (decl_cover_ms > 0) {
+                        for (const auto& req : evidence_reqs) {
+                            if (decl_cover_ms < req.req_cover_ms) {
+                                stg_feasible = false;
+                                result.feasible = false;
+                                result.diagnostics.push_back({
+                                    {"line", std::max(1, ln)},
+                                    {"column", std::max(1, col)},
+                                    {"severity", "error"},
+                                    {"code", "STN_OBS_COVERAGE_INSUFFICIENT"},
+                                    {"stage", stg},
+                                    {"sub_id", sub_id},
+                                    {"assertion_id", req.assert_id},
+                                    {"declared_cover_ms", decl_cover_ms},
+                                    {"required_cover_ms", req.req_cover_ms},
+                                    {"message", "证据采集订阅 [" + sub_id + "] 声明持续时间 duration " +
+                                                std::to_string(decl_cover_ms) + "ms 不足，无法覆盖阶段 [" +
+                                                req.phase_name + "] 业务断言 [" + req.assert_id +
+                                                "] 所需的最小观测窗口 " + std::to_string(req.req_cover_ms) +
+                                                "ms (测试活动偏移 " + std::to_string(req.activity_offset_ms) +
+                                                "ms + 业务判定与观察窗口 " + std::to_string(req.verify_window_ms) + "ms)"}
+                                });
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Precheck every candidate else branch in this stage

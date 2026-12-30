@@ -133,7 +133,8 @@ assertStmt
     ;
 
 assertClause
-    : WITHIN_KW durationVal
+    : AFTER_KW stepId
+    | WITHIN_KW durationVal
     | HOLD_KW durationVal
     | OBSERVE_KW durationVal
     | ITEM_KW STRING

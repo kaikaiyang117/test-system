@@ -80,7 +80,7 @@ void testflowdslParserInitialize() {
     }
   );
   static const int32_t serializedATNSegment[] = {
-  	4,1,75,650,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
+  	4,1,75,652,2,0,7,0,2,1,7,1,2,2,7,2,2,3,7,3,2,4,7,4,2,5,7,5,2,6,7,6,2,
   	7,7,7,2,8,7,8,2,9,7,9,2,10,7,10,2,11,7,11,2,12,7,12,2,13,7,13,2,14,7,
   	14,2,15,7,15,2,16,7,16,2,17,7,17,2,18,7,18,2,19,7,19,2,20,7,20,2,21,7,
   	21,2,22,7,22,2,23,7,23,2,24,7,24,2,25,7,25,2,26,7,26,2,27,7,27,2,28,7,
@@ -115,51 +115,51 @@ void testflowdslParserInitialize() {
   	21,1,21,1,21,3,21,416,8,21,1,21,1,21,3,21,420,8,21,1,21,3,21,423,8,21,
   	3,21,425,8,21,1,22,1,22,3,22,429,8,22,1,22,1,22,1,22,1,22,1,22,3,22,436,
   	8,22,1,22,5,22,439,8,22,10,22,12,22,442,9,22,3,22,444,8,22,1,22,3,22,
-  	447,8,22,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,3,23,457,8,23,1,24,1,
-  	24,3,24,461,8,24,1,24,3,24,464,8,24,1,24,1,24,3,24,468,8,24,1,24,5,24,
-  	471,8,24,10,24,12,24,474,9,24,3,24,476,8,24,1,24,1,24,4,24,480,8,24,11,
-  	24,12,24,481,1,24,1,24,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,25,1,
-  	25,1,25,3,25,497,8,25,1,25,1,25,3,25,501,8,25,1,26,1,26,3,26,505,8,26,
-  	1,26,1,26,1,26,1,26,1,26,5,26,512,8,26,10,26,12,26,515,9,26,1,26,1,26,
-  	3,26,519,8,26,1,27,1,27,1,27,5,27,524,8,27,10,27,12,27,527,9,27,1,27,
-  	1,27,1,27,3,27,532,8,27,1,28,1,28,3,28,536,8,28,1,28,1,28,1,28,4,28,541,
-  	8,28,11,28,12,28,542,1,28,1,28,1,29,1,29,1,29,1,29,1,29,1,29,3,29,553,
-  	8,29,1,29,1,29,1,29,1,29,1,29,1,29,5,29,561,8,29,10,29,12,29,564,9,29,
-  	1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,3,30,
-  	579,8,30,1,31,1,31,3,31,583,8,31,1,32,1,32,1,33,1,33,1,34,1,34,1,35,1,
-  	35,1,36,1,36,1,37,1,37,1,37,1,37,5,37,599,8,37,10,37,12,37,602,9,37,1,
-  	37,3,37,605,8,37,3,37,607,8,37,1,37,1,37,1,38,1,38,1,38,1,38,1,39,1,39,
-  	1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,3,40,
-  	630,8,40,1,41,1,41,1,41,1,41,5,41,636,8,41,10,41,12,41,639,9,41,1,41,
-  	3,41,642,8,41,3,41,644,8,41,1,41,1,41,1,42,1,42,1,42,0,1,58,43,0,2,4,
-  	6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,48,50,52,
-  	54,56,58,60,62,64,66,68,70,72,74,76,78,80,82,84,0,8,2,0,2,2,9,9,2,0,65,
-  	65,69,70,2,0,41,41,47,53,2,0,63,63,65,65,3,0,64,66,68,68,70,70,3,0,65,
-  	65,67,68,70,70,2,0,1,41,69,70,2,0,42,44,64,70,729,0,87,1,0,0,0,2,97,1,
-  	0,0,0,4,108,1,0,0,0,6,110,1,0,0,0,8,120,1,0,0,0,10,130,1,0,0,0,12,152,
-  	1,0,0,0,14,175,1,0,0,0,16,201,1,0,0,0,18,206,1,0,0,0,20,208,1,0,0,0,22,
-  	246,1,0,0,0,24,274,1,0,0,0,26,276,1,0,0,0,28,305,1,0,0,0,30,307,1,0,0,
-  	0,32,314,1,0,0,0,34,355,1,0,0,0,36,369,1,0,0,0,38,371,1,0,0,0,40,397,
-  	1,0,0,0,42,424,1,0,0,0,44,426,1,0,0,0,46,456,1,0,0,0,48,458,1,0,0,0,50,
-  	500,1,0,0,0,52,502,1,0,0,0,54,531,1,0,0,0,56,533,1,0,0,0,58,552,1,0,0,
-  	0,60,578,1,0,0,0,62,582,1,0,0,0,64,584,1,0,0,0,66,586,1,0,0,0,68,588,
-  	1,0,0,0,70,590,1,0,0,0,72,592,1,0,0,0,74,594,1,0,0,0,76,610,1,0,0,0,78,
-  	614,1,0,0,0,80,629,1,0,0,0,82,631,1,0,0,0,84,647,1,0,0,0,86,88,3,2,1,
-  	0,87,86,1,0,0,0,87,88,1,0,0,0,88,92,1,0,0,0,89,91,3,4,2,0,90,89,1,0,0,
-  	0,91,94,1,0,0,0,92,90,1,0,0,0,92,93,1,0,0,0,93,95,1,0,0,0,94,92,1,0,0,
-  	0,95,96,5,0,0,1,96,1,1,0,0,0,97,98,5,1,0,0,98,100,5,69,0,0,99,101,5,62,
-  	0,0,100,99,1,0,0,0,100,101,1,0,0,0,101,3,1,0,0,0,102,109,3,6,3,0,103,
-  	109,3,8,4,0,104,109,3,20,10,0,105,109,3,10,5,0,106,109,3,12,6,0,107,109,
-  	3,14,7,0,108,102,1,0,0,0,108,103,1,0,0,0,108,104,1,0,0,0,108,105,1,0,
-  	0,0,108,106,1,0,0,0,108,107,1,0,0,0,109,5,1,0,0,0,110,111,5,2,0,0,111,
-  	112,5,70,0,0,112,115,5,51,0,0,113,116,5,69,0,0,114,116,3,82,41,0,115,
-  	113,1,0,0,0,115,114,1,0,0,0,116,118,1,0,0,0,117,119,5,62,0,0,118,117,
-  	1,0,0,0,118,119,1,0,0,0,119,7,1,0,0,0,120,121,5,3,0,0,121,122,5,70,0,
-  	0,122,125,5,51,0,0,123,126,3,84,42,0,124,126,3,82,41,0,125,123,1,0,0,
-  	0,125,124,1,0,0,0,126,128,1,0,0,0,127,129,5,62,0,0,128,127,1,0,0,0,128,
-  	129,1,0,0,0,129,9,1,0,0,0,130,141,5,4,0,0,131,138,3,16,8,0,132,134,5,
-  	60,0,0,133,132,1,0,0,0,133,134,1,0,0,0,134,135,1,0,0,0,135,137,3,16,8,
-  	0,136,133,1,0,0,0,137,140,1,0,0,0,138,136,1,0,0,0,138,139,1,0,0,0,139,
+  	447,8,22,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,1,23,3,23,459,8,
+  	23,1,24,1,24,3,24,463,8,24,1,24,3,24,466,8,24,1,24,1,24,3,24,470,8,24,
+  	1,24,5,24,473,8,24,10,24,12,24,476,9,24,3,24,478,8,24,1,24,1,24,4,24,
+  	482,8,24,11,24,12,24,483,1,24,1,24,1,25,1,25,1,25,1,25,1,25,1,25,1,25,
+  	1,25,1,25,1,25,1,25,3,25,499,8,25,1,25,1,25,3,25,503,8,25,1,26,1,26,3,
+  	26,507,8,26,1,26,1,26,1,26,1,26,1,26,5,26,514,8,26,10,26,12,26,517,9,
+  	26,1,26,1,26,3,26,521,8,26,1,27,1,27,1,27,5,27,526,8,27,10,27,12,27,529,
+  	9,27,1,27,1,27,1,27,3,27,534,8,27,1,28,1,28,3,28,538,8,28,1,28,1,28,1,
+  	28,4,28,543,8,28,11,28,12,28,544,1,28,1,28,1,29,1,29,1,29,1,29,1,29,1,
+  	29,3,29,555,8,29,1,29,1,29,1,29,1,29,1,29,1,29,5,29,563,8,29,10,29,12,
+  	29,566,9,29,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,30,1,
+  	30,1,30,3,30,581,8,30,1,31,1,31,3,31,585,8,31,1,32,1,32,1,33,1,33,1,34,
+  	1,34,1,35,1,35,1,36,1,36,1,37,1,37,1,37,1,37,5,37,601,8,37,10,37,12,37,
+  	604,9,37,1,37,3,37,607,8,37,3,37,609,8,37,1,37,1,37,1,38,1,38,1,38,1,
+  	38,1,39,1,39,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,40,1,
+  	40,1,40,3,40,632,8,40,1,41,1,41,1,41,1,41,5,41,638,8,41,10,41,12,41,641,
+  	9,41,1,41,3,41,644,8,41,3,41,646,8,41,1,41,1,41,1,42,1,42,1,42,0,1,58,
+  	43,0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34,36,38,40,42,44,46,
+  	48,50,52,54,56,58,60,62,64,66,68,70,72,74,76,78,80,82,84,0,8,2,0,2,2,
+  	9,9,2,0,65,65,69,70,2,0,41,41,47,53,2,0,63,63,65,65,3,0,64,66,68,68,70,
+  	70,3,0,65,65,67,68,70,70,2,0,1,41,69,70,2,0,42,44,64,70,732,0,87,1,0,
+  	0,0,2,97,1,0,0,0,4,108,1,0,0,0,6,110,1,0,0,0,8,120,1,0,0,0,10,130,1,0,
+  	0,0,12,152,1,0,0,0,14,175,1,0,0,0,16,201,1,0,0,0,18,206,1,0,0,0,20,208,
+  	1,0,0,0,22,246,1,0,0,0,24,274,1,0,0,0,26,276,1,0,0,0,28,305,1,0,0,0,30,
+  	307,1,0,0,0,32,314,1,0,0,0,34,355,1,0,0,0,36,369,1,0,0,0,38,371,1,0,0,
+  	0,40,397,1,0,0,0,42,424,1,0,0,0,44,426,1,0,0,0,46,458,1,0,0,0,48,460,
+  	1,0,0,0,50,502,1,0,0,0,52,504,1,0,0,0,54,533,1,0,0,0,56,535,1,0,0,0,58,
+  	554,1,0,0,0,60,580,1,0,0,0,62,584,1,0,0,0,64,586,1,0,0,0,66,588,1,0,0,
+  	0,68,590,1,0,0,0,70,592,1,0,0,0,72,594,1,0,0,0,74,596,1,0,0,0,76,612,
+  	1,0,0,0,78,616,1,0,0,0,80,631,1,0,0,0,82,633,1,0,0,0,84,649,1,0,0,0,86,
+  	88,3,2,1,0,87,86,1,0,0,0,87,88,1,0,0,0,88,92,1,0,0,0,89,91,3,4,2,0,90,
+  	89,1,0,0,0,91,94,1,0,0,0,92,90,1,0,0,0,92,93,1,0,0,0,93,95,1,0,0,0,94,
+  	92,1,0,0,0,95,96,5,0,0,1,96,1,1,0,0,0,97,98,5,1,0,0,98,100,5,69,0,0,99,
+  	101,5,62,0,0,100,99,1,0,0,0,100,101,1,0,0,0,101,3,1,0,0,0,102,109,3,6,
+  	3,0,103,109,3,8,4,0,104,109,3,20,10,0,105,109,3,10,5,0,106,109,3,12,6,
+  	0,107,109,3,14,7,0,108,102,1,0,0,0,108,103,1,0,0,0,108,104,1,0,0,0,108,
+  	105,1,0,0,0,108,106,1,0,0,0,108,107,1,0,0,0,109,5,1,0,0,0,110,111,5,2,
+  	0,0,111,112,5,70,0,0,112,115,5,51,0,0,113,116,5,69,0,0,114,116,3,82,41,
+  	0,115,113,1,0,0,0,115,114,1,0,0,0,116,118,1,0,0,0,117,119,5,62,0,0,118,
+  	117,1,0,0,0,118,119,1,0,0,0,119,7,1,0,0,0,120,121,5,3,0,0,121,122,5,70,
+  	0,0,122,125,5,51,0,0,123,126,3,84,42,0,124,126,3,82,41,0,125,123,1,0,
+  	0,0,125,124,1,0,0,0,126,128,1,0,0,0,127,129,5,62,0,0,128,127,1,0,0,0,
+  	128,129,1,0,0,0,129,9,1,0,0,0,130,141,5,4,0,0,131,138,3,16,8,0,132,134,
+  	5,60,0,0,133,132,1,0,0,0,133,134,1,0,0,0,134,135,1,0,0,0,135,137,3,16,
+  	8,0,136,133,1,0,0,0,137,140,1,0,0,0,138,136,1,0,0,0,138,139,1,0,0,0,139,
   	142,1,0,0,0,140,138,1,0,0,0,141,131,1,0,0,0,141,142,1,0,0,0,142,143,1,
   	0,0,0,143,147,5,54,0,0,144,146,3,18,9,0,145,144,1,0,0,0,146,149,1,0,0,
   	0,147,145,1,0,0,0,147,148,1,0,0,0,148,150,1,0,0,0,149,147,1,0,0,0,150,
@@ -248,70 +248,70 @@ void testflowdslParserInitialize() {
   	0,0,436,437,1,0,0,0,437,439,3,46,23,0,438,435,1,0,0,0,439,442,1,0,0,0,
   	440,438,1,0,0,0,440,441,1,0,0,0,441,444,1,0,0,0,442,440,1,0,0,0,443,433,
   	1,0,0,0,443,444,1,0,0,0,444,446,1,0,0,0,445,447,5,62,0,0,446,445,1,0,
-  	0,0,446,447,1,0,0,0,447,45,1,0,0,0,448,449,5,33,0,0,449,457,3,70,35,0,
-  	450,451,5,34,0,0,451,457,3,70,35,0,452,453,5,35,0,0,453,457,3,70,35,0,
-  	454,455,5,26,0,0,455,457,5,69,0,0,456,448,1,0,0,0,456,450,1,0,0,0,456,
-  	452,1,0,0,0,456,454,1,0,0,0,457,47,1,0,0,0,458,460,5,36,0,0,459,461,3,
-  	66,33,0,460,459,1,0,0,0,460,461,1,0,0,0,461,463,1,0,0,0,462,464,5,69,
-  	0,0,463,462,1,0,0,0,463,464,1,0,0,0,464,475,1,0,0,0,465,472,3,50,25,0,
-  	466,468,5,60,0,0,467,466,1,0,0,0,467,468,1,0,0,0,468,469,1,0,0,0,469,
-  	471,3,50,25,0,470,467,1,0,0,0,471,474,1,0,0,0,472,470,1,0,0,0,472,473,
-  	1,0,0,0,473,476,1,0,0,0,474,472,1,0,0,0,475,465,1,0,0,0,475,476,1,0,0,
-  	0,476,477,1,0,0,0,477,479,5,54,0,0,478,480,3,28,14,0,479,478,1,0,0,0,
-  	480,481,1,0,0,0,481,479,1,0,0,0,481,482,1,0,0,0,482,483,1,0,0,0,483,484,
-  	5,55,0,0,484,49,1,0,0,0,485,486,5,25,0,0,486,487,5,50,0,0,487,501,3,70,
-  	35,0,488,489,5,23,0,0,489,490,5,56,0,0,490,491,3,70,35,0,491,492,5,60,
-  	0,0,492,493,3,70,35,0,493,496,5,57,0,0,494,495,5,24,0,0,495,497,3,66,
-  	33,0,496,494,1,0,0,0,496,497,1,0,0,0,497,501,1,0,0,0,498,499,5,26,0,0,
-  	499,501,5,69,0,0,500,485,1,0,0,0,500,488,1,0,0,0,500,498,1,0,0,0,501,
-  	51,1,0,0,0,502,504,5,37,0,0,503,505,3,66,33,0,504,503,1,0,0,0,504,505,
-  	1,0,0,0,505,506,1,0,0,0,506,507,5,58,0,0,507,508,3,58,29,0,508,509,5,
-  	59,0,0,509,513,5,54,0,0,510,512,3,28,14,0,511,510,1,0,0,0,512,515,1,0,
-  	0,0,513,511,1,0,0,0,513,514,1,0,0,0,514,516,1,0,0,0,515,513,1,0,0,0,516,
-  	518,5,55,0,0,517,519,3,54,27,0,518,517,1,0,0,0,518,519,1,0,0,0,519,53,
-  	1,0,0,0,520,521,5,38,0,0,521,525,5,54,0,0,522,524,3,28,14,0,523,522,1,
-  	0,0,0,524,527,1,0,0,0,525,523,1,0,0,0,525,526,1,0,0,0,526,528,1,0,0,0,
-  	527,525,1,0,0,0,528,532,5,55,0,0,529,530,5,38,0,0,530,532,3,52,26,0,531,
-  	520,1,0,0,0,531,529,1,0,0,0,532,55,1,0,0,0,533,535,5,39,0,0,534,536,3,
-  	66,33,0,535,534,1,0,0,0,535,536,1,0,0,0,536,537,1,0,0,0,537,538,5,69,
-  	0,0,538,540,5,54,0,0,539,541,3,28,14,0,540,539,1,0,0,0,541,542,1,0,0,
-  	0,542,540,1,0,0,0,542,543,1,0,0,0,543,544,1,0,0,0,544,545,5,55,0,0,545,
-  	57,1,0,0,0,546,547,6,29,-1,0,547,548,5,58,0,0,548,549,3,58,29,0,549,550,
-  	5,59,0,0,550,553,1,0,0,0,551,553,3,60,30,0,552,546,1,0,0,0,552,551,1,
-  	0,0,0,553,562,1,0,0,0,554,555,10,4,0,0,555,556,5,45,0,0,556,561,3,58,
-  	29,5,557,558,10,3,0,0,558,559,5,46,0,0,559,561,3,58,29,4,560,554,1,0,
-  	0,0,560,557,1,0,0,0,561,564,1,0,0,0,562,560,1,0,0,0,562,563,1,0,0,0,563,
-  	59,1,0,0,0,564,562,1,0,0,0,565,566,5,40,0,0,566,567,5,58,0,0,567,568,
-  	3,62,31,0,568,569,5,60,0,0,569,570,3,62,31,0,570,571,5,59,0,0,571,572,
-  	5,50,0,0,572,573,3,72,36,0,573,579,1,0,0,0,574,575,3,68,34,0,575,576,
-  	3,64,32,0,576,577,3,62,31,0,577,579,1,0,0,0,578,565,1,0,0,0,578,574,1,
-  	0,0,0,579,61,1,0,0,0,580,583,3,68,34,0,581,583,3,84,42,0,582,580,1,0,
-  	0,0,582,581,1,0,0,0,583,63,1,0,0,0,584,585,7,2,0,0,585,65,1,0,0,0,586,
-  	587,5,70,0,0,587,67,1,0,0,0,588,589,7,3,0,0,589,69,1,0,0,0,590,591,7,
-  	4,0,0,591,71,1,0,0,0,592,593,7,5,0,0,593,73,1,0,0,0,594,606,5,54,0,0,
-  	595,600,3,76,38,0,596,597,5,60,0,0,597,599,3,76,38,0,598,596,1,0,0,0,
-  	599,602,1,0,0,0,600,598,1,0,0,0,600,601,1,0,0,0,601,604,1,0,0,0,602,600,
-  	1,0,0,0,603,605,5,60,0,0,604,603,1,0,0,0,604,605,1,0,0,0,605,607,1,0,
-  	0,0,606,595,1,0,0,0,606,607,1,0,0,0,607,608,1,0,0,0,608,609,5,55,0,0,
-  	609,75,1,0,0,0,610,611,3,78,39,0,611,612,5,61,0,0,612,613,3,80,40,0,613,
-  	77,1,0,0,0,614,615,7,6,0,0,615,79,1,0,0,0,616,630,5,69,0,0,617,630,5,
-  	66,0,0,618,630,5,64,0,0,619,630,5,67,0,0,620,630,5,68,0,0,621,630,5,42,
-  	0,0,622,630,5,43,0,0,623,630,5,44,0,0,624,630,5,65,0,0,625,630,5,63,0,
-  	0,626,630,5,70,0,0,627,630,3,74,37,0,628,630,3,82,41,0,629,616,1,0,0,
-  	0,629,617,1,0,0,0,629,618,1,0,0,0,629,619,1,0,0,0,629,620,1,0,0,0,629,
-  	621,1,0,0,0,629,622,1,0,0,0,629,623,1,0,0,0,629,624,1,0,0,0,629,625,1,
-  	0,0,0,629,626,1,0,0,0,629,627,1,0,0,0,629,628,1,0,0,0,630,81,1,0,0,0,
-  	631,643,5,56,0,0,632,637,3,80,40,0,633,634,5,60,0,0,634,636,3,80,40,0,
-  	635,633,1,0,0,0,636,639,1,0,0,0,637,635,1,0,0,0,637,638,1,0,0,0,638,641,
-  	1,0,0,0,639,637,1,0,0,0,640,642,5,60,0,0,641,640,1,0,0,0,641,642,1,0,
-  	0,0,642,644,1,0,0,0,643,632,1,0,0,0,643,644,1,0,0,0,644,645,1,0,0,0,645,
-  	646,5,57,0,0,646,83,1,0,0,0,647,648,7,7,0,0,648,85,1,0,0,0,94,87,92,100,
-  	108,115,118,125,128,133,138,141,147,156,161,164,170,178,183,186,192,201,
-  	206,210,216,221,224,227,232,237,241,246,267,274,278,284,288,294,305,312,
-  	316,322,327,330,336,348,355,363,369,377,380,387,390,395,397,401,405,409,
-  	415,419,422,424,428,435,440,443,446,456,460,463,467,472,475,481,496,500,
-  	504,513,518,525,531,535,542,552,560,562,578,582,600,604,606,629,637,641,
-  	643
+  	0,0,446,447,1,0,0,0,447,45,1,0,0,0,448,449,5,24,0,0,449,459,3,66,33,0,
+  	450,451,5,33,0,0,451,459,3,70,35,0,452,453,5,34,0,0,453,459,3,70,35,0,
+  	454,455,5,35,0,0,455,459,3,70,35,0,456,457,5,26,0,0,457,459,5,69,0,0,
+  	458,448,1,0,0,0,458,450,1,0,0,0,458,452,1,0,0,0,458,454,1,0,0,0,458,456,
+  	1,0,0,0,459,47,1,0,0,0,460,462,5,36,0,0,461,463,3,66,33,0,462,461,1,0,
+  	0,0,462,463,1,0,0,0,463,465,1,0,0,0,464,466,5,69,0,0,465,464,1,0,0,0,
+  	465,466,1,0,0,0,466,477,1,0,0,0,467,474,3,50,25,0,468,470,5,60,0,0,469,
+  	468,1,0,0,0,469,470,1,0,0,0,470,471,1,0,0,0,471,473,3,50,25,0,472,469,
+  	1,0,0,0,473,476,1,0,0,0,474,472,1,0,0,0,474,475,1,0,0,0,475,478,1,0,0,
+  	0,476,474,1,0,0,0,477,467,1,0,0,0,477,478,1,0,0,0,478,479,1,0,0,0,479,
+  	481,5,54,0,0,480,482,3,28,14,0,481,480,1,0,0,0,482,483,1,0,0,0,483,481,
+  	1,0,0,0,483,484,1,0,0,0,484,485,1,0,0,0,485,486,5,55,0,0,486,49,1,0,0,
+  	0,487,488,5,25,0,0,488,489,5,50,0,0,489,503,3,70,35,0,490,491,5,23,0,
+  	0,491,492,5,56,0,0,492,493,3,70,35,0,493,494,5,60,0,0,494,495,3,70,35,
+  	0,495,498,5,57,0,0,496,497,5,24,0,0,497,499,3,66,33,0,498,496,1,0,0,0,
+  	498,499,1,0,0,0,499,503,1,0,0,0,500,501,5,26,0,0,501,503,5,69,0,0,502,
+  	487,1,0,0,0,502,490,1,0,0,0,502,500,1,0,0,0,503,51,1,0,0,0,504,506,5,
+  	37,0,0,505,507,3,66,33,0,506,505,1,0,0,0,506,507,1,0,0,0,507,508,1,0,
+  	0,0,508,509,5,58,0,0,509,510,3,58,29,0,510,511,5,59,0,0,511,515,5,54,
+  	0,0,512,514,3,28,14,0,513,512,1,0,0,0,514,517,1,0,0,0,515,513,1,0,0,0,
+  	515,516,1,0,0,0,516,518,1,0,0,0,517,515,1,0,0,0,518,520,5,55,0,0,519,
+  	521,3,54,27,0,520,519,1,0,0,0,520,521,1,0,0,0,521,53,1,0,0,0,522,523,
+  	5,38,0,0,523,527,5,54,0,0,524,526,3,28,14,0,525,524,1,0,0,0,526,529,1,
+  	0,0,0,527,525,1,0,0,0,527,528,1,0,0,0,528,530,1,0,0,0,529,527,1,0,0,0,
+  	530,534,5,55,0,0,531,532,5,38,0,0,532,534,3,52,26,0,533,522,1,0,0,0,533,
+  	531,1,0,0,0,534,55,1,0,0,0,535,537,5,39,0,0,536,538,3,66,33,0,537,536,
+  	1,0,0,0,537,538,1,0,0,0,538,539,1,0,0,0,539,540,5,69,0,0,540,542,5,54,
+  	0,0,541,543,3,28,14,0,542,541,1,0,0,0,543,544,1,0,0,0,544,542,1,0,0,0,
+  	544,545,1,0,0,0,545,546,1,0,0,0,546,547,5,55,0,0,547,57,1,0,0,0,548,549,
+  	6,29,-1,0,549,550,5,58,0,0,550,551,3,58,29,0,551,552,5,59,0,0,552,555,
+  	1,0,0,0,553,555,3,60,30,0,554,548,1,0,0,0,554,553,1,0,0,0,555,564,1,0,
+  	0,0,556,557,10,4,0,0,557,558,5,45,0,0,558,563,3,58,29,5,559,560,10,3,
+  	0,0,560,561,5,46,0,0,561,563,3,58,29,4,562,556,1,0,0,0,562,559,1,0,0,
+  	0,563,566,1,0,0,0,564,562,1,0,0,0,564,565,1,0,0,0,565,59,1,0,0,0,566,
+  	564,1,0,0,0,567,568,5,40,0,0,568,569,5,58,0,0,569,570,3,62,31,0,570,571,
+  	5,60,0,0,571,572,3,62,31,0,572,573,5,59,0,0,573,574,5,50,0,0,574,575,
+  	3,72,36,0,575,581,1,0,0,0,576,577,3,68,34,0,577,578,3,64,32,0,578,579,
+  	3,62,31,0,579,581,1,0,0,0,580,567,1,0,0,0,580,576,1,0,0,0,581,61,1,0,
+  	0,0,582,585,3,68,34,0,583,585,3,84,42,0,584,582,1,0,0,0,584,583,1,0,0,
+  	0,585,63,1,0,0,0,586,587,7,2,0,0,587,65,1,0,0,0,588,589,5,70,0,0,589,
+  	67,1,0,0,0,590,591,7,3,0,0,591,69,1,0,0,0,592,593,7,4,0,0,593,71,1,0,
+  	0,0,594,595,7,5,0,0,595,73,1,0,0,0,596,608,5,54,0,0,597,602,3,76,38,0,
+  	598,599,5,60,0,0,599,601,3,76,38,0,600,598,1,0,0,0,601,604,1,0,0,0,602,
+  	600,1,0,0,0,602,603,1,0,0,0,603,606,1,0,0,0,604,602,1,0,0,0,605,607,5,
+  	60,0,0,606,605,1,0,0,0,606,607,1,0,0,0,607,609,1,0,0,0,608,597,1,0,0,
+  	0,608,609,1,0,0,0,609,610,1,0,0,0,610,611,5,55,0,0,611,75,1,0,0,0,612,
+  	613,3,78,39,0,613,614,5,61,0,0,614,615,3,80,40,0,615,77,1,0,0,0,616,617,
+  	7,6,0,0,617,79,1,0,0,0,618,632,5,69,0,0,619,632,5,66,0,0,620,632,5,64,
+  	0,0,621,632,5,67,0,0,622,632,5,68,0,0,623,632,5,42,0,0,624,632,5,43,0,
+  	0,625,632,5,44,0,0,626,632,5,65,0,0,627,632,5,63,0,0,628,632,5,70,0,0,
+  	629,632,3,74,37,0,630,632,3,82,41,0,631,618,1,0,0,0,631,619,1,0,0,0,631,
+  	620,1,0,0,0,631,621,1,0,0,0,631,622,1,0,0,0,631,623,1,0,0,0,631,624,1,
+  	0,0,0,631,625,1,0,0,0,631,626,1,0,0,0,631,627,1,0,0,0,631,628,1,0,0,0,
+  	631,629,1,0,0,0,631,630,1,0,0,0,632,81,1,0,0,0,633,645,5,56,0,0,634,639,
+  	3,80,40,0,635,636,5,60,0,0,636,638,3,80,40,0,637,635,1,0,0,0,638,641,
+  	1,0,0,0,639,637,1,0,0,0,639,640,1,0,0,0,640,643,1,0,0,0,641,639,1,0,0,
+  	0,642,644,5,60,0,0,643,642,1,0,0,0,643,644,1,0,0,0,644,646,1,0,0,0,645,
+  	634,1,0,0,0,645,646,1,0,0,0,646,647,1,0,0,0,647,648,5,57,0,0,648,83,1,
+  	0,0,0,649,650,7,7,0,0,650,85,1,0,0,0,94,87,92,100,108,115,118,125,128,
+  	133,138,141,147,156,161,164,170,178,183,186,192,201,206,210,216,221,224,
+  	227,232,237,241,246,267,274,278,284,288,294,305,312,316,322,327,330,336,
+  	348,355,363,369,377,380,387,390,395,397,401,405,409,415,419,422,424,428,
+  	435,440,443,446,458,462,465,469,474,477,483,498,502,506,515,520,527,533,
+  	537,544,554,562,564,580,584,602,606,608,631,639,643,645
   };
   staticData->serializedATN = antlr4::atn::SerializedATNView(serializedATNSegment, sizeof(serializedATNSegment) / sizeof(serializedATNSegment[0]));
 
@@ -3202,7 +3202,8 @@ TestFlowDSLParser::AssertStmtContext* TestFlowDSLParser::assertStmt() {
 
     _la = _input->LA(1);
     if ((((_la & ~ 0x3fULL) == 0) &&
-      ((1ULL << _la) & ((1ULL << TestFlowDSLParser::ITEM_KW)
+      ((1ULL << _la) & ((1ULL << TestFlowDSLParser::AFTER_KW)
+      | (1ULL << TestFlowDSLParser::ITEM_KW)
       | (1ULL << TestFlowDSLParser::WITHIN_KW)
       | (1ULL << TestFlowDSLParser::HOLD_KW)
       | (1ULL << TestFlowDSLParser::OBSERVE_KW))) != 0)) {
@@ -3212,7 +3213,8 @@ TestFlowDSLParser::AssertStmtContext* TestFlowDSLParser::assertStmt() {
       _errHandler->sync(this);
       _la = _input->LA(1);
       while ((((_la & ~ 0x3fULL) == 0) &&
-        ((1ULL << _la) & ((1ULL << TestFlowDSLParser::ITEM_KW)
+        ((1ULL << _la) & ((1ULL << TestFlowDSLParser::AFTER_KW)
+        | (1ULL << TestFlowDSLParser::ITEM_KW)
         | (1ULL << TestFlowDSLParser::WITHIN_KW)
         | (1ULL << TestFlowDSLParser::HOLD_KW)
         | (1ULL << TestFlowDSLParser::OBSERVE_KW)
@@ -3255,6 +3257,14 @@ TestFlowDSLParser::AssertStmtContext* TestFlowDSLParser::assertStmt() {
 
 TestFlowDSLParser::AssertClauseContext::AssertClauseContext(ParserRuleContext *parent, size_t invokingState)
   : ParserRuleContext(parent, invokingState) {
+}
+
+tree::TerminalNode* TestFlowDSLParser::AssertClauseContext::AFTER_KW() {
+  return getToken(TestFlowDSLParser::AFTER_KW, 0);
+}
+
+TestFlowDSLParser::StepIdContext* TestFlowDSLParser::AssertClauseContext::stepId() {
+  return getRuleContext<TestFlowDSLParser::StepIdContext>(0);
 }
 
 tree::TerminalNode* TestFlowDSLParser::AssertClauseContext::WITHIN_KW() {
@@ -3306,41 +3316,50 @@ TestFlowDSLParser::AssertClauseContext* TestFlowDSLParser::assertClause() {
     exitRule();
   });
   try {
-    setState(456);
+    setState(458);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
-      case TestFlowDSLParser::WITHIN_KW: {
+      case TestFlowDSLParser::AFTER_KW: {
         enterOuterAlt(_localctx, 1);
         setState(448);
-        match(TestFlowDSLParser::WITHIN_KW);
+        match(TestFlowDSLParser::AFTER_KW);
         setState(449);
-        durationVal();
+        stepId();
         break;
       }
 
-      case TestFlowDSLParser::HOLD_KW: {
+      case TestFlowDSLParser::WITHIN_KW: {
         enterOuterAlt(_localctx, 2);
         setState(450);
-        match(TestFlowDSLParser::HOLD_KW);
+        match(TestFlowDSLParser::WITHIN_KW);
         setState(451);
         durationVal();
         break;
       }
 
-      case TestFlowDSLParser::OBSERVE_KW: {
+      case TestFlowDSLParser::HOLD_KW: {
         enterOuterAlt(_localctx, 3);
         setState(452);
-        match(TestFlowDSLParser::OBSERVE_KW);
+        match(TestFlowDSLParser::HOLD_KW);
         setState(453);
         durationVal();
         break;
       }
 
-      case TestFlowDSLParser::ITEM_KW: {
+      case TestFlowDSLParser::OBSERVE_KW: {
         enterOuterAlt(_localctx, 4);
         setState(454);
-        match(TestFlowDSLParser::ITEM_KW);
+        match(TestFlowDSLParser::OBSERVE_KW);
         setState(455);
+        durationVal();
+        break;
+      }
+
+      case TestFlowDSLParser::ITEM_KW: {
+        enterOuterAlt(_localctx, 5);
+        setState(456);
+        match(TestFlowDSLParser::ITEM_KW);
+        setState(457);
         match(TestFlowDSLParser::STRING);
         break;
       }
@@ -3436,25 +3455,25 @@ TestFlowDSLParser::ParallelBlockContext* TestFlowDSLParser::parallelBlock() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(458);
-    match(TestFlowDSLParser::PARALLEL_KW);
     setState(460);
+    match(TestFlowDSLParser::PARALLEL_KW);
+    setState(462);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == TestFlowDSLParser::IDENT) {
-      setState(459);
+      setState(461);
       stepId();
     }
-    setState(463);
+    setState(465);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == TestFlowDSLParser::STRING) {
-      setState(462);
+      setState(464);
       match(TestFlowDSLParser::STRING);
     }
-    setState(475);
+    setState(477);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
@@ -3462,9 +3481,9 @@ TestFlowDSLParser::ParallelBlockContext* TestFlowDSLParser::parallelBlock() {
       ((1ULL << _la) & ((1ULL << TestFlowDSLParser::WINDOW_KW)
       | (1ULL << TestFlowDSLParser::SYNC_KW)
       | (1ULL << TestFlowDSLParser::ITEM_KW))) != 0)) {
-      setState(465);
+      setState(467);
       parallelClause();
-      setState(472);
+      setState(474);
       _errHandler->sync(this);
       _la = _input->LA(1);
       while ((((_la & ~ 0x3fULL) == 0) &&
@@ -3472,30 +3491,30 @@ TestFlowDSLParser::ParallelBlockContext* TestFlowDSLParser::parallelBlock() {
         | (1ULL << TestFlowDSLParser::SYNC_KW)
         | (1ULL << TestFlowDSLParser::ITEM_KW)
         | (1ULL << TestFlowDSLParser::COMMA))) != 0)) {
-        setState(467);
+        setState(469);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if (_la == TestFlowDSLParser::COMMA) {
-          setState(466);
+          setState(468);
           match(TestFlowDSLParser::COMMA);
         }
-        setState(469);
+        setState(471);
         parallelClause();
-        setState(474);
+        setState(476);
         _errHandler->sync(this);
         _la = _input->LA(1);
       }
     }
-    setState(477);
+    setState(479);
     match(TestFlowDSLParser::LBRACE);
-    setState(479); 
+    setState(481); 
     _errHandler->sync(this);
     _la = _input->LA(1);
     do {
-      setState(478);
+      setState(480);
       flowStmt();
-      setState(481); 
+      setState(483); 
       _errHandler->sync(this);
       _la = _input->LA(1);
     } while (((((_la - 21) & ~ 0x3fULL) == 0) &&
@@ -3506,7 +3525,7 @@ TestFlowDSLParser::ParallelBlockContext* TestFlowDSLParser::parallelBlock() {
       | (1ULL << (TestFlowDSLParser::IF_KW - 21))
       | (1ULL << (TestFlowDSLParser::OPTIONAL_KW - 21))
       | (1ULL << (TestFlowDSLParser::IDENT - 21)))) != 0));
-    setState(483);
+    setState(485);
     match(TestFlowDSLParser::RBRACE);
    
   }
@@ -3599,42 +3618,42 @@ TestFlowDSLParser::ParallelClauseContext* TestFlowDSLParser::parallelClause() {
     exitRule();
   });
   try {
-    setState(500);
+    setState(502);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case TestFlowDSLParser::SYNC_KW: {
         enterOuterAlt(_localctx, 1);
-        setState(485);
-        match(TestFlowDSLParser::SYNC_KW);
-        setState(486);
-        match(TestFlowDSLParser::LTE);
         setState(487);
+        match(TestFlowDSLParser::SYNC_KW);
+        setState(488);
+        match(TestFlowDSLParser::LTE);
+        setState(489);
         durationVal();
         break;
       }
 
       case TestFlowDSLParser::WINDOW_KW: {
         enterOuterAlt(_localctx, 2);
-        setState(488);
-        match(TestFlowDSLParser::WINDOW_KW);
-        setState(489);
-        match(TestFlowDSLParser::LBRACKET);
         setState(490);
-        durationVal();
+        match(TestFlowDSLParser::WINDOW_KW);
         setState(491);
-        match(TestFlowDSLParser::COMMA);
+        match(TestFlowDSLParser::LBRACKET);
         setState(492);
         durationVal();
         setState(493);
+        match(TestFlowDSLParser::COMMA);
+        setState(494);
+        durationVal();
+        setState(495);
         match(TestFlowDSLParser::RBRACKET);
-        setState(496);
+        setState(498);
         _errHandler->sync(this);
 
         _la = _input->LA(1);
         if (_la == TestFlowDSLParser::AFTER_KW) {
-          setState(494);
+          setState(496);
           match(TestFlowDSLParser::AFTER_KW);
-          setState(495);
+          setState(497);
           stepId();
         }
         break;
@@ -3642,9 +3661,9 @@ TestFlowDSLParser::ParallelClauseContext* TestFlowDSLParser::parallelClause() {
 
       case TestFlowDSLParser::ITEM_KW: {
         enterOuterAlt(_localctx, 3);
-        setState(498);
+        setState(500);
         match(TestFlowDSLParser::ITEM_KW);
-        setState(499);
+        setState(501);
         match(TestFlowDSLParser::STRING);
         break;
       }
@@ -3736,25 +3755,25 @@ TestFlowDSLParser::IfBlockContext* TestFlowDSLParser::ifBlock() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(502);
-    match(TestFlowDSLParser::IF_KW);
     setState(504);
+    match(TestFlowDSLParser::IF_KW);
+    setState(506);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == TestFlowDSLParser::IDENT) {
-      setState(503);
+      setState(505);
       stepId();
     }
-    setState(506);
-    match(TestFlowDSLParser::LPAREN);
-    setState(507);
-    conditionExpr(0);
     setState(508);
-    match(TestFlowDSLParser::RPAREN);
+    match(TestFlowDSLParser::LPAREN);
     setState(509);
+    conditionExpr(0);
+    setState(510);
+    match(TestFlowDSLParser::RPAREN);
+    setState(511);
     match(TestFlowDSLParser::LBRACE);
-    setState(513);
+    setState(515);
     _errHandler->sync(this);
     _la = _input->LA(1);
     while (((((_la - 21) & ~ 0x3fULL) == 0) &&
@@ -3765,20 +3784,20 @@ TestFlowDSLParser::IfBlockContext* TestFlowDSLParser::ifBlock() {
       | (1ULL << (TestFlowDSLParser::IF_KW - 21))
       | (1ULL << (TestFlowDSLParser::OPTIONAL_KW - 21))
       | (1ULL << (TestFlowDSLParser::IDENT - 21)))) != 0)) {
-      setState(510);
+      setState(512);
       flowStmt();
-      setState(515);
+      setState(517);
       _errHandler->sync(this);
       _la = _input->LA(1);
     }
-    setState(516);
-    match(TestFlowDSLParser::RBRACE);
     setState(518);
+    match(TestFlowDSLParser::RBRACE);
+    setState(520);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == TestFlowDSLParser::ELSE_KW) {
-      setState(517);
+      setState(519);
       elseClause();
     }
    
@@ -3848,16 +3867,16 @@ TestFlowDSLParser::ElseClauseContext* TestFlowDSLParser::elseClause() {
     exitRule();
   });
   try {
-    setState(531);
+    setState(533);
     _errHandler->sync(this);
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 79, _ctx)) {
     case 1: {
       enterOuterAlt(_localctx, 1);
-      setState(520);
+      setState(522);
       match(TestFlowDSLParser::ELSE_KW);
-      setState(521);
+      setState(523);
       match(TestFlowDSLParser::LBRACE);
-      setState(525);
+      setState(527);
       _errHandler->sync(this);
       _la = _input->LA(1);
       while (((((_la - 21) & ~ 0x3fULL) == 0) &&
@@ -3868,22 +3887,22 @@ TestFlowDSLParser::ElseClauseContext* TestFlowDSLParser::elseClause() {
         | (1ULL << (TestFlowDSLParser::IF_KW - 21))
         | (1ULL << (TestFlowDSLParser::OPTIONAL_KW - 21))
         | (1ULL << (TestFlowDSLParser::IDENT - 21)))) != 0)) {
-        setState(522);
+        setState(524);
         flowStmt();
-        setState(527);
+        setState(529);
         _errHandler->sync(this);
         _la = _input->LA(1);
       }
-      setState(528);
+      setState(530);
       match(TestFlowDSLParser::RBRACE);
       break;
     }
 
     case 2: {
       enterOuterAlt(_localctx, 2);
-      setState(529);
+      setState(531);
       match(TestFlowDSLParser::ELSE_KW);
-      setState(530);
+      setState(532);
       ifBlock();
       break;
     }
@@ -3963,27 +3982,27 @@ TestFlowDSLParser::OptionalBlockContext* TestFlowDSLParser::optionalBlock() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(533);
-    match(TestFlowDSLParser::OPTIONAL_KW);
     setState(535);
+    match(TestFlowDSLParser::OPTIONAL_KW);
+    setState(537);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
     if (_la == TestFlowDSLParser::IDENT) {
-      setState(534);
+      setState(536);
       stepId();
     }
-    setState(537);
+    setState(539);
     match(TestFlowDSLParser::STRING);
-    setState(538);
+    setState(540);
     match(TestFlowDSLParser::LBRACE);
-    setState(540); 
+    setState(542); 
     _errHandler->sync(this);
     _la = _input->LA(1);
     do {
-      setState(539);
+      setState(541);
       flowStmt();
-      setState(542); 
+      setState(544); 
       _errHandler->sync(this);
       _la = _input->LA(1);
     } while (((((_la - 21) & ~ 0x3fULL) == 0) &&
@@ -3994,7 +4013,7 @@ TestFlowDSLParser::OptionalBlockContext* TestFlowDSLParser::optionalBlock() {
       | (1ULL << (TestFlowDSLParser::IF_KW - 21))
       | (1ULL << (TestFlowDSLParser::OPTIONAL_KW - 21))
       | (1ULL << (TestFlowDSLParser::IDENT - 21)))) != 0));
-    setState(544);
+    setState(546);
     match(TestFlowDSLParser::RBRACE);
    
   }
@@ -4132,7 +4151,7 @@ TestFlowDSLParser::ConditionExprContext* TestFlowDSLParser::conditionExpr(int pr
   try {
     size_t alt;
     enterOuterAlt(_localctx, 1);
-    setState(552);
+    setState(554);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case TestFlowDSLParser::LPAREN: {
@@ -4140,11 +4159,11 @@ TestFlowDSLParser::ConditionExprContext* TestFlowDSLParser::conditionExpr(int pr
         _ctx = _localctx;
         previousContext = _localctx;
 
-        setState(547);
-        match(TestFlowDSLParser::LPAREN);
-        setState(548);
-        conditionExpr(0);
         setState(549);
+        match(TestFlowDSLParser::LPAREN);
+        setState(550);
+        conditionExpr(0);
+        setState(551);
         match(TestFlowDSLParser::RPAREN);
         break;
       }
@@ -4155,7 +4174,7 @@ TestFlowDSLParser::ConditionExprContext* TestFlowDSLParser::conditionExpr(int pr
         _localctx = _tracker.createInstance<CondAtomContext>(_localctx);
         _ctx = _localctx;
         previousContext = _localctx;
-        setState(551);
+        setState(553);
         atomicCondition();
         break;
       }
@@ -4164,7 +4183,7 @@ TestFlowDSLParser::ConditionExprContext* TestFlowDSLParser::conditionExpr(int pr
       throw NoViableAltException(this);
     }
     _ctx->stop = _input->LT(-1);
-    setState(562);
+    setState(564);
     _errHandler->sync(this);
     alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 84, _ctx);
     while (alt != 2 && alt != atn::ATN::INVALID_ALT_NUMBER) {
@@ -4172,19 +4191,19 @@ TestFlowDSLParser::ConditionExprContext* TestFlowDSLParser::conditionExpr(int pr
         if (!_parseListeners.empty())
           triggerExitRuleEvent();
         previousContext = _localctx;
-        setState(560);
+        setState(562);
         _errHandler->sync(this);
         switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 83, _ctx)) {
         case 1: {
           auto newContext = _tracker.createInstance<CondAndContext>(_tracker.createInstance<ConditionExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleConditionExpr);
-          setState(554);
+          setState(556);
 
           if (!(precpred(_ctx, 4))) throw FailedPredicateException(this, "precpred(_ctx, 4)");
-          setState(555);
+          setState(557);
           match(TestFlowDSLParser::AND);
-          setState(556);
+          setState(558);
           conditionExpr(5);
           break;
         }
@@ -4193,12 +4212,12 @@ TestFlowDSLParser::ConditionExprContext* TestFlowDSLParser::conditionExpr(int pr
           auto newContext = _tracker.createInstance<CondOrContext>(_tracker.createInstance<ConditionExprContext>(parentContext, parentState));
           _localctx = newContext;
           pushNewRecursionContext(newContext, startState, RuleConditionExpr);
-          setState(557);
+          setState(559);
 
           if (!(precpred(_ctx, 3))) throw FailedPredicateException(this, "precpred(_ctx, 3)");
-          setState(558);
+          setState(560);
           match(TestFlowDSLParser::OR);
-          setState(559);
+          setState(561);
           conditionExpr(4);
           break;
         }
@@ -4207,7 +4226,7 @@ TestFlowDSLParser::ConditionExprContext* TestFlowDSLParser::conditionExpr(int pr
           break;
         } 
       }
-      setState(564);
+      setState(566);
       _errHandler->sync(this);
       alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 84, _ctx);
     }
@@ -4313,27 +4332,27 @@ TestFlowDSLParser::AtomicConditionContext* TestFlowDSLParser::atomicCondition() 
     exitRule();
   });
   try {
-    setState(578);
+    setState(580);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case TestFlowDSLParser::ABS_DIFF_KW: {
         _localctx = _tracker.createInstance<TestFlowDSLParser::CondAbsDiffContext>(_localctx);
         enterOuterAlt(_localctx, 1);
-        setState(565);
-        match(TestFlowDSLParser::ABS_DIFF_KW);
-        setState(566);
-        match(TestFlowDSLParser::LPAREN);
         setState(567);
-        exprOperand();
+        match(TestFlowDSLParser::ABS_DIFF_KW);
         setState(568);
-        match(TestFlowDSLParser::COMMA);
+        match(TestFlowDSLParser::LPAREN);
         setState(569);
         exprOperand();
         setState(570);
-        match(TestFlowDSLParser::RPAREN);
+        match(TestFlowDSLParser::COMMA);
         setState(571);
-        match(TestFlowDSLParser::LTE);
+        exprOperand();
         setState(572);
+        match(TestFlowDSLParser::RPAREN);
+        setState(573);
+        match(TestFlowDSLParser::LTE);
+        setState(574);
         scalarNumber();
         break;
       }
@@ -4342,11 +4361,11 @@ TestFlowDSLParser::AtomicConditionContext* TestFlowDSLParser::atomicCondition() 
       case TestFlowDSLParser::PARAM_REF: {
         _localctx = _tracker.createInstance<TestFlowDSLParser::CondCompareContext>(_localctx);
         enterOuterAlt(_localctx, 2);
-        setState(574);
-        pathExpr();
-        setState(575);
-        compareOp();
         setState(576);
+        pathExpr();
+        setState(577);
+        compareOp();
+        setState(578);
         exprOperand();
         break;
       }
@@ -4404,19 +4423,19 @@ TestFlowDSLParser::ExprOperandContext* TestFlowDSLParser::exprOperand() {
     exitRule();
   });
   try {
-    setState(582);
+    setState(584);
     _errHandler->sync(this);
     switch (getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 86, _ctx)) {
     case 1: {
       enterOuterAlt(_localctx, 1);
-      setState(580);
+      setState(582);
       pathExpr();
       break;
     }
 
     case 2: {
       enterOuterAlt(_localctx, 2);
-      setState(581);
+      setState(583);
       literalValue();
       break;
     }
@@ -4500,7 +4519,7 @@ TestFlowDSLParser::CompareOpContext* TestFlowDSLParser::compareOp() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(584);
+    setState(586);
     _la = _input->LA(1);
     if (!((((_la & ~ 0x3fULL) == 0) &&
       ((1ULL << _la) & ((1ULL << TestFlowDSLParser::CONTAINS_KW)
@@ -4564,7 +4583,7 @@ TestFlowDSLParser::StepIdContext* TestFlowDSLParser::stepId() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(586);
+    setState(588);
     match(TestFlowDSLParser::IDENT);
    
   }
@@ -4618,7 +4637,7 @@ TestFlowDSLParser::PathExprContext* TestFlowDSLParser::pathExpr() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(588);
+    setState(590);
     _la = _input->LA(1);
     if (!(_la == TestFlowDSLParser::RESOURCE_PATH
 
@@ -4693,7 +4712,7 @@ TestFlowDSLParser::DurationValContext* TestFlowDSLParser::durationVal() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(590);
+    setState(592);
     _la = _input->LA(1);
     if (!(((((_la - 64) & ~ 0x3fULL) == 0) &&
       ((1ULL << (_la - 64)) & ((1ULL << (TestFlowDSLParser::PARAM_DURATION_LIT - 64))
@@ -4767,7 +4786,7 @@ TestFlowDSLParser::ScalarNumberContext* TestFlowDSLParser::scalarNumber() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(592);
+    setState(594);
     _la = _input->LA(1);
     if (!(((((_la - 65) & ~ 0x3fULL) == 0) &&
       ((1ULL << (_la - 65)) & ((1ULL << (TestFlowDSLParser::PARAM_REF - 65))
@@ -4849,9 +4868,9 @@ TestFlowDSLParser::JsonObjectContext* TestFlowDSLParser::jsonObject() {
   try {
     size_t alt;
     enterOuterAlt(_localctx, 1);
-    setState(594);
+    setState(596);
     match(TestFlowDSLParser::LBRACE);
-    setState(606);
+    setState(608);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
@@ -4899,32 +4918,32 @@ TestFlowDSLParser::JsonObjectContext* TestFlowDSLParser::jsonObject() {
       | (1ULL << TestFlowDSLParser::CONTAINS_KW))) != 0) || _la == TestFlowDSLParser::STRING
 
     || _la == TestFlowDSLParser::IDENT) {
-      setState(595);
+      setState(597);
       jsonPair();
-      setState(600);
+      setState(602);
       _errHandler->sync(this);
       alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 87, _ctx);
       while (alt != 2 && alt != atn::ATN::INVALID_ALT_NUMBER) {
         if (alt == 1) {
-          setState(596);
+          setState(598);
           match(TestFlowDSLParser::COMMA);
-          setState(597);
+          setState(599);
           jsonPair(); 
         }
-        setState(602);
+        setState(604);
         _errHandler->sync(this);
         alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 87, _ctx);
       }
-      setState(604);
+      setState(606);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == TestFlowDSLParser::COMMA) {
-        setState(603);
+        setState(605);
         match(TestFlowDSLParser::COMMA);
       }
     }
-    setState(608);
+    setState(610);
     match(TestFlowDSLParser::RBRACE);
    
   }
@@ -4981,11 +5000,11 @@ TestFlowDSLParser::JsonPairContext* TestFlowDSLParser::jsonPair() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(610);
-    jsonKey();
-    setState(611);
-    match(TestFlowDSLParser::COLON);
     setState(612);
+    jsonKey();
+    setState(613);
+    match(TestFlowDSLParser::COLON);
+    setState(614);
     jsonValue();
    
   }
@@ -5203,7 +5222,7 @@ TestFlowDSLParser::JsonKeyContext* TestFlowDSLParser::jsonKey() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(614);
+    setState(616);
     _la = _input->LA(1);
     if (!((((_la & ~ 0x3fULL) == 0) &&
       ((1ULL << _la) & ((1ULL << TestFlowDSLParser::CASE_KW)
@@ -5349,96 +5368,96 @@ TestFlowDSLParser::JsonValueContext* TestFlowDSLParser::jsonValue() {
     exitRule();
   });
   try {
-    setState(629);
+    setState(631);
     _errHandler->sync(this);
     switch (_input->LA(1)) {
       case TestFlowDSLParser::STRING: {
         enterOuterAlt(_localctx, 1);
-        setState(616);
+        setState(618);
         match(TestFlowDSLParser::STRING);
         break;
       }
 
       case TestFlowDSLParser::DURATION_LIT: {
         enterOuterAlt(_localctx, 2);
-        setState(617);
+        setState(619);
         match(TestFlowDSLParser::DURATION_LIT);
         break;
       }
 
       case TestFlowDSLParser::PARAM_DURATION_LIT: {
         enterOuterAlt(_localctx, 3);
-        setState(618);
+        setState(620);
         match(TestFlowDSLParser::PARAM_DURATION_LIT);
         break;
       }
 
       case TestFlowDSLParser::FLOAT: {
         enterOuterAlt(_localctx, 4);
-        setState(619);
+        setState(621);
         match(TestFlowDSLParser::FLOAT);
         break;
       }
 
       case TestFlowDSLParser::INTEGER: {
         enterOuterAlt(_localctx, 5);
-        setState(620);
+        setState(622);
         match(TestFlowDSLParser::INTEGER);
         break;
       }
 
       case TestFlowDSLParser::TRUE_KW: {
         enterOuterAlt(_localctx, 6);
-        setState(621);
+        setState(623);
         match(TestFlowDSLParser::TRUE_KW);
         break;
       }
 
       case TestFlowDSLParser::FALSE_KW: {
         enterOuterAlt(_localctx, 7);
-        setState(622);
+        setState(624);
         match(TestFlowDSLParser::FALSE_KW);
         break;
       }
 
       case TestFlowDSLParser::NULL_KW: {
         enterOuterAlt(_localctx, 8);
-        setState(623);
+        setState(625);
         match(TestFlowDSLParser::NULL_KW);
         break;
       }
 
       case TestFlowDSLParser::PARAM_REF: {
         enterOuterAlt(_localctx, 9);
-        setState(624);
+        setState(626);
         match(TestFlowDSLParser::PARAM_REF);
         break;
       }
 
       case TestFlowDSLParser::RESOURCE_PATH: {
         enterOuterAlt(_localctx, 10);
-        setState(625);
+        setState(627);
         match(TestFlowDSLParser::RESOURCE_PATH);
         break;
       }
 
       case TestFlowDSLParser::IDENT: {
         enterOuterAlt(_localctx, 11);
-        setState(626);
+        setState(628);
         match(TestFlowDSLParser::IDENT);
         break;
       }
 
       case TestFlowDSLParser::LBRACE: {
         enterOuterAlt(_localctx, 12);
-        setState(627);
+        setState(629);
         jsonObject();
         break;
       }
 
       case TestFlowDSLParser::LBRACKET: {
         enterOuterAlt(_localctx, 13);
-        setState(628);
+        setState(630);
         jsonArray();
         break;
       }
@@ -5515,9 +5534,9 @@ TestFlowDSLParser::JsonArrayContext* TestFlowDSLParser::jsonArray() {
   try {
     size_t alt;
     enterOuterAlt(_localctx, 1);
-    setState(631);
+    setState(633);
     match(TestFlowDSLParser::LBRACKET);
-    setState(643);
+    setState(645);
     _errHandler->sync(this);
 
     _la = _input->LA(1);
@@ -5535,32 +5554,32 @@ TestFlowDSLParser::JsonArrayContext* TestFlowDSLParser::jsonArray() {
       | (1ULL << (TestFlowDSLParser::INTEGER - 42))
       | (1ULL << (TestFlowDSLParser::STRING - 42))
       | (1ULL << (TestFlowDSLParser::IDENT - 42)))) != 0)) {
-      setState(632);
+      setState(634);
       jsonValue();
-      setState(637);
+      setState(639);
       _errHandler->sync(this);
       alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 91, _ctx);
       while (alt != 2 && alt != atn::ATN::INVALID_ALT_NUMBER) {
         if (alt == 1) {
-          setState(633);
+          setState(635);
           match(TestFlowDSLParser::COMMA);
-          setState(634);
+          setState(636);
           jsonValue(); 
         }
-        setState(639);
+        setState(641);
         _errHandler->sync(this);
         alt = getInterpreter<atn::ParserATNSimulator>()->adaptivePredict(_input, 91, _ctx);
       }
-      setState(641);
+      setState(643);
       _errHandler->sync(this);
 
       _la = _input->LA(1);
       if (_la == TestFlowDSLParser::COMMA) {
-        setState(640);
+        setState(642);
         match(TestFlowDSLParser::COMMA);
       }
     }
-    setState(645);
+    setState(647);
     match(TestFlowDSLParser::RBRACKET);
    
   }
@@ -5646,7 +5665,7 @@ TestFlowDSLParser::LiteralValueContext* TestFlowDSLParser::literalValue() {
   });
   try {
     enterOuterAlt(_localctx, 1);
-    setState(647);
+    setState(649);
     _la = _input->LA(1);
     if (!(((((_la - 42) & ~ 0x3fULL) == 0) &&
       ((1ULL << (_la - 42)) & ((1ULL << (TestFlowDSLParser::TRUE_KW - 42))

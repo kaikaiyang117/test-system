@@ -11,29 +11,18 @@ setup {
     exec /测试站组件/仿真运行控制/重置七节点实验环境 with { variant: "V1" }
   }
 
-  parallel P_CLEAR {
-    task S2_1 on 1号无人艇 {
-      exec /测试站组件/网络链路控制/清除全部故障
-    }
-    task S2_2 on 2号无人艇 {
-      exec /测试站组件/网络链路控制/清除全部故障
-    }
-    task S2_3 on 3号无人艇 {
-      exec /测试站组件/网络链路控制/清除全部故障
-    }
-    task S2_4 on 中继浮标节点 {
-      exec /测试站组件/网络链路控制/清除全部故障
-    }
+  task P_CLEAR on [1号无人艇, 2号无人艇, 3号无人艇, 中继浮标节点] {
+    exec /测试站组件/网络链路控制/清除全部故障
   }
 
   task S3 on 仿真环境节点 {
     exec /测试站组件/仿真运行控制/启动仿真进程 with { profile: "normal", autostart: true, auto_task: false }
   }
 
-  assert S4 (
+  wait S4 (
     /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == "running" &&
     /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7
-  ) within 8s
+  ) timeout 8s
 
   task S5 on 仿真环境节点 {
     exec /测试站组件/仿真运行控制/设置仿真倍速 with { rate: ${SIM_RATE} }

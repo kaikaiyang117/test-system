@@ -1,4 +1,10 @@
 {
+  "_compiled_params": {
+    "FAST_RATE": 12.0,
+    "FAULT_DUR": 6000,
+    "FAULT_PHASE_RATE": 6.0,
+    "TASK_ID": "TASK-TC03-TAKEOVER"
+  },
   "case_name": "伴随艇掉线替补接管测试",
   "edges": [
     {
@@ -19,14 +25,18 @@
     },
     {
       "from": "P_CLEAR__1",
-      "to": "S3"
+      "to": "S_HANDOVER_CLEAR"
     },
     {
       "from": "P_CLEAR__2",
-      "to": "S3"
+      "to": "S_HANDOVER_CLEAR"
     },
     {
       "from": "P_CLEAR__3",
+      "to": "S_HANDOVER_CLEAR"
+    },
+    {
+      "from": "S_HANDOVER_CLEAR",
       "to": "S3"
     },
     {
@@ -195,6 +205,7 @@
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "1号无人艇",
         "operations": [
@@ -207,6 +218,7 @@
             "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/1号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__1",
         "target_mode": "role",
@@ -258,6 +270,7 @@
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "2号无人艇",
         "operations": [
@@ -270,6 +283,7 @@
             "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__2",
         "target_mode": "role",
@@ -321,6 +335,7 @@
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "multi_host_task",
         "name": "执行: 清除全部故障",
         "node_name": "3号无人艇",
         "operations": [
@@ -333,6 +348,7 @@
             "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障"
           }
         ],
+        "parent_step_id": "P_CLEAR",
         "path": "/root/3号无人艇/测试站组件/网络链路控制/清除全部故障",
         "step_id": "P_CLEAR__3",
         "target_mode": "role",
@@ -343,6 +359,36 @@
       "y": 218.0
     },
     {
+      "id": "S_HANDOVER_CLEAR",
+      "kind": "wait",
+      "label": "等待 (/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount == 0)",
+      "node_name": "岸基指挥节点",
+      "spec": {
+        "_auto_id": false,
+        "_col": 3,
+        "_line": 18,
+        "action": "wait_until",
+        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount == 0",
+        "condition_tree": {
+          "expected": 0,
+          "kind": "compare",
+          "op": "==",
+          "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount"
+        },
+        "expected": 0,
+        "name": "等待 (/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount == 0)",
+        "node_name": "岸基指挥节点",
+        "op": "==",
+        "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount",
+        "step_id": "S_HANDOVER_CLEAR",
+        "timeout_ms": 5000,
+        "type": "wait"
+      },
+      "stage": "环境准备",
+      "x": 420.0,
+      "y": 310.0
+    },
+    {
       "id": "S3",
       "kind": "step",
       "label": "执行: 启动仿真进程",
@@ -350,11 +396,12 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 18,
+        "_line": 20,
         "action": "command",
         "args": {
           "auto_task": false,
           "autostart": true,
+          "max_time_s": 630,
           "profile": "normal"
         },
         "category": "command",
@@ -363,11 +410,12 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 19,
+            "_line": 21,
             "action": "exec",
             "args": {
               "auto_task": false,
               "autostart": true,
+              "max_time_s": 630,
               "profile": "normal"
             },
             "category": "command",
@@ -381,18 +429,18 @@
       },
       "stage": "环境准备",
       "x": 420.0,
-      "y": 310.0
+      "y": 394.0
     },
     {
       "id": "S4",
-      "kind": "assertion",
-      "label": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+      "kind": "wait",
+      "label": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
       "node_name": "仿真环境节点",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 22,
-        "assertion_id": "S4",
+        "_line": 24,
+        "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
         "condition_tree": {
           "kind": "logic",
@@ -411,19 +459,17 @@
           }
         },
         "expected": "running",
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7",
+        "name": "等待 (/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == \"running\" && /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7)",
         "node_name": "仿真环境节点",
         "op": "==",
         "path": "/root/仿真环境节点/测试站组件/仿真运行控制/仿真进程状态",
         "step_id": "S4",
-        "type": "assertion",
-        "within_ms": 8000
+        "timeout_ms": 8000,
+        "type": "wait"
       },
       "stage": "环境准备",
       "x": 420.0,
-      "y": 394.0
+      "y": 478.0
     },
     {
       "id": "S5",
@@ -433,7 +479,10 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 27,
+        "_line": 29,
+        "_tpl_args": {
+          "rate": "${FAST_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 12.0
@@ -444,7 +493,10 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 28,
+            "_line": 30,
+            "_tpl_args": {
+              "rate": "${FAST_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 12.0
@@ -460,7 +512,7 @@
       },
       "stage": "环境准备",
       "x": 420.0,
-      "y": 478.0
+      "y": 562.0
     },
     {
       "id": "STAGE_伴随艇断连替补接管",
@@ -468,7 +520,7 @@
       "label": "阶段：伴随艇断连替补接管",
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 562.0
+      "y": 646.0
     },
     {
       "id": "E1",
@@ -478,7 +530,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 47,
+        "_line": 50,
         "action": "wait_until",
         "condition_text": "/仿真环境节点/测试站组件/仿真运行控制/当前仿真时间秒 >= 20.0",
         "condition_tree": {
@@ -498,7 +550,7 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 640.0
+      "y": 724.0
     },
     {
       "id": "E2",
@@ -508,7 +560,12 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 49,
+        "_line": 52,
+        "_tpl_args": {
+          "coordinator_node": "1号无人艇",
+          "sim_time_ms": 20000,
+          "task_id": "${TASK_ID}"
+        },
         "action": "command",
         "args": {
           "coordinator_node": "1号无人艇",
@@ -521,7 +578,12 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 50,
+            "_line": 53,
+            "_tpl_args": {
+              "coordinator_node": "1号无人艇",
+              "sim_time_ms": 20000,
+              "task_id": "${TASK_ID}"
+            },
             "action": "exec",
             "args": {
               "coordinator_node": "1号无人艇",
@@ -539,7 +601,7 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 724.0
+      "y": 808.0
     },
     {
       "id": "E3",
@@ -549,7 +611,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 53,
+        "_line": 56,
         "assertion_id": "E3",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点 == \"2号无人艇\"",
         "condition_tree": {
@@ -581,29 +643,75 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 808.0
+      "y": 892.0
     },
     {
       "id": "E4",
       "kind": "assertion",
-      "label": "断言 /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1",
+      "label": "断言 /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1 && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].task_id == \"TASK-TC03-TAKEOVER\" && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].handover_status == \"READY\"",
       "node_name": "岸基指挥节点",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 58,
+        "_line": 61,
+        "_tpl_condition_tree": {
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": 1,
+              "kind": "compare",
+              "op": ">=",
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "${TASK_ID}",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].task_id"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "READY",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].handover_status"
+          }
+        },
         "assertion_id": "E4",
-        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1",
+        "condition_text": "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1 && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].task_id == \"TASK-TC03-TAKEOVER\" && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].handover_status == \"READY\"",
         "condition_tree": {
-          "expected": 1,
-          "kind": "compare",
-          "op": ">=",
-          "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount"
+          "kind": "logic",
+          "left": {
+            "kind": "logic",
+            "left": {
+              "expected": 1,
+              "kind": "compare",
+              "op": ">=",
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount"
+            },
+            "logic_op": "&&",
+            "right": {
+              "expected": "TASK-TC03-TAKEOVER",
+              "kind": "compare",
+              "op": "==",
+              "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].task_id"
+            }
+          },
+          "logic_op": "&&",
+          "right": {
+            "expected": "READY",
+            "kind": "compare",
+            "op": "==",
+            "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].handover_status"
+          }
         },
         "expected": 1,
         "hold_ms": 0,
         "mode": "within",
-        "name": "断言 /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1",
+        "name": "断言 /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 1 && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].task_id == \"TASK-TC03-TAKEOVER\" && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=1].handover_status == \"READY\"",
         "node_name": "岸基指挥节点",
         "op": ">=",
         "path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount",
@@ -613,7 +721,7 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 892.0
+      "y": 976.0
     },
     {
       "id": "E5",
@@ -623,7 +731,10 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 60,
+        "_line": 67,
+        "_tpl_args": {
+          "rate": "${FAULT_PHASE_RATE}"
+        },
         "action": "command",
         "args": {
           "rate": 6.0
@@ -634,7 +745,10 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 61,
+            "_line": 68,
+            "_tpl_args": {
+              "rate": "${FAULT_PHASE_RATE}"
+            },
             "action": "exec",
             "args": {
               "rate": 6.0
@@ -650,7 +764,7 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 976.0
+      "y": 1060.0
     },
     {
       "id": "F1",
@@ -665,19 +779,28 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 65,
+        "_line": 72,
+        "_tpl_args": {
+          "duration_ms": "${FAULT_DUR}",
+          "peer_node": "岸基指挥节点"
+        },
         "action": "command",
         "args": {
           "duration_ms": 6000,
           "peer_node": "岸基指挥节点"
         },
         "category": "fault",
+        "group_kind": "parallel_group",
         "name": "受控扰动: 注入网卡完全断连",
         "node_name": "2号无人艇",
         "operations": [
           {
             "_col": 7,
-            "_line": 66,
+            "_line": 73,
+            "_tpl_args": {
+              "duration_ms": "${FAULT_DUR}",
+              "peer_node": "岸基指挥节点"
+            },
             "action": "exec",
             "args": {
               "duration_ms": 6000,
@@ -687,6 +810,7 @@
             "path": "/root/2号无人艇/测试站组件/网络链路控制/注入网卡完全断连"
           }
         ],
+        "parent_step_id": "P_INJECT",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/注入网卡完全断连",
         "step_id": "F1",
         "target_mode": "role",
@@ -694,7 +818,7 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 310.0,
-      "y": 1060.0
+      "y": 1144.0
     },
     {
       "id": "F2",
@@ -709,22 +833,24 @@
       "spec": {
         "_auto_id": false,
         "_col": 5,
-        "_line": 68,
+        "_line": 75,
         "action": "command",
         "args": {},
         "category": "command",
+        "group_kind": "parallel_group",
         "name": "执行: 注入仿真故障TC07",
         "node_name": "仿真环境节点",
         "operations": [
           {
             "_col": 7,
-            "_line": 69,
+            "_line": 76,
             "action": "exec",
             "args": {},
             "category": "command",
             "path": "/root/仿真环境节点/测试站组件/仿真运行控制/注入仿真故障TC07"
           }
         ],
+        "parent_step_id": "P_INJECT",
         "path": "/root/仿真环境节点/测试站组件/仿真运行控制/注入仿真故障TC07",
         "step_id": "F2",
         "target_mode": "role",
@@ -732,18 +858,18 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 530.0,
-      "y": 1060.0
+      "y": 1144.0
     },
     {
       "id": "E6",
-      "kind": "assertion",
-      "label": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
+      "kind": "wait",
+      "label": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1)",
       "node_name": "2号无人艇",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 73,
-        "assertion_id": "E6",
+        "_line": 80,
+        "action": "wait_until",
         "condition_text": "/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
         "condition_tree": {
           "expected": 1,
@@ -752,19 +878,17 @@
           "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数"
         },
         "expected": 1,
-        "hold_ms": 0,
-        "mode": "immediate",
-        "name": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1",
+        "name": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 1)",
         "node_name": "2号无人艇",
         "op": "==",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数",
         "step_id": "E6",
-        "type": "assertion",
-        "within_ms": 0
+        "timeout_ms": 3000,
+        "type": "wait"
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 1152.0
+      "y": 1236.0
     },
     {
       "id": "E7",
@@ -774,7 +898,8 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 75,
+        "_line": 82,
+        "after_step_id": "F2",
         "assertion_id": "E7",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧伴随节点 == \"3号无人艇\" && /1号无人艇/被测软件/业务功能服务/编队协同控制/角色绑定版本 == 2",
         "condition_tree": {
@@ -816,7 +941,7 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 1236.0
+      "y": 1320.0
     },
     {
       "id": "E8",
@@ -826,7 +951,8 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 81,
+        "_line": 88,
+        "after_step_id": "F2",
         "assertion_id": "E8",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/编队协同控制/替补接替已就位 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1 && /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧阵位误差m <= 35.0",
         "condition_tree": {
@@ -868,7 +994,7 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 1320.0
+      "y": 1404.0
     },
     {
       "id": "E9",
@@ -878,7 +1004,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 87,
+        "_line": 94,
         "assertion_id": "E9",
         "condition_text": "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表.#rowCount >= 2 && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=2].south_escort_node == \"3号无人艇\" && /岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表[binding_version=2].handover_status == \"READY\"",
         "condition_tree": {
@@ -920,18 +1046,18 @@
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 1404.0
+      "y": 1488.0
     },
     {
       "id": "E10",
-      "kind": "assertion",
-      "label": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+      "kind": "wait",
+      "label": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\")",
       "node_name": "2号无人艇",
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 93,
-        "assertion_id": "E10",
+        "_line": 100,
+        "action": "wait_until",
         "condition_text": "/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
         "condition_tree": {
           "kind": "logic",
@@ -950,19 +1076,17 @@
           }
         },
         "expected": 0,
-        "hold_ms": 0,
-        "mode": "within",
-        "name": "断言 /2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\"",
+        "name": "等待 (/2号无人艇/测试站组件/网络链路控制/当前激活故障数 == 0 && /2号无人艇/测试站组件/网络链路控制/网卡故障规则状态 == \"正常\")",
         "node_name": "2号无人艇",
         "op": "==",
         "path": "/root/2号无人艇/测试站组件/网络链路控制/当前激活故障数",
         "step_id": "E10",
-        "type": "assertion",
-        "within_ms": 10000
+        "timeout_ms": 10000,
+        "type": "wait"
       },
       "stage": "伴随艇断连替补接管",
       "x": 420.0,
-      "y": 1488.0
+      "y": 1572.0
     },
     {
       "id": "STAGE_环境清理",
@@ -970,7 +1094,7 @@
       "label": "阶段：环境清理",
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1572.0
+      "y": 1656.0
     },
     {
       "id": "C1",
@@ -980,7 +1104,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 100,
+        "_line": 107,
         "action": "command",
         "args": {},
         "category": "command",
@@ -989,7 +1113,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 101,
+            "_line": 108,
             "action": "exec",
             "args": {},
             "category": "command",
@@ -1003,7 +1127,7 @@
       },
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1650.0
+      "y": 1734.0
     },
     {
       "id": "C2",
@@ -1013,7 +1137,7 @@
       "spec": {
         "_auto_id": false,
         "_col": 3,
-        "_line": 103,
+        "_line": 110,
         "action": "command",
         "args": {},
         "category": "command",
@@ -1022,7 +1146,7 @@
         "operations": [
           {
             "_col": 5,
-            "_line": 104,
+            "_line": 111,
             "action": "exec",
             "args": {},
             "category": "command",
@@ -1030,7 +1154,7 @@
           },
           {
             "_col": 5,
-            "_line": 105,
+            "_line": 112,
             "action": "exec",
             "args": {},
             "category": "command",
@@ -1044,7 +1168,7 @@
       },
       "stage": "环境清理",
       "x": 420.0,
-      "y": 1734.0
+      "y": 1818.0
     }
   ],
   "parameters": [
@@ -1060,7 +1184,8 @@
     },
     {
       "kind": "param",
-      "name": "FAULT_DUR_MS",
+      "name": "FAULT_DUR",
+      "raw_duration": "6s",
       "value": 6000
     },
     {
@@ -1096,7 +1221,7 @@
   "sampling_rules": [
     {
       "_col": 3,
-      "_line": 33,
+      "_line": 35,
       "anchor_step_id": "",
       "cover_ms": 0,
       "cross_phase": false,
@@ -1130,7 +1255,7 @@
   "subscriptions_v2": [
     {
       "_col": 3,
-      "_line": 33,
+      "_line": 35,
       "anchor_step_id": "",
       "cover_ms": 0,
       "lead_ms": 0,
@@ -1146,7 +1271,8 @@
         "/1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出",
         "/1号无人艇/被测软件/业务功能服务/编队协同控制/替补接替已就位",
         "/2号无人艇/测试站组件/网络链路控制/当前激活故障数",
-        "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交就绪"
+        "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交就绪",
+        "/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表"
       ],
       "setup_budget_ms": 200,
       "stage": "伴随艇断连替补接管",
@@ -1157,7 +1283,35 @@
   ],
   "table_subscriptions": {
     "*": [],
-    "伴随艇断连替补接管": [],
+    "伴随艇断连替补接管": [
+      {
+        "_col": 3,
+        "_line": 35,
+        "anchor_step_id": "",
+        "column": 3,
+        "cover_ms": 0,
+        "cross_phase": false,
+        "lead_ms": 0,
+        "line": 35,
+        "nodes": [
+          "岸基指挥节点"
+        ],
+        "per_node_paths": {
+          "岸基指挥节点": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表"
+        },
+        "poll_interval_ms": 250,
+        "raw_nodes": [
+          "岸基指挥节点"
+        ],
+        "raw_table_path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表",
+        "setup_budget_ms": 200,
+        "stage": "伴随艇断连替补接管",
+        "stop_condition_text": "",
+        "stop_condition_tree": {},
+        "sub_id": "SUB_1",
+        "table_path": "/root/岸基指挥节点/被测软件/业务功能服务/岸基任务管理/态势移交汇总表"
+      }
+    ],
     "测试执行": [],
     "环境准备": [],
     "环境清理": []

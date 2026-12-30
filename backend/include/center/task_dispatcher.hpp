@@ -68,8 +68,8 @@ public:
     void stopAllNodesSampling(int timeout_ms = 3000);
     void cancelAllRunningTasks(bool recover_faults = true);
 
-    // Request an immediate fresh subtree snapshot from a node via harmless read or heartbeat sync
-    void refreshNodeSnapshot(const std::string& node_name);
+    // Request an immediate fresh subtree snapshot from a node; returns true only when a live snapshot was fetched
+    bool refreshNodeSnapshot(const std::string& node_name, int64_t* out_source_epoch_ms = nullptr);
 
     uint64_t bumpPlanRevision();
     uint64_t currentPlanRevision() const;

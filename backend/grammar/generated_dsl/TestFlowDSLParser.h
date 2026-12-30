@@ -609,6 +609,8 @@ public:
   public:
     AssertClauseContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
+    antlr4::tree::TerminalNode *AFTER_KW();
+    StepIdContext *stepId();
     antlr4::tree::TerminalNode *WITHIN_KW();
     DurationValContext *durationVal();
     antlr4::tree::TerminalNode *HOLD_KW();

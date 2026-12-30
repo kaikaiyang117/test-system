@@ -1,4 +1,11 @@
 {
+  "_compiled_params": {
+    "BASE_VARIANT": "V1",
+    "MIGRATE_TIMEOUT": 30000,
+    "MIGRATE_VARIANT": "V2",
+    "SYNC_DEADLINE": 5000,
+    "WEBVIEW_PORT": 28080
+  },
   "case_name": "融合服务跨节点迁移验证",
   "edges": [
     {
@@ -89,6 +96,10 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 11,
+        "_tpl_args": {
+          "variant": "${BASE_VARIANT}",
+          "wait_timeout_ms": 45000
+        },
         "action": "command",
         "args": {
           "variant": "V1",
@@ -101,6 +112,10 @@
           {
             "_col": 5,
             "_line": 12,
+            "_tpl_args": {
+              "variant": "${BASE_VARIANT}",
+              "wait_timeout_ms": 45000
+            },
             "action": "exec",
             "args": {
               "variant": "V1",
@@ -268,6 +283,11 @@
           {
             "_col": 5,
             "_line": 47,
+            "_tpl_args": {
+              "host": "127.0.0.1",
+              "port": "${WEBVIEW_PORT}",
+              "timeout_ms": 1000
+            },
             "action": "exec",
             "args": {
               "host": "127.0.0.1",
@@ -306,6 +326,7 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 51,
+        "_tpl_within": "${SYNC_DEADLINE}",
         "assertion_id": "E_ASSERT_AUX_ISOLATION",
         "condition_text": "/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID > 0 && abs_diff(/岸基指挥节点/被测软件/宿主与进程状态/核心宿主进程PID, /岸基指挥节点/被测软件/宿主与进程状态/最近重启前核心进程PID) <= 0.0 && /岸基指挥节点/被测软件/宿主与进程状态/外围附属服务PID > 0 && /岸基指挥节点/被测软件/端口与接口状态/显控HTTP端口可达 == true",
         "condition_tree": {
@@ -372,6 +393,11 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 58,
+        "_tpl_args": {
+          "host": "127.0.0.1",
+          "port": "${WEBVIEW_PORT}",
+          "timeout_ms": 1000
+        },
         "action": "command",
         "args": {
           "host": "127.0.0.1",
@@ -385,6 +411,11 @@
           {
             "_col": 5,
             "_line": 59,
+            "_tpl_args": {
+              "host": "127.0.0.1",
+              "port": "${WEBVIEW_PORT}",
+              "timeout_ms": 1000
+            },
             "action": "exec",
             "args": {
               "host": "127.0.0.1",
@@ -415,6 +446,7 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 62,
+        "_tpl_within": "${SYNC_DEADLINE}",
         "assertion_id": "E_PRE_MIRROR",
         "condition_text": "/岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 > 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4",
         "condition_tree": {
@@ -517,6 +549,7 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 73,
+        "_tpl_within": "${SYNC_DEADLINE}",
         "assertion_id": "E_ASSERT_UNLOAD_SYNC",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 == 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 == 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 3",
         "condition_tree": {
@@ -609,6 +642,7 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 83,
+        "_tpl_within": "${SYNC_DEADLINE}",
         "assertion_id": "E_ASSERT_RELOAD_SYNC",
         "condition_text": "/1号无人艇/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 > 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端活跃服务数 == 4",
         "condition_tree": {
@@ -662,6 +696,10 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 89,
+        "_tpl_args": {
+          "variant": "${MIGRATE_VARIANT}",
+          "wait_timeout_ms": "${MIGRATE_TIMEOUT}"
+        },
         "action": "command",
         "args": {
           "variant": "V2",
@@ -674,6 +712,10 @@
           {
             "_col": 5,
             "_line": 90,
+            "_tpl_args": {
+              "variant": "${MIGRATE_VARIANT}",
+              "wait_timeout_ms": "${MIGRATE_TIMEOUT}"
+            },
             "action": "exec",
             "args": {
               "variant": "V2",
@@ -703,6 +745,7 @@
         "_col": 3,
         "_explicit_item": true,
         "_line": 93,
+        "_tpl_within": "${SYNC_DEADLINE}",
         "assertion_id": "E_ASSERT_V2_READY",
         "condition_text": "/岸基指挥节点/被测软件/基础支撑软件/部署方案 == \"V2\" && /岸基指挥节点/被测软件/业务功能服务/多源航迹融合/本地融合服务进程号 > 0 && /岸基指挥节点/被测软件/基础支撑软件/远端艇端融合服务进程号 == 0 && /1号无人艇/被测软件/基础支撑软件/远端岸基融合服务进程号 > 0",
         "condition_tree": {
@@ -774,6 +817,10 @@
         "_auto_id": false,
         "_col": 3,
         "_line": 102,
+        "_tpl_args": {
+          "variant": "${BASE_VARIANT}",
+          "wait_timeout_ms": "${MIGRATE_TIMEOUT}"
+        },
         "action": "command",
         "args": {
           "variant": "V1",
@@ -786,6 +833,10 @@
           {
             "_col": 5,
             "_line": 103,
+            "_tpl_args": {
+              "variant": "${BASE_VARIANT}",
+              "wait_timeout_ms": "${MIGRATE_TIMEOUT}"
+            },
             "action": "exec",
             "args": {
               "variant": "V1",
@@ -823,12 +874,14 @@
     },
     {
       "kind": "param",
-      "name": "SYNC_DEADLINE_MS",
+      "name": "SYNC_DEADLINE",
+      "raw_duration": "5s",
       "value": 5000
     },
     {
       "kind": "param",
-      "name": "MIGRATE_TIMEOUT_MS",
+      "name": "MIGRATE_TIMEOUT",
+      "raw_duration": "30s",
       "value": 30000
     }
   ],
@@ -890,9 +943,9 @@
     }
   ],
   "stage_budgets": {
-    "融合服务跨节点热迁移": 180000,
     "环境准备": 90000,
-    "环境清理": 60000
+    "环境清理": 60000,
+    "融合服务跨节点热迁移": 180000
   },
   "subscriptions_v2": [
     {
@@ -975,6 +1028,9 @@
   ],
   "table_subscriptions": {
     "*": [],
+    "测试执行": [],
+    "环境准备": [],
+    "环境清理": [],
     "融合服务跨节点热迁移": [
       {
         "_col": 3,
@@ -1050,9 +1106,6 @@
         "sub_id": "SUB_USV1_FUSION",
         "table_path": "/root/1号无人艇/被测软件/业务功能服务/多源航迹融合/融合航迹表"
       }
-    ],
-    "测试执行": [],
-    "环境准备": [],
-    "环境清理": []
+    ]
   }
 }

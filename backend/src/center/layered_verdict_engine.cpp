@@ -455,8 +455,14 @@ struct ParsedStepLog {
     int64_t start_epoch_ms = 0;
     int64_t end_epoch_ms = 0;
     double duration_ms = 0.0;
+    std::string parent_step_id;
+    std::string group_kind;
+    bool optional_flag = false;
+    int plan_revision = 0;
     int64_t source_start_epoch_ms = 0;
     int64_t source_end_epoch_ms = 0;
+    int64_t stimulus_effective_epoch_ms = 0;
+    std::string approx_mode;
     bool skipped = false;
     bool gate_blocked = false;
     bool frozen_by_lease = false;
@@ -488,8 +494,26 @@ ParsedStepLog parseStepLogEntry(const nlohmann::json& row) {
         p.output_obj = row["output"];
     }
 
-    p.source_start_epoch_ms = readInt64Field(p.output_obj, "source_start_epoch_ms", 0);
-    p.source_end_epoch_ms = readInt64Field(p.output_obj, "source_end_epoch_ms", 0);
+    p.parent_step_id = row.value("parent_step_id", p.output_obj.value("parent_step_id", ""));
+    p.group_kind = row.value("group_kind", p.output_obj.value("group_kind", ""));
+    p.optional_flag = readBoolField(row, "optional_flag", readBoolField(p.output_obj, "optional", false));
+    p.plan_revision = static_cast<int>(readInt64Field(row, "plan_revision", readInt64Field(p.output_obj, "plan_revision", 0)));
+    p.source_start_epoch_ms = readInt64Field(row, "source_start_epoch_ms",
+                                             readInt64Field(p.output_obj, "source_start_epoch_ms", 0));
+    p.source_end_epoch_ms = readInt64Field(row, "source_end_epoch_ms",
+                                           readInt64Field(p.output_obj, "source_end_epoch_ms", 0));
+    p.stimulus_effective_epoch_ms = readInt64Field(row, "stimulus_effective_epoch_ms", 0);
+    if (p.stimulus_effective_epoch_ms <= 0) {
+        for (const char* dk : {"stimulus_effective_epoch_ms", "effect_epoch_ms",
+                               "fault_applied_epoch_ms", "sim_effect_epoch_ms"}) {
+            const int64_t dv = readInt64Field(p.output_obj, dk, 0);
+            if (dv > 0) {
+                p.stimulus_effective_epoch_ms = dv;
+                break;
+            }
+        }
+    }
+    p.approx_mode = row.value("approx_mode", p.output_obj.value("approx_mode", ""));
     p.skipped = readBoolField(p.output_obj, "skipped", false);
     p.gate_blocked = readBoolField(p.output_obj, "gate_blocked", false);
     p.frozen_by_lease = readBoolField(p.output_obj, "frozen_by_lease", false);
@@ -579,6 +603,11 @@ nlohmann::json LayeredVerdictEngine::evaluateItemSample(const nlohmann::json& sa
             {"timing_outcome", timing_outcome},
             {"t_in_src_ms", t_in_src_ms},
             {"t_out_src_ms", t_out_src_ms},
+            {"t_out_confirmed_src_ms", readInt64Field(sample, "t_out_confirmed_src_ms", t_out_src_ms)},
+            {"t_in_approx_mode", sample.value("t_in_approx_mode", "")},
+            {"hold_required_ms", readDoubleField(sample, "hold_required_ms", 0.0)},
+            {"hold_achieved_ms", readDoubleField(sample, "hold_achieved_ms", 0.0)},
+            {"extended_observe_ms", extended_observe_ms},
             {"dt_observed_ms", dt_obs},
             {"dt_min_ms", dt_min},
             {"dt_max_ms", dt_max},
@@ -685,7 +714,21 @@ nlohmann::json LayeredVerdictEngine::evaluateItemSample(const nlohmann::json& sa
                         s_obs, dt_min_ms, dt_max_ms, false, det);
     }
 
-    if (dt_max_ms <= biz_deadline_ms) {
+    const bool all_sub_assertions_on_time =
+        !sample.contains("functional_pass_within_deadline") ||
+        readBoolField(sample, "functional_pass_within_deadline", true);
+    const bool sub_assertion_late_recovered =
+        readBoolField(sample, "functional_recovered_in_ext", false);
+
+    if (!all_sub_assertions_on_time && sub_assertion_late_recovered) {
+        std::string det = custom_detail.empty()
+            ? ("测试子项内存在超出自身业务截止时限但在扩展观察期晚恢复的断言 [FAIL_TIMEOUT_LATE]")
+            : custom_detail;
+        return buildRow(exec_status, true, true, OUTCOME_FAIL_TIMEOUT_LATE,
+                        s_obs, dt_min_ms, dt_max_ms, true, det);
+    }
+
+    if (dt_max_ms <= biz_deadline_ms && all_sub_assertions_on_time) {
         std::string det = custom_detail.empty()
             ? ("响应时间不确定区间 [" + formatMs(dt_min_ms) + ", " + formatMs(dt_max_ms) +
                "]ms 整体不大于业务截止时限 " + formatMs(biz_deadline_ms) + "ms，按时达标 [PASS_ON_TIME]")
@@ -1447,6 +1490,46 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
         }
 
         if (!any_step_executed && matched_assertions.empty()) {
+            std::string unrun_after_id;
+            for (const auto& aspec : g.assertion_specs) {
+                if (aspec.is_object() && !aspec.value("after_step_id", "").empty()) {
+                    unrun_after_id = aspec.value("after_step_id", "");
+                    break;
+                }
+            }
+            bool ref_stim_failed = false;
+            if (!unrun_after_id.empty()) {
+                auto ait = any_step_by_id.find(unrun_after_id);
+                if (ait != any_step_by_id.end()) {
+                    const auto& sl = ait->second;
+                    if (!sl.ok || sl.skipped || sl.gate_blocked || sl.gatekeeper_rejected || sl.frozen_by_lease) {
+                        ref_stim_failed = true;
+                    }
+                } else {
+                    for (const auto& [k, sl] : any_step_by_id) {
+                        if (sl.parent_step_id == unrun_after_id ||
+                            (sl.parent_step_id.empty() && k.rfind(unrun_after_id + "__", 0) == 0)) {
+                            if (!sl.optional_flag &&
+                                (!sl.ok || sl.skipped || sl.gate_blocked || sl.gatekeeper_rejected || sl.frozen_by_lease)) {
+                                ref_stim_failed = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (ref_stim_failed) {
+                outcomes.push_back(evaluateItemSample({
+                    {"run_id", run_id},
+                    {"item_id", g.item_id},
+                    {"item_name", g.item_name},
+                    {"optional_flag", g.optional_flag},
+                    {"exec_status", EXEC_STATUS_STIMULUS_FAILED},
+                    {"stimulus_effective", false},
+                    {"detail", "参考激励步骤 [" + unrun_after_id + "] 执行失败或部分节点未生效，关联业务断言未进入核验 [STIMULUS_NOT_EFFECTIVE]"}
+                }));
+                continue;
+            }
             const auto stg_it = group_declared_stage.find(g.group_key);
             const bool declared_stage_skipped =
                 (stg_it != group_declared_stage.end() && !stg_it->second.empty() &&
@@ -1523,7 +1606,47 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
         // Action-only test_item (executed stimulus steps succeeded, no assertions attached)
         if (matched_assertions.empty()) {
             if (!g.assertion_specs.empty()) {
-                // Declared assertion never produced a result
+                std::string unrun_after_id;
+                for (const auto& aspec : g.assertion_specs) {
+                    if (aspec.is_object() && !aspec.value("after_step_id", "").empty()) {
+                        unrun_after_id = aspec.value("after_step_id", "");
+                        break;
+                    }
+                }
+                bool ref_stim_failed = false;
+                if (!unrun_after_id.empty()) {
+                    auto ait = any_step_by_id.find(unrun_after_id);
+                    if (ait != any_step_by_id.end()) {
+                        const auto& sl = ait->second;
+                        if (!sl.ok || sl.skipped || sl.gate_blocked || sl.gatekeeper_rejected || sl.frozen_by_lease) {
+                            ref_stim_failed = true;
+                        }
+                    } else {
+                        for (const auto& [k, sl] : any_step_by_id) {
+                            if (sl.parent_step_id == unrun_after_id ||
+                                (sl.parent_step_id.empty() && k.rfind(unrun_after_id + "__", 0) == 0)) {
+                                if (!sl.optional_flag &&
+                                    (!sl.ok || sl.skipped || sl.gate_blocked || sl.gatekeeper_rejected || sl.frozen_by_lease)) {
+                                    ref_stim_failed = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (ref_stim_failed) {
+                    outcomes.push_back(evaluateItemSample({
+                        {"run_id", run_id},
+                        {"item_id", g.item_id},
+                        {"item_name", g.item_name},
+                        {"optional_flag", g.optional_flag},
+                        {"exec_status", EXEC_STATUS_STIMULUS_FAILED},
+                        {"stimulus_effective", false},
+                        {"detail", "参考激励步骤 [" + unrun_after_id + "] 执行失败或部分节点未生效，关联业务断言未进入核验 [STIMULUS_NOT_EFFECTIVE]"}
+                    }));
+                    continue;
+                }
+                // Declared assertion never produced a result for other reasons
                 outcomes.push_back(evaluateItemSample({
                     {"run_id", run_id},
                     {"item_id", g.item_id},
@@ -1581,13 +1704,28 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
         double hold_req_ms = readDoubleField(g.explicit_item_spec, "hold_required_ms", 0.0);
         double hold_ach_ms = -1.0;
         int64_t t_out_ms = 0;
+        int64_t t_out_confirmed_ms = 0;
         int64_t earliest_assert_start_ms = 0;
         double max_elapsed_ms = 0.0;
+        std::string explicit_after_step_id;
+        int64_t explicit_t_in_from_ares = 0;
+        std::string explicit_t_in_approx_mode;
+        bool any_insufficient_obs = false;
+        bool any_stim_not_eff_assert = false;
         std::string combined_detail;
         std::set<std::string> out_nodes;
         std::vector<std::string> out_paths;
 
         for (const auto& [aspec, ares] : matched_assertions) {
+            const std::string as_after = aspec.value("after_step_id", ares.value("after_step_id", ""));
+            if (!as_after.empty() && explicit_after_step_id.empty()) {
+                explicit_after_step_id = as_after;
+            }
+            const int64_t ar_tin = readInt64Field(ares, "t_in_src_ms", 0);
+            if (ar_tin > 0 && explicit_t_in_from_ares == 0) {
+                explicit_t_in_from_ares = ar_tin;
+                explicit_t_in_approx_mode = ares.value("t_in_approx_mode", "");
+            }
             collectReferencedNodesLocal(aspec, out_nodes);
             const std::string p = aspec.value("path", "");
             if (!p.empty()) out_paths.push_back(p);
@@ -1609,6 +1747,8 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             const bool alate = readBoolField(ares, "late_recovered", false) ||
                                aoutc == "TIMEOUT_LATE_RECOVERY" ||
                                aoutc == OUTCOME_FAIL_TIMEOUT_LATE;
+            if (aoutc == OUTCOME_INSUFFICIENT_OBS) any_insufficient_obs = true;
+            if (aoutc == OUTCOME_STIMULUS_NOT_EFFECTIVE) any_stim_not_eff_assert = true;
 
             if (!apass) all_within_dl = false;
             if (!apass && !alate) all_eventually_ok = false;
@@ -1625,7 +1765,11 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             }
 
             const int64_t ats = readInt64Field(ares, "timestamp_ms", 0);
-            if (ats > t_out_ms) t_out_ms = ats;
+            const int64_t aonset = readInt64Field(ares, "first_onset_src_ms", 0);
+            const int64_t aconf = readInt64Field(ares, "hold_confirmed_src_ms", 0);
+            const int64_t eff_out_ts = (aonset > 0) ? aonset : ats;
+            if (eff_out_ts > t_out_ms) t_out_ms = eff_out_ts;
+            if (aconf > t_out_confirmed_ms) t_out_confirmed_ms = aconf;
             const int64_t astart = ats > 0 ? (ats - static_cast<int64_t>(std::llround(el))) : 0;
             if (astart > 0 && (earliest_assert_start_ms == 0 || astart < earliest_assert_start_ms)) {
                 earliest_assert_start_ms = astart;
@@ -1638,13 +1782,190 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             }
         }
 
-        // Anchor t_in_src_ms & input bounds
+        // Anchor t_in_src_ms & input bounds (prefer explicit `after <step_id>` reference event)
         int64_t t_in_ms = 0;
         std::string in_node;
+        std::string t_in_approx_mode = explicit_t_in_approx_mode;
+        double extra_rpc_approx_delta_in_ms = 0.0;
+        bool explicit_after_stim_invalid = any_stim_not_eff_assert;
+
+        auto extractStepEffectiveTiming = [&](const ParsedStepLog& sl,
+                                              int64_t& out_ts,
+                                              std::string& out_mode,
+                                              double& out_extra_delta) {
+            out_extra_delta = 0.0;
+            int64_t drv_eff = 0;
+            for (const char* dk : {"stimulus_effective_epoch_ms", "effect_epoch_ms",
+                                   "fault_applied_epoch_ms", "sim_effect_epoch_ms"}) {
+                if (sl.output_obj.contains(dk) && sl.output_obj[dk].is_number_integer() &&
+                    sl.output_obj[dk].get<int64_t>() > 0) {
+                    drv_eff = sl.output_obj[dk].get<int64_t>();
+                    break;
+                }
+            }
+            if (drv_eff <= 0 && sl.approx_mode == "driver_effect_ts" && sl.stimulus_effective_epoch_ms > 0) {
+                drv_eff = sl.stimulus_effective_epoch_ms;
+            }
+            if (drv_eff > 0) {
+                out_ts = drv_eff;
+                out_mode = "driver_effect_ts";
+            } else if (sl.source_end_epoch_ms > 0) {
+                out_ts = sl.source_end_epoch_ms;
+                out_mode = "node_local_end_bounded";
+            } else if (sl.stimulus_effective_epoch_ms > 0 && !sl.approx_mode.empty()) {
+                out_ts = sl.stimulus_effective_epoch_ms;
+                out_mode = sl.approx_mode;
+            } else if (sl.end_epoch_ms > 0) {
+                out_ts = sl.end_epoch_ms;
+                out_mode = "center_rpc_interval_bounded";
+                if (sl.start_epoch_ms > 0 && sl.end_epoch_ms >= sl.start_epoch_ms) {
+                    out_extra_delta = static_cast<double>(sl.end_epoch_ms - sl.start_epoch_ms);
+                }
+            } else {
+                out_ts = 0;
+                out_mode = "node_local_end_bounded";
+            }
+        };
+
+        auto findDeclaredParallelSpec = [&](const std::string& target_gid) -> const nlohmann::json* {
+            if (!spec.is_object() || !spec.contains("stages") || !spec["stages"].is_object()) return nullptr;
+            std::function<const nlohmann::json*(const nlohmann::json&)> searchArr =
+                [&](const nlohmann::json& arr) -> const nlohmann::json* {
+                    if (!arr.is_array()) return nullptr;
+                    for (const auto& it : arr) {
+                        if (!it.is_object()) continue;
+                        if (it.value("type", "") == "parallel") {
+                            if (it.value("step_id", "") == target_gid) return &it;
+                            if (it.contains("branches")) {
+                                if (auto* hit = searchArr(it["branches"])) return hit;
+                            }
+                        } else if (it.value("type", "") == "if_branch") {
+                            if (it.contains("then_items")) {
+                                if (auto* hit = searchArr(it["then_items"])) return hit;
+                            }
+                            if (it.contains("else_items")) {
+                                if (auto* hit = searchArr(it["else_items"])) return hit;
+                            }
+                        }
+                    }
+                    return nullptr;
+                };
+            for (auto sit = spec["stages"].begin(); sit != spec["stages"].end(); ++sit) {
+                if (auto* hit = searchArr(sit.value())) return hit;
+            }
+            return nullptr;
+        };
+
+        if (!explicit_after_step_id.empty()) {
+            const ParsedStepLog* after_log = nullptr;
+            auto sit = exec_step_idx_by_id.find(explicit_after_step_id);
+            if (sit != exec_step_idx_by_id.end()) {
+                after_log = &exec_stage_steps[sit->second];
+            } else {
+                auto ait = any_step_by_id.find(explicit_after_step_id);
+                if (ait != any_step_by_id.end()) after_log = &ait->second;
+            }
+
+            if (after_log != nullptr) {
+                if (!after_log->ok || after_log->skipped || after_log->gate_blocked ||
+                    after_log->gatekeeper_rejected || after_log->frozen_by_lease) {
+                    explicit_after_stim_invalid = true;
+                } else {
+                    primary_stim_log = after_log;
+                    in_node = after_log->node_name;
+                    extractStepEffectiveTiming(*after_log, t_in_ms, t_in_approx_mode, extra_rpc_approx_delta_in_ms);
+                }
+            } else {
+                // Resolve multi-host expanded task or explicit parallel group by declared spec & parent_step_id logs
+                const nlohmann::json* par_spec = findDeclaredParallelSpec(explicit_after_step_id);
+                std::vector<std::pair<std::string, bool>> expected_children;  // (child_id, is_optional)
+                const bool par_opt = par_spec != nullptr && par_spec->value("optional", false);
+                if (par_spec != nullptr && par_spec->contains("branches") && (*par_spec)["branches"].is_array()) {
+                    for (const auto& br : (*par_spec)["branches"]) {
+                        if (!br.is_object() || isAssertionSpecItem(br)) continue;
+                        const std::string bid = br.value("step_id", "");
+                        if (!bid.empty()) {
+                            expected_children.emplace_back(bid, par_opt || br.value("optional", false));
+                        }
+                    }
+                }
+                // Also include any DB step_logs explicitly stamped with parent_step_id == explicit_after_step_id
+                if (expected_children.empty()) {
+                    for (const auto& [k, sl] : any_step_by_id) {
+                        if (sl.parent_step_id == explicit_after_step_id ||
+                            (sl.parent_step_id.empty() &&
+                             k.rfind(explicit_after_step_id + "__", 0) == 0)) {
+                            expected_children.emplace_back(k, sl.optional_flag);
+                        }
+                    }
+                }
+
+                if (expected_children.empty()) {
+                    explicit_after_stim_invalid = true;
+                } else {
+                    bool all_mand_ok = true;
+                    bool has_any_mand = false;
+                    std::vector<const ParsedStepLog*> ok_mand_logs;
+                    std::vector<const ParsedStepLog*> ok_opt_logs;
+
+                    for (const auto& [cid, c_opt] : expected_children) {
+                        const ParsedStepLog* clog = nullptr;
+                        auto csit = exec_step_idx_by_id.find(cid);
+                        if (csit != exec_step_idx_by_id.end()) clog = &exec_stage_steps[csit->second];
+                        else {
+                            auto cait = any_step_by_id.find(cid);
+                            if (cait != any_step_by_id.end()) clog = &cait->second;
+                        }
+                        const bool c_valid = (clog != nullptr && clog->ok && !clog->skipped &&
+                                              !clog->gate_blocked && !clog->gatekeeper_rejected &&
+                                              !clog->frozen_by_lease);
+                        if (!c_opt) {
+                            has_any_mand = true;
+                            if (!c_valid) {
+                                all_mand_ok = false;
+                                break;
+                            }
+                            ok_mand_logs.push_back(clog);
+                        } else if (c_valid) {
+                            ok_opt_logs.push_back(clog);
+                        }
+                    }
+
+                    const auto& active_logs = has_any_mand ? ok_mand_logs : ok_opt_logs;
+                    if (!all_mand_ok || active_logs.empty()) {
+                        explicit_after_stim_invalid = true;
+                    } else {
+                        int64_t best_cal_ms = -1;
+                        for (const ParsedStepLog* cl : active_logs) {
+                            int64_t cts = 0;
+                            std::string cmode;
+                            double cdelta = 0.0;
+                            extractStepEffectiveTiming(*cl, cts, cmode, cdelta);
+                            const double coff = (!cl->node_name.empty())
+                                ? global_tree.getNodeClockOffsetMs(cl->node_name)
+                                : 0.0;
+                            const int64_t ccal = (cmode == "center_rpc_interval_bounded")
+                                ? cts
+                                : (cts - static_cast<int64_t>(std::llround(coff)));
+                            if (ccal > best_cal_ms) {
+                                best_cal_ms = ccal;
+                                primary_stim_log = cl;
+                                in_node = cl->node_name;
+                                t_in_ms = cts;
+                                t_in_approx_mode = cmode;
+                                extra_rpc_approx_delta_in_ms = cdelta;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         const bool explicit_stim_link =
+            !explicit_after_step_id.empty() ||
             g.explicit_item_spec.contains("stimulus_step_id") || !g.stimulus_specs.empty();
 
-        if (primary_stim_log != nullptr) {
+        if (t_in_ms <= 0 && !explicit_after_stim_invalid && primary_stim_log != nullptr) {
             const int64_t cand_end = primary_stim_log->source_end_epoch_ms > 0
                 ? primary_stim_log->source_end_epoch_ms
                 : primary_stim_log->end_epoch_ms;
@@ -1669,8 +1990,12 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
                 }
             }
         }
+        if (t_in_ms <= 0 && explicit_t_in_from_ares > 0) {
+            t_in_ms = explicit_t_in_from_ares;
+        }
         if (t_in_ms <= 0 && earliest_assert_start_ms > 0) {
             t_in_ms = earliest_assert_start_ms;
+            if (t_in_approx_mode.empty()) t_in_approx_mode = "assert_entry";
         }
         if (in_node.empty() && !out_nodes.empty()) {
             in_node = *out_nodes.begin();
@@ -1697,9 +2022,37 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
         }
 
         double item_max_gap_ms = readDoubleField(g.explicit_item_spec, "max_allowed_gap_ms", global_max_gap_ms);
+        bool any_explicit_assert_gap = g.explicit_item_spec.contains("max_allowed_gap_ms");
         for (const auto& [aspec, _] : matched_assertions) {
             const double ag = readDoubleField(aspec, "max_allowed_gap_ms", 0.0);
-            if (ag > item_max_gap_ms) item_max_gap_ms = ag;
+            if (ag > 0.0) {
+                if (!any_explicit_assert_gap) {
+                    item_max_gap_ms = ag;
+                    any_explicit_assert_gap = true;
+                } else {
+                    item_max_gap_ms = std::min(item_max_gap_ms, ag);
+                }
+            }
+        }
+
+        if (any_insufficient_obs) {
+            outcomes.push_back(evaluateItemSample({
+                {"run_id", run_id},
+                {"item_id", g.item_id},
+                {"item_name", g.item_name},
+                {"optional_flag", g.optional_flag},
+                {"exec_status", exec_status},
+                {"stimulus_effective", !explicit_after_stim_invalid},
+                {"sim_step_sync_ok", false},
+                {"t_in_src_ms", t_in_ms},
+                {"t_out_src_ms", t_out_ms},
+                {"biz_deadline_ms", biz_dl_ms},
+                {"extended_observe_ms", ext_obs_ms},
+                {"detail", combined_detail.empty()
+                               ? "断言采样连续性不足或节点快照中断 [INSUFFICIENT_OBSERVATION]"
+                               : (combined_detail + " [INSUFFICIENT_OBSERVATION]")}
+            }));
+            continue;
         }
 
         nlohmann::json item_sample = {
@@ -1708,19 +2061,21 @@ nlohmann::json LayeredVerdictEngine::finalizeRunOutcomes(
             {"item_name", g.item_name},
             {"optional_flag", g.optional_flag},
             {"exec_status", exec_status},
-            {"stimulus_effective", true},
+            {"stimulus_effective", !explicit_after_stim_invalid},
             {"sim_step_sync_ok", sim_step_sync_ok},
             {"functional_pass_within_deadline", all_within_dl},
             {"functional_recovered_in_ext", !all_within_dl && all_eventually_ok && any_late_rec},
             {"functional_pass", all_eventually_ok},
             {"t_in_src_ms", t_in_ms},
+            {"t_in_approx_mode", t_in_approx_mode},
             {"t_out_src_ms", t_out_ms},
+            {"t_out_confirmed_src_ms", t_out_confirmed_ms > 0 ? t_out_confirmed_ms : t_out_ms},
             {"dt_observed_ms", (t_in_ms > 0 && t_out_ms >= t_in_ms)
                                    ? static_cast<double>(t_out_ms - t_in_ms)
                                    : max_elapsed_ms},
             {"eps_in_ms", readDoubleField(g.explicit_item_spec, "eps_in_ms", eps_in)},
             {"eps_out_ms", readDoubleField(g.explicit_item_spec, "eps_out_ms", eps_out)},
-            {"delta_in_ms", readDoubleField(g.explicit_item_spec, "delta_in_ms", delta_in)},
+            {"delta_in_ms", readDoubleField(g.explicit_item_spec, "delta_in_ms", delta_in + extra_rpc_approx_delta_in_ms)},
             {"delta_out_ms", readDoubleField(g.explicit_item_spec, "delta_out_ms", delta_out)},
             {"biz_deadline_ms", biz_dl_ms},
             {"extended_observe_ms", ext_obs_ms},

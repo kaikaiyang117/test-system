@@ -50,19 +50,8 @@ phase "多源报文同步离线回放" budget 60s {
   subscribe SUB_RELAY from /中继浮标节点/被测软件/业务功能服务/海空通信中继/空中航迹中继表 period 100ms, start 600ms before P_REPLAY, duration 18s
   subscribe SUB_FUSION from /${FUSION_NODE}/被测软件/业务功能服务/多源航迹融合/融合航迹表 period 100ms, start 600ms before P_REPLAY, duration 18s
 
-  parallel P_REPLAY sync <= 200ms, item "四探测节点同帧同步离线回放注入" {
-    task R_FW on 固定翼无人机 {
-      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
-    }
-    task R_USV1 on 1号无人艇 {
-      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
-    }
-    task R_USV2 on 2号无人艇 {
-      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
-    }
-    task R_USV3 on 3号无人艇 {
-      exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
-    }
+  task P_REPLAY on ${PROBE_NODES} sync <= 200ms, item "四探测节点同帧同步离线回放注入" {
+    exec /测试站组件/测试输入控制/加载并同步回放本地数据包 with { dataset_path: "${DATASET_PATH}", interval_ms: 1000, target_input_table: "sim_port", max_frames: 12 }
   }
 
   assert E_CHECK_FRAMES (/${PROBE_NODES}/测试站组件/测试输入控制/最近回放总帧数 == 12) within 3s, item "四探测节点同帧同步离线回放注入"

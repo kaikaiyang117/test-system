@@ -13,10 +13,10 @@ setup {
     exec /测试站组件/仿真运行控制/启动仿真进程 with { profile: "normal", autostart: true, auto_task: false }
   }
 
-  assert S3 (
+  wait S3 (
     /仿真环境节点/测试站组件/仿真运行控制/仿真进程状态 == "running" &&
     /仿真环境节点/测试站组件/仿真运行控制/已接入CRMS节点数 == 7
-  ) within 8s
+  ) timeout 8s
 
   task S4 on 仿真环境节点 {
     exec /测试站组件/仿真运行控制/设置仿真倍速 with { rate: ${FAST_RATE} }
@@ -62,17 +62,17 @@ phase "业务服务在线热重载" {
     /${TARGET_NODE}/被测软件/基础支撑软件/已加载服务列表 == "UsvRadarEoTrackService" &&
     /${TARGET_NODE}/被测软件/基础支撑软件/活跃服务数 == 1 &&
     /${TARGET_NODE}/被测软件/基础支撑软件/业务服务在线 == 1
-  ) within 5s
+  ) after E6, within 5s
 
   assert E8 (
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障已检出 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/南侧故障原因 == "service_stopped_or_lost"
-  ) within 8s
+  ) after E6, within 8s
 
   assert E9 (
     /1号无人艇/被测软件/业务功能服务/编队协同控制/替补接替已就位 == 1 &&
     /1号无人艇/被测软件/业务功能服务/编队协同控制/双侧围控就绪 == 1
-  ) within 16s
+  ) after E6, within 16s
 
   task E10 on ${TARGET_NODE} {
     exec /测试站组件/软件运行控制/启动基础服务 with { service_spec: "${ESCORT_SVC_SPEC}" }

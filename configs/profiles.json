@@ -7,19 +7,7 @@
       "description": "7 个业务容器节点，1 个三维物理仿真节点",
       "cluster_config": "configs/cluster_nodes.json",
       "nodes_dir": "configs/nodes",
-      "testcase_dir": "testcases",
-      "external_tools": [
-        {
-          "id": "sim-3d-viewer",
-          "label": "三维仿真视窗",
-          "cwd": "${SUT_ROOT}/desktop",
-          "command": "node",
-          "args": [
-            "scripts/launch-electron.cjs"
-          ],
-          "auto_open_keyword": "启动仿真进程"
-        }
-      ]
+      "testcase_dir": "testcases"
     }
   ]
 }
